@@ -264,8 +264,8 @@ class SharkRepository(private val db: SharkDatabase) {
                 passwordSalt = salt,
                 passwordHash = hashPassword(password, salt),
                 role = "JUGADOR",
-                coins = 500,
-                gems = 25,
+                coins = 1000,
+                gems = 0,
                 level = 1,
                 xp = 0,
                 rankedMmr = 0,
@@ -413,8 +413,8 @@ class SharkRepository(private val db: SharkDatabase) {
                 passwordHash = hashPassword(firebaseUid, salt),
                 role = if (cloudProfile?.role == "CREADOR") "JUGADOR" else (cloudProfile?.role ?: "JUGADOR"),
                 customTag = cloudProfile?.customTag?.ifBlank { "Jugador" } ?: "Jugador",
-                coins = cloudProfile?.coins?.toInt() ?: 500,
-                gems = cloudProfile?.gems?.toInt() ?: 25,
+                coins = cloudProfile?.coins?.toInt() ?: 1000,
+                gems = cloudProfile?.gems?.toInt() ?: 0,
                 level = cloudProfile?.level?.toInt() ?: 1,
                 xp = cloudProfile?.xp?.toInt() ?: 0,
                 rankedMmr = cloudProfile?.rankedMmr?.toInt() ?: 0,
@@ -437,7 +437,9 @@ class SharkRepository(private val db: SharkDatabase) {
                 status = "ONLINE",
                 lastSeenAt = System.currentTimeMillis()
             )
-            val id = accountDao.insert(created).toInt()
+            val id = runCatching { accountDao.insert(created).toInt() }.getOrElse {
+                accountDao.findByUsername(localUsername)?.id ?: throw it
+            }
             created.copy(id = id)
         }
     }
@@ -731,7 +733,7 @@ class SharkRepository(private val db: SharkDatabase) {
             if (left > 0) boosterMap[key] = left else boosterMap.remove(key)
         }
         val (newLevel, newXp) = applyXp(acc.level, acc.xp, xpEarned * xpMult)
-        val levelBonus = if (newLevel > acc.level) (newLevel - acc.level) * 500 else 0
+        val levelBonus = if (newLevel > acc.level) (newLevel - acc.level) * 100 else 0
         accountDao.update(
             acc.copy(
                 coins = acc.coins + coinsEarned * coinMult + levelBonus,

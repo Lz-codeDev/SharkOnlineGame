@@ -115,6 +115,7 @@ fun MainMenuScreen(
     onClaimStreak: () -> Unit = {},
     statusMessage: String? = null,
     connectedEmail: String? = null,
+    onSignOut: () -> Unit = {},
     availableUpdate: com.example.firebase.CloudAppUpdate? = null,
     onDismissUpdate: () -> Unit = {}
 ) {
@@ -605,6 +606,7 @@ fun MainMenuScreen(
                 onSaveDisplayName = onUpdateDisplayName,
                 onSaveBanner = onSaveBanner,
                 onSwitchId = onOpenAuth,
+                onSignOut = onSignOut,
                 onOpenSharks = onOpenSharks,
                 onDismiss = { showProfileDialog = false }
             )

@@ -24,6 +24,7 @@ import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -47,7 +48,9 @@ class SharkViewModel(
     private val cloudRepository: CloudRepository? = null
 ) : ViewModel() {
 
-    private val _currentScreen = MutableStateFlow(AppScreen.AUTH)
+    private val _currentScreen = MutableStateFlow(
+        if (runCatching { Firebase.auth.currentUser != null }.getOrDefault(false)) AppScreen.MENU else AppScreen.AUTH
+    )
     val currentScreen: StateFlow<AppScreen> = _currentScreen.asStateFlow()
 
     private val _selectedMode = MutableStateFlow(GameMode.SINGLE_PLAYER)
@@ -161,7 +164,12 @@ class SharkViewModel(
         runCatching { Firebase.auth.addAuthStateListener(authStateListener) }
         viewModelScope.launch {
             repository.seedIfNeeded()
-            _activeAccountId.value = repository.getDefaultPlayerId()
+            val savedUser = runCatching { Firebase.auth.currentUser }.getOrNull()
+            if (savedUser != null) {
+                onCloudSignedIn()
+            } else {
+                _activeAccountId.value = repository.getDefaultPlayerId()
+            }
             soundManager.startAmbientMusic()
         }
         viewModelScope.launch {
@@ -184,35 +192,74 @@ class SharkViewModel(
         val isCreator = com.example.firebase.isCreatorEmailAddress(email) && user.isEmailVerified
         _firebaseUid.value = uid
         _firebaseEmail.value = email
+        android.util.Log.i("Auth", "onCloudSignedIn uid=$uid email=$email verified=${user.isEmailVerified} isCreator=$isCreator")
         viewModelScope.launch {
-            val repo = cloudRepository
-            val cloudProfile = repo?.fetchUserProfile()?.getOrNull()
-            val linked = repository.linkOrRestoreGoogleAccount(
-                firebaseUid = uid,
-                googleDisplayName = user.displayName,
-                isCreator = isCreator,
-                cloudProfile = cloudProfile
-            )
-            _activeAccountId.value = linked.id
-            val region = com.example.data.GameCatalog.serverById(settings.value.activeServerId).name
-            repo?.syncProfileAndLeaderboard(linked, region)
+            // 1. Immediately link local account & enter MENU so login NEVER hangs on slow Firestore
+            val linkedLocal = try {
+                repository.linkOrRestoreGoogleAccount(
+                    firebaseUid = uid,
+                    googleDisplayName = user.displayName,
+                    isCreator = isCreator,
+                    cloudProfile = null
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.e("Auth", "Local account link failed", e)
+                _statusIsError.value = true
+                _statusMsg.value = "Error vinculando cuenta local: ${e.localizedMessage ?: "desconocido"}"
+                soundManager.playHit()
+                return@launch
+            }
+            _activeAccountId.value = linkedLocal.id
             _statusIsError.value = false
             _statusMsg.value = if (isCreator) {
-                "¡Bienvenido Creador SharkDev (${email ?: "Google"})! Cuenta protegida en la nube."
+                "¡Bienvenido Creador SharkDev (${email ?: "Google"})!"
             } else {
-                "Conectado: ${email ?: linked.displayName} — Progreso guardado en Google Cloud."
+                "Conectado: ${email ?: linkedLocal.displayName} — Guardando en Google Cloud..."
             }
             soundManager.playLevelUp()
-            checkForGameUpdate()
             _currentScreen.value = AppScreen.MENU
+
+            // 2. Restore/sync full player profile from Google Cloud Firestore in background with timeout
+            val repo = cloudRepository ?: return@launch
+            try {
+                val cloudProfile = withTimeoutOrNull(8_000L) {
+                    repo.fetchUserProfile().getOrNull()
+                }
+                val finalAccount = if (cloudProfile != null) {
+                    repository.linkOrRestoreGoogleAccount(
+                        firebaseUid = uid,
+                        googleDisplayName = user.displayName,
+                        isCreator = isCreator,
+                        cloudProfile = cloudProfile
+                    )
+                } else {
+                    linkedLocal
+                }
+                _activeAccountId.value = finalAccount.id
+                val region = com.example.data.GameCatalog.serverById(settings.value.activeServerId).name
+                withTimeoutOrNull(8_000L) {
+                    repo.syncProfileAndLeaderboard(finalAccount, region)
+                }
+                checkForGameUpdate()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("Auth", "Background cloud sync skipped: ${e.message}")
+            }
         }
     }
 
     fun onCloudSignedOut() {
         _firebaseUid.value = null
         _firebaseEmail.value = null
+        viewModelScope.launch {
+            _activeAccountId.value = repository.getDefaultPlayerId()
+        }
         _statusIsError.value = false
-        _statusMsg.value = "Sesión de Google cerrada. Puedes elegir otra cuenta."
+        _statusMsg.value = "Sesión cerrada. Elige una cuenta para volver a entrar."
+        _currentScreen.value = AppScreen.AUTH
     }
 
     private val _availableUpdate = MutableStateFlow<com.example.firebase.CloudAppUpdate?>(null)

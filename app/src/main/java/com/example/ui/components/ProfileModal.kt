@@ -34,12 +34,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Shield
@@ -117,6 +119,7 @@ fun ProfileModal(
     onSaveDisplayName: (String) -> Unit,
     onSaveBanner: (String) -> Unit = {},
     onSwitchId: () -> Unit,
+    onSignOut: () -> Unit = {},
     onOpenSharks: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -428,10 +431,38 @@ fun ProfileModal(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            if (!connectedEmail.isNullOrBlank()) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (!connectedEmail.isNullOrBlank()) Color(0xAA06281A) else Color(0xAA3A2200))
+                                    .border(
+                                        1.dp,
+                                        if (!connectedEmail.isNullOrBlank()) SharkEmerald else SharkGold,
+                                        RoundedCornerShape(8.dp)
+                                    )
+                                    .clickable {
+                                        if (connectedEmail.isNullOrBlank()) {
+                                            onDismiss()
+                                            onSwitchId()
+                                        }
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Email,
+                                    contentDescription = "Correo",
+                                    tint = if (!connectedEmail.isNullOrBlank()) SharkEmerald else SharkGold,
+                                    modifier = Modifier.size(13.dp)
+                                )
                                 Text(
-                                    text = "☁ $connectedEmail",
-                                    color = SharkEmerald,
+                                    text = if (!connectedEmail.isNullOrBlank()) {
+                                        "${if (lang == "EN") "Email" else "Correo"}: $connectedEmail"
+                                    } else {
+                                        if (lang == "EN") "Email: Not linked (tap)" else "Correo: Sin vincular (toca)"
+                                    },
+                                    color = if (!connectedEmail.isNullOrBlank()) Color(0xFFCFFFE0) else SharkGold,
                                     fontFamily = SharkHeadingFont,
                                     fontSize = 10.5.sp,
                                     fontWeight = FontWeight.Bold,
@@ -716,10 +747,10 @@ fun ProfileModal(
                     }
                 }
 
-                // 3 GLOSSY BOTTOM BUTTONS: GUARDAR, CAMBIAR ID, EDITAR PERFIL
+                // 4 GLOSSY BOTTOM BUTTONS: GUARDAR, CAMBIAR, EDITAR, SALIR
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     GlossyMenuButton(
                         text = if (lang == "EN") "SAVE" else "GUARDAR",
@@ -728,7 +759,7 @@ fun ProfileModal(
                         bottomColor = SharkEmeraldDark,
                         borderColor = Color(0xFFA7FFC0),
                         height = 48.dp,
-                        fontSize = 13.5.sp,
+                        fontSize = 11.5.sp,
                         modifier = Modifier.weight(1f),
                         testTag = "profile_save_name",
                         onClick = {
@@ -740,13 +771,13 @@ fun ProfileModal(
                         }
                     )
                     GlossyMenuButton(
-                        text = if (lang == "EN") "SWITCH ID" else "CAMBIAR ID",
+                        text = if (lang == "EN") "ACCOUNT" else "CUENTA",
                         icon = Icons.Rounded.Badge,
                         topColor = Color(0xFF1AA7FF),
                         bottomColor = SharkCyanDark,
                         borderColor = Color(0xFF9DE6FF),
                         height = 48.dp,
-                        fontSize = 12.5.sp,
+                        fontSize = 11.5.sp,
                         modifier = Modifier.weight(1f),
                         testTag = "profile_switch_account",
                         onClick = {
@@ -755,17 +786,32 @@ fun ProfileModal(
                         }
                     )
                     GlossyMenuButton(
-                        text = if (lang == "EN") "EDIT PROFILE" else "EDITAR PERFIL",
+                        text = if (lang == "EN") "EDIT" else "EDITAR",
                         icon = Icons.Rounded.Edit,
                         topColor = SharkPurple,
                         bottomColor = SharkPurpleDark,
                         borderColor = Color(0xFFE0B0FF),
                         height = 48.dp,
-                        fontSize = 12.sp,
+                        fontSize = 11.5.sp,
                         modifier = Modifier.weight(1f),
                         testTag = "profile_edit_toggle",
                         onClick = {
                             isEditing = !isEditing
+                        }
+                    )
+                    GlossyMenuButton(
+                        text = if (lang == "EN") "LOG OUT" else "SALIR",
+                        icon = Icons.AutoMirrored.Rounded.Logout,
+                        topColor = Color(0xFFE53935),
+                        bottomColor = Color(0xFF8E0000),
+                        borderColor = Color(0xFFFF9E9E),
+                        height = 48.dp,
+                        fontSize = 11.5.sp,
+                        modifier = Modifier.weight(1f),
+                        testTag = "profile_sign_out",
+                        onClick = {
+                            onDismiss()
+                            onSignOut()
                         }
                     )
                 }

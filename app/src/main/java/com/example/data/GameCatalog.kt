@@ -807,7 +807,7 @@ object GameCatalog {
     }
 
     fun upgradeCost(currentLevel: Int): Int = 1200 * currentLevel * currentLevel / 2 + 800
-    fun xpForLevel(level: Int): Int = 400 + level * 220
+    fun xpForLevel(level: Int): Int = 900 + level * 420
 
     fun parseUpgrades(csv: String): Map<String, Triple<Int, Int, Int>> {
         if (csv.isBlank()) return emptyMap()

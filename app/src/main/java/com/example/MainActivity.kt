@@ -175,6 +175,13 @@ private fun SharkOnlineApp(vm: SharkViewModel) {
                 onClaimStreak = vm::claimDailyStreak,
                 statusMessage = statusMsg,
                 connectedEmail = firebaseEmail,
+                onSignOut = {
+                    com.example.firebase.signOutFromGoogle(
+                        credentialManager = credentialManager,
+                        scope = scope,
+                        onComplete = { vm.onCloudSignedOut() }
+                    )
+                },
                 availableUpdate = availableUpdate,
                 onDismissUpdate = vm::dismissUpdateModal
             )

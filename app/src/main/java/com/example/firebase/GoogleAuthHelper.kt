@@ -55,6 +55,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 
 const val CREATOR_EMAIL = "hardstylemusic399@gmail.com"
 val CREATOR_EMAILS: Set<String> = setOf(
@@ -151,7 +152,9 @@ fun onGoogleSignInClicked(
             val cred = credentialManager.getCredential(activity, request).credential
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+                withTimeout(15_000L) {
+                    Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+                }
                 onAuthSuccess()
             } else {
                 onAuthError("Tipo de credencial inesperado.")
@@ -159,11 +162,12 @@ fun onGoogleSignInClicked(
         } catch (e: GetCredentialCancellationException) {
             Log.w("Auth", "Google Sign-In cancelled or dismissed: ${e.message}", e)
             onAuthCancelled()
+            onAuthError("Google canceló o cerró el selector. Si no elegiste cuenta, vuelve a pulsar Entrar con Google.")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e("Auth", "Google Sign-In failed", e)
-            onAuthError(e.localizedMessage ?: "Error al iniciar sesión con Google.")
+            onAuthError("Error Google: ${e.localizedMessage ?: e.javaClass.simpleName}")
         }
     }
 }
@@ -233,11 +237,24 @@ fun GoogleSignInButton(
             .testTag("btn_google_sign_in")
     ) {
         if (isLoading) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(22.dp),
-                color = Color(0xFF041A33),
-                strokeWidth = 2.5.dp
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(20.dp),
+                    color = Color(0xFF041A33),
+                    strokeWidth = 2.5.dp
+                )
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = "CONECTANDO...",
+                    color = Color(0xFF041A33),
+                    fontFamily = SharkDisplayFont,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
         } else {
             Row(
                 verticalAlignment = Alignment.CenterVertically,

@@ -486,9 +486,10 @@ class GameWorldState(
             sharkSpec.id == "golden" -> 1.35f
             else -> 1f
         }
-        val gain = (f.coinValue * bonus).toInt()
+        val gain = (f.coinValue * 0.40f * bonus).toInt().coerceAtLeast(3)
+        val xpGain = (f.xpValue * 0.35f).toInt().coerceAtLeast(2)
         coinsEarned += gain
-        xpEarned += f.xpValue
+        xpEarned += xpGain
         hp = min(maxHp, hp + f.maxHp * 0.25f + 6f)
         sound.playEat()
         spawnBurst(f.x, f.y, f.color, 10, 170f)
@@ -512,14 +513,14 @@ class GameWorldState(
 
     private fun onKillRival(r: RivalShark) {
         kills++
-        coinsEarned += 450
-        gemsEarned += 1
-        xpEarned += 220
+        coinsEarned += 65
+        if (kills % 3 == 0) gemsEarned += 1
+        xpEarned += 35
         hp = min(maxHp, hp + maxHp * 0.3f)
         screenShake = max(screenShake, 12f)
         sound.playCoin()
         spawnBurst(r.x, r.y, Color(0xFFFF5252), 20, 260f)
-        spawnFloatText(r.x, r.y - 40f, "KO! +450", Color(0xFFFFC933))
+        spawnFloatText(r.x, r.y - 40f, "KO! +65", Color(0xFFFFC933))
         // Respawn rival
         r.x = wrapX(playerX + 1800f + Random.nextFloat() * 3500f)
         r.y = 280f + Random.nextFloat() * 900f
@@ -532,15 +533,17 @@ class GameWorldState(
         b.alive = false
         b.respawnTimer = 45f
         val spec = GameCatalog.bossById(b.bossId)
+        val bossCoins = (spec.rewardCoins * 0.35f).toInt().coerceAtLeast(150)
+        val bossXp = (spec.rewardXp * 0.35f).toInt().coerceAtLeast(80)
         bossKills++
-        coinsEarned += spec.rewardCoins
-        gemsEarned += spec.rewardGems
-        xpEarned += spec.rewardXp
+        coinsEarned += bossCoins
+        gemsEarned += (spec.rewardGems / 2).coerceAtLeast(1)
+        xpEarned += bossXp
         screenShake = 18f
         sound.playLevelUp()
         spawnRing(b.x, b.y, spec.secondaryColor, 340f)
         spawnBurst(b.x, b.y, spec.secondaryColor, 34, 340f)
-        spawnFloatText(b.x, b.y - 60f, "BOSS +${spec.rewardCoins}!", Color(0xFFFFD600))
+        spawnFloatText(b.x, b.y - 60f, "BOSS +$bossCoins!", Color(0xFFFFD600))
     }
 
     fun step(rawDt: Float) {
@@ -1033,9 +1036,9 @@ class GameWorldState(
             GameMode.SINGLE_PLAYER -> if (victory) (8 + kills.coerceAtMost(6)) else (kills / 2).coerceAtMost(4)
         }
         if (victory) {
-            coinsEarned += if (gameMode == GameMode.RANKED) 1800 else 1000
-            gemsEarned += if (gameMode == GameMode.RANKED) 12 else 5
-            xpEarned += 220
+            coinsEarned += if (gameMode == GameMode.RANKED) 250 else 120
+            gemsEarned += if (gameMode == GameMode.RANKED) 3 else 1
+            xpEarned += 50
         }
         sound.playLevelUp()
     }
