@@ -95,6 +95,7 @@ private fun SharkOnlineApp(vm: SharkViewModel) {
     val cloudRooms by vm.cloudRooms.collectAsStateWithLifecycle()
     val cloudChat by vm.cloudChat.collectAsStateWithLifecycle()
     val firebaseUid by vm.firebaseUid.collectAsStateWithLifecycle()
+    val firebaseEmail by vm.firebaseEmail.collectAsStateWithLifecycle()
     val availableUpdate by vm.availableUpdate.collectAsStateWithLifecycle()
     val isCloudConnected = !firebaseUid.isNullOrBlank()
     androidx.compose.runtime.LaunchedEffect(availableUpdate?.versionCode) {
@@ -173,6 +174,7 @@ private fun SharkOnlineApp(vm: SharkViewModel) {
                 onSaveBanner = vm::saveCustomBanner,
                 onClaimStreak = vm::claimDailyStreak,
                 statusMessage = statusMsg,
+                connectedEmail = firebaseEmail,
                 availableUpdate = availableUpdate,
                 onDismissUpdate = vm::dismissUpdateModal
             )
@@ -270,10 +272,18 @@ private fun SharkOnlineApp(vm: SharkViewModel) {
                 settings = settings,
                 feedback = statusMsg,
                 isError = statusIsError,
+                connectedEmail = firebaseEmail,
                 onLogin = vm::login,
                 onRegister = vm::register,
                 onGoogleSignInSuccess = vm::onCloudSignedIn,
                 onGoogleSignInError = vm::onCloudAuthError,
+                onGoogleSignOut = {
+                    com.example.firebase.signOutFromGoogle(
+                        credentialManager = credentialManager,
+                        scope = scope,
+                        onComplete = { vm.onCloudSignedOut() }
+                    )
+                },
                 onBack = { vm.navigate(AppScreen.MENU) }
             )
         }

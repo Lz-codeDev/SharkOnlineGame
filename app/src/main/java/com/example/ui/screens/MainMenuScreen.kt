@@ -114,6 +114,7 @@ fun MainMenuScreen(
     onSaveBanner: (String) -> Unit = {},
     onClaimStreak: () -> Unit = {},
     statusMessage: String? = null,
+    connectedEmail: String? = null,
     availableUpdate: com.example.firebase.CloudAppUpdate? = null,
     onDismissUpdate: () -> Unit = {}
 ) {
@@ -599,6 +600,7 @@ fun MainMenuScreen(
             com.example.ui.components.ProfileModal(
                 account = account,
                 lang = lang,
+                connectedEmail = connectedEmail,
                 feedbackMessage = statusMessage,
                 onSaveDisplayName = onUpdateDisplayName,
                 onSaveBanner = onSaveBanner,

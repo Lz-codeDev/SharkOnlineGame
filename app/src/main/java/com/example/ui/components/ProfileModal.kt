@@ -112,6 +112,7 @@ private fun copyBannerToInternalStorage(context: Context, uri: Uri, accountId: I
 fun ProfileModal(
     account: AccountEntity,
     lang: String,
+    connectedEmail: String? = null,
     feedbackMessage: String? = null,
     onSaveDisplayName: (String) -> Unit,
     onSaveBanner: (String) -> Unit = {},
@@ -427,6 +428,17 @@ fun ProfileModal(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            if (!connectedEmail.isNullOrBlank()) {
+                                Text(
+                                    text = "☁ $connectedEmail",
+                                    color = SharkEmerald,
+                                    fontFamily = SharkHeadingFont,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
 

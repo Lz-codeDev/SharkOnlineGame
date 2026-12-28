@@ -860,10 +860,12 @@ fun AuthScreen(
     settings: SettingsEntity,
     feedback: String?,
     isError: Boolean,
+    connectedEmail: String? = null,
     onLogin: (String, String) -> Unit,
     onRegister: (username: String, displayName: String, password: String) -> Unit,
     onGoogleSignInSuccess: () -> Unit = {},
     onGoogleSignInError: (String) -> Unit = {},
+    onGoogleSignOut: () -> Unit = {},
     onBack: () -> Unit
 ) {
     BackHandler { onBack() }
@@ -906,13 +908,99 @@ fun AuthScreen(
                     Text("ONLINE", color = SharkCyan, fontFamily = SharkDisplayFont, fontSize = 22.sp)
                 }
 
-                // Real Firebase Google Sign-In for Online Multiplayer Rooms & Global Chat
-                com.example.firebase.GoogleSignInButton(
-                    text = if (lang == "EN") "SIGN IN WITH GOOGLE (ONLINE)" else "CONTINUAR CON GOOGLE (ONLINE)",
-                    onAuthSuccess = onGoogleSignInSuccess,
-                    onAuthError = onGoogleSignInError,
-                    modifier = Modifier.fillMaxWidth().height(48.dp)
-                )
+                if (!connectedEmail.isNullOrBlank()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xCC06281A))
+                            .border(1.2.dp, SharkEmerald, RoundedCornerShape(12.dp))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                if (lang == "EN") "GOOGLE CONNECTED" else "CORREO GOOGLE ACTIVO",
+                                color = SharkEmerald,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                connectedEmail,
+                                color = Color.White,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFF0A3A5E))
+                                .border(1.2.dp, SharkCyan, RoundedCornerShape(10.dp))
+                                .clickable { onGoogleSignOut() }
+                                .padding(horizontal = 12.dp)
+                                .testTag("btn_google_sign_out"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                if (lang == "EN") "SWITCH" else "CAMBIAR",
+                                color = Color.White,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+
+                // Prominent Google Email / Online Sign-In Box
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color(0xCC062848))
+                        .border(1.5.dp, SharkGold.copy(alpha = 0.8f), RoundedCornerShape(16.dp))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        if (lang == "EN") "ONLINE ACCOUNT (EMAIL)" else "CUENTA ONLINE CON CORREO",
+                        color = SharkGold,
+                        fontFamily = SharkHeadingFont,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    com.example.firebase.GoogleSignInButton(
+                        text = if (lang == "EN") "CONTINUE WITH GOOGLE" else "ENTRAR CON GOOGLE",
+                        onAuthSuccess = onGoogleSignInSuccess,
+                        onAuthError = onGoogleSignInError,
+                        modifier = Modifier.fillMaxWidth().height(54.dp)
+                    )
+                    Text(
+                        if (lang == "EN") "Register your @gmail.com, Creator role & cloud save"
+                        else "Registra tu @gmail.com, acceso Creador y nube",
+                        color = Color(0xFFD6F3FF),
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                if (!feedback.isNullOrBlank()) {
+                    Text(
+                        feedback,
+                        color = if (isError) SharkRuby else SharkEmerald,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (isError) Color(0xCC3B0A0A) else Color(0xCC06281A))
+                            .border(1.dp, if (isError) SharkRuby else SharkEmerald, RoundedCornerShape(10.dp))
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
 
                 // Clear mode toggle: INGRESAR vs CREAR CUENTA
                 Row(

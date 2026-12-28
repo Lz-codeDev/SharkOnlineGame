@@ -220,6 +220,9 @@ class SharkRepository(private val db: SharkDatabase) {
 
     suspend fun login(username: String, password: String): ActionResult {
         val clean = username.trim()
+        if (clean.contains("@")) {
+            return ActionResult.Error("Para entrar con tu correo y ser Creador o usar la nube, pulsa arriba CONTINUAR CON GOOGLE (ONLINE).")
+        }
         if (clean.length < 3 || password.isEmpty()) {
             return ActionResult.Error("Usuario y contraseña requeridos.")
         }
@@ -238,6 +241,9 @@ class SharkRepository(private val db: SharkDatabase) {
     suspend fun register(username: String, displayName: String, password: String): ActionResult {
         val clean = username.trim()
         val shown = displayName.trim().ifBlank { clean }
+        if (clean.contains("@")) {
+            return ActionResult.Error("Para registrar tu correo (@gmail.com), ser Creador o guardar en la nube, pulsa arriba CONTINUAR CON GOOGLE (ONLINE).")
+        }
         if (clean.length < 3 || clean.length > 20) {
             return ActionResult.Error("El ID debe tener entre 3 y 20 caracteres.")
         }

@@ -67,15 +67,19 @@ class SharkViewModel(
     private val _statusIsError = MutableStateFlow(false)
     val statusIsError: StateFlow<Boolean> = _statusIsError.asStateFlow()
 
+    private fun extractEmail(user: com.google.firebase.auth.FirebaseUser?): String? =
+        user?.email?.takeIf { it.isNotBlank() }
+            ?: user?.providerData?.firstNotNullOfOrNull { it.email?.takeIf(String::isNotBlank) }
+
     private val _firebaseUid = MutableStateFlow(runCatching { Firebase.auth.currentUser?.uid }.getOrNull())
     val firebaseUid: StateFlow<String?> = _firebaseUid.asStateFlow()
 
-    private val _firebaseEmail = MutableStateFlow(runCatching { Firebase.auth.currentUser?.email }.getOrNull())
+    private val _firebaseEmail = MutableStateFlow(runCatching { extractEmail(Firebase.auth.currentUser) }.getOrNull())
     val firebaseEmail: StateFlow<String?> = _firebaseEmail.asStateFlow()
 
     private val authStateListener = FirebaseAuth.AuthStateListener { auth ->
         _firebaseUid.value = auth.currentUser?.uid
-        _firebaseEmail.value = auth.currentUser?.email
+        _firebaseEmail.value = extractEmail(auth.currentUser)
     }
 
     val currentAccount: StateFlow<AccountEntity?> = _activeAccountId
@@ -176,7 +180,7 @@ class SharkViewModel(
     fun onCloudSignedIn() {
         val user = runCatching { Firebase.auth.currentUser }.getOrNull() ?: return
         val uid = user.uid
-        val email = user.email
+        val email = extractEmail(user)
         val isCreator = com.example.firebase.isCreatorEmailAddress(email) && user.isEmailVerified
         _firebaseUid.value = uid
         _firebaseEmail.value = email
@@ -194,14 +198,21 @@ class SharkViewModel(
             repo?.syncProfileAndLeaderboard(linked, region)
             _statusIsError.value = false
             _statusMsg.value = if (isCreator) {
-                "¡Bienvenido Creador SharkDev ($email)! Cuenta protegida en la nube."
+                "¡Bienvenido Creador SharkDev (${email ?: "Google"})! Cuenta protegida en la nube."
             } else {
-                "Conectado: ${linked.displayName} — Progreso guardado en Google Cloud."
+                "Conectado: ${email ?: linked.displayName} — Progreso guardado en Google Cloud."
             }
             soundManager.playLevelUp()
             checkForGameUpdate()
             _currentScreen.value = AppScreen.MENU
         }
+    }
+
+    fun onCloudSignedOut() {
+        _firebaseUid.value = null
+        _firebaseEmail.value = null
+        _statusIsError.value = false
+        _statusMsg.value = "Sesión de Google cerrada. Puedes elegir otra cuenta."
     }
 
     private val _availableUpdate = MutableStateFlow<com.example.firebase.CloudAppUpdate?>(null)
