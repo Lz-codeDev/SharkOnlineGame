@@ -3,6 +3,8 @@ package com.example.firebase
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.pm.PackageManager
+import android.os.Build
 import android.util.Log
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -18,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -41,6 +44,8 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.NoCredentialException
 import com.example.ui.theme.SharkDisplayFont
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
@@ -51,17 +56,22 @@ import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import java.security.MessageDigest
 
 const val CREATOR_EMAIL = "hardstylemusic399@gmail.com"
 val CREATOR_EMAILS: Set<String> = setOf(
     "hardstylemusic399@gmail.com",
     "sunhnheawyu@gmail.com"
 )
+
+@Volatile
+private var activeAutoSignInJob: Job? = null
 
 fun isCreatorEmailAddress(email: String?): Boolean =
     email != null && email.trim().lowercase() in CREATOR_EMAILS
@@ -79,6 +89,53 @@ private fun resolveWebClientId(context: Context): String? {
         context.getString(resId).takeIf { it.isNotBlank() }
     } catch (_: Exception) {
         null
+    }
+}
+
+private fun getAppSha1Fingerprint(context: Context): String? = runCatching {
+    val pm = context.packageManager
+    val sigBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        val info = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+        info.signingInfo?.apkContentsSigners?.firstOrNull()?.toByteArray()
+    } else {
+        @Suppress("DEPRECATION")
+        val info = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
+        @Suppress("DEPRECATION")
+        info.signatures?.firstOrNull()?.toByteArray()
+    } ?: return@runCatching null
+    val digest = MessageDigest.getInstance("SHA-1").digest(sigBytes)
+    digest.joinToString(":") { "%02X".format(it) }
+}.getOrNull()
+
+private fun formatCancellationError(context: Context, e: GetCredentialCancellationException): String {
+    val raw = (e.errorMessage?.toString() ?: e.message.orEmpty()).trim()
+    val lower = raw.lowercase()
+    val isConfigError = lower.contains("28444") ||
+        lower.contains("developer console") ||
+        lower.contains("not set up") ||
+        lower.contains("misconfig") ||
+        lower.contains("10")
+    val isReauthError = lower.contains("16") ||
+        lower.contains("reauth") ||
+        lower.contains("cannot find") ||
+        lower.contains("disabled")
+    val isExplicitUserCancel = lower.contains("cancelled by the user") ||
+        lower.contains("canceled by the user") ||
+        lower.contains("user cancel") ||
+        lower.contains("user dismissed")
+    val shaHint = getAppSha1Fingerprint(context)?.let { "\nSHA-1 APK: $it" }.orEmpty()
+
+    return when {
+        isConfigError ->
+            "Google rechazó la firma/configuración del APK ($raw).$shaHint"
+        isReauthError ->
+            "Google no pudo autorizar esta cuenta ($raw). Prueba con el selector alternativo de abajo.$shaHint"
+        isExplicitUserCancel ->
+            "Selector cerrado antes de elegir cuenta. Vuelve a pulsar Entrar con Google."
+        raw.isNotBlank() ->
+            "Google cerró el selector ($raw). Prueba de nuevo o usa el selector alternativo de abajo.$shaHint"
+        else ->
+            "Google cerró o canceló el selector sin devolver detalle. Prueba con el selector alternativo de abajo.$shaHint"
     }
 }
 
@@ -109,7 +166,8 @@ fun attemptAutoSignIn(
     val request = GetCredentialRequest.Builder()
         .addCredentialOption(googleIdOption)
         .build()
-    scope.launch {
+    activeAutoSignInJob?.cancel()
+    activeAutoSignInJob = scope.launch {
         try {
             val cred = credentialManager.getCredential(activity, request).credential
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
@@ -133,8 +191,12 @@ fun onGoogleSignInClicked(
     onAuthSuccess: () -> Unit,
     onAuthError: (String) -> Unit,
     scope: CoroutineScope,
-    onAuthCancelled: () -> Unit = {}
+    onAuthCancelled: () -> Unit = {},
+    useAccountPickerFallback: Boolean = false
 ) {
+    activeAutoSignInJob?.cancel()
+    activeAutoSignInJob = null
+
     val activity = context.findActivity() ?: run {
         onAuthError("No se pudo iniciar Google Sign-In sin una Activity.")
         return
@@ -143,13 +205,30 @@ fun onGoogleSignInClicked(
         onAuthError("Falta configuración de Google Sign-In (google-services.json).")
         return
     }
-    val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
-    val request = GetCredentialRequest.Builder()
-        .addCredentialOption(signInOption)
-        .build()
+    val request = if (useAccountPickerFallback) {
+        val googleIdOption = GetGoogleIdOption.Builder()
+            .setFilterByAuthorizedAccounts(false)
+            .setServerClientId(clientId)
+            .setAutoSelectEnabled(false)
+            .build()
+        GetCredentialRequest.Builder()
+            .addCredentialOption(googleIdOption)
+            .build()
+    } else {
+        val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
+        GetCredentialRequest.Builder()
+            .addCredentialOption(signInOption)
+            .build()
+    }
+    val activeManager = CredentialManager.create(activity)
     scope.launch {
         try {
-            val cred = credentialManager.getCredential(activity, request).credential
+            if (useAccountPickerFallback) {
+                runCatching {
+                    activeManager.clearCredentialState(ClearCredentialStateRequest())
+                }
+            }
+            val cred = activeManager.getCredential(activity, request).credential
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
                 withTimeout(15_000L) {
@@ -160,9 +239,22 @@ fun onGoogleSignInClicked(
                 onAuthError("Tipo de credencial inesperado.")
             }
         } catch (e: GetCredentialCancellationException) {
-            Log.w("Auth", "Google Sign-In cancelled or dismissed: ${e.message}", e)
+            Log.w("Auth", "Google Sign-In cancelled/dismissed (fallback=$useAccountPickerFallback, type=${e.type}): ${e.errorMessage ?: e.message}", e)
             onAuthCancelled()
-            onAuthError("Google canceló o cerró el selector. Si no elegiste cuenta, vuelve a pulsar Entrar con Google.")
+            onAuthError(formatCancellationError(context, e))
+        } catch (e: NoCredentialException) {
+            Log.w("Auth", "Google Sign-In no credential (fallback=$useAccountPickerFallback): ${e.errorMessage ?: e.message}", e)
+            val detail = (e.errorMessage?.toString() ?: e.message.orEmpty()).trim()
+            val shaHint = getAppSha1Fingerprint(context)?.let { "\nSHA-1 APK: $it" }.orEmpty()
+            onAuthError(
+                if (detail.isNotBlank()) "No se encontró cuenta Google disponible ($detail).$shaHint"
+                else "No se encontró una cuenta Google en el dispositivo. Revisa Ajustes → Google.$shaHint"
+            )
+        } catch (e: GetCredentialException) {
+            Log.e("Auth", "Google Sign-In credential error (type=${e.type}): ${e.errorMessage ?: e.message}", e)
+            val detail = (e.errorMessage?.toString() ?: e.message.orEmpty()).trim().ifBlank { e.type }
+            val shaHint = getAppSha1Fingerprint(context)?.let { "\nSHA-1 APK: $it" }.orEmpty()
+            onAuthError("Error Google [$detail].$shaHint")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -177,6 +269,8 @@ fun signOutFromGoogle(
     scope: CoroutineScope,
     onComplete: () -> Unit = {}
 ) {
+    activeAutoSignInJob?.cancel()
+    activeAutoSignInJob = null
     scope.launch {
         withContext(NonCancellable) {
             try {
@@ -199,8 +293,9 @@ fun GoogleSignInButton(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManager = remember(activity, context) { CredentialManager.create(activity ?: context) }
     var isLoading by remember { mutableStateOf(false) }
 
     Button(
@@ -218,7 +313,8 @@ fun GoogleSignInButton(
                     onAuthError(msg)
                 },
                 scope = scope,
-                onAuthCancelled = { isLoading = false }
+                onAuthCancelled = { isLoading = false },
+                useAccountPickerFallback = false
             )
         },
         enabled = !isLoading,
@@ -285,6 +381,69 @@ fun GoogleSignInButton(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+        }
+    }
+}
+
+@Composable
+fun GoogleFallbackSignInButton(
+    text: String,
+    onAuthSuccess: () -> Unit,
+    onAuthError: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(activity, context) { CredentialManager.create(activity ?: context) }
+    var isLoading by remember { mutableStateOf(false) }
+
+    OutlinedButton(
+        onClick = {
+            isLoading = true
+            onGoogleSignInClicked(
+                context = context,
+                credentialManager = credentialManager,
+                onAuthSuccess = {
+                    isLoading = false
+                    onAuthSuccess()
+                },
+                onAuthError = { msg ->
+                    isLoading = false
+                    onAuthError(msg)
+                },
+                scope = scope,
+                onAuthCancelled = { isLoading = false },
+                useAccountPickerFallback = true
+            )
+        },
+        enabled = !isLoading,
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = Color(0xCC062848),
+            contentColor = Color(0xFFE0F7FF)
+        ),
+        border = BorderStroke(1.4.dp, Color(0xFF29D4FF)),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+        shape = RoundedCornerShape(12.dp),
+        modifier = modifier.testTag("btn_google_fallback_sign_in")
+    ) {
+        if (isLoading) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(16.dp),
+                color = Color(0xFF29D4FF),
+                strokeWidth = 2.dp
+            )
+            Spacer(Modifier.width(8.dp))
+            Text("ABRIENDO...", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        } else {
+            Text(
+                text = text,
+                fontFamily = SharkDisplayFont,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

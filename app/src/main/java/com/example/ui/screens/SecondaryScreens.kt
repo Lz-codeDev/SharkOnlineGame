@@ -988,18 +988,37 @@ fun AuthScreen(
                     )
                 }
                 if (!feedback.isNullOrBlank()) {
-                    Text(
-                        feedback,
-                        color = if (isError) SharkRuby else SharkEmerald,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (isError) Color(0xCC3B0A0A) else Color(0xCC06281A))
-                            .border(1.dp, if (isError) SharkRuby else SharkEmerald, RoundedCornerShape(10.dp))
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                    )
+                    val showGoogleFallback = isError && (
+                        feedback.contains("Google", ignoreCase = true) ||
+                            feedback.contains("selector", ignoreCase = true) ||
+                            feedback.contains("credencial", ignoreCase = true) ||
+                            feedback.contains("cuenta", ignoreCase = true)
+                        )
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            feedback,
+                            color = if (isError) SharkRuby else SharkEmerald,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (isError) Color(0xCC3B0A0A) else Color(0xCC06281A))
+                                .border(1.dp, if (isError) SharkRuby else SharkEmerald, RoundedCornerShape(10.dp))
+                                .padding(horizontal = 10.dp, vertical = 7.dp)
+                        )
+                        if (showGoogleFallback) {
+                            com.example.firebase.GoogleFallbackSignInButton(
+                                text = if (lang == "EN") "TRY ALTERNATIVE GOOGLE PICKER" else "PROBAR SELECTOR ALTERNATIVO GOOGLE",
+                                onAuthSuccess = onGoogleSignInSuccess,
+                                onAuthError = onGoogleSignInError,
+                                modifier = Modifier.fillMaxWidth().height(48.dp)
+                            )
+                        }
+                    }
                 }
 
                 // Clear mode toggle: INGRESAR vs CREAR CUENTA
@@ -1142,14 +1161,7 @@ fun AuthScreen(
                     )
                 }
 
-                if (!feedback.isNullOrBlank()) {
-                    Text(
-                        feedback,
-                        color = if (isError) SharkRuby else SharkEmerald,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+                // Submit action
 
                 GlossyMenuButton(
                     text = if (isRegister) (if (lang == "EN") "CREATE & ENTER" else "CREAR Y ENTRAR")
