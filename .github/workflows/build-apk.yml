@@ -30,11 +30,20 @@ jobs:
           sdkmanager "platform-tools" "platforms;android-37" "build-tools;36.0.0" || true
 
       - name: Prepare debug keystore
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
-          if [ -f debug.keystore.base64 ]; then
-            base64 -d debug.keystore.base64 > debug.keystore
-          elif [ ! -f debug.keystore ]; then
-            keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+            printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > debug.keystore
+            echo "Restored debug.keystore from DEBUG_KEYSTORE_BASE64 secret."
+          elif [ -f debug.keystore.base64 ]; then
+            tr -d '[:space:]' < debug.keystore.base64 | base64 -d > debug.keystore
+            echo "Restored debug.keystore from debug.keystore.base64 in repository."
+          elif [ -f debug.keystore ]; then
+            echo "Using existing debug.keystore."
+          else
+            echo "::error::Missing debug.keystore.base64! Do NOT generate a random keystore or Google Sign-In will fail with error [28444]. Commit debug.keystore.base64 or add a GitHub Secret named DEBUG_KEYSTORE_BASE64."
+            exit 1
           fi
 
       - name: Ensure google-services.json
@@ -55,11 +64,37 @@ jobs:
             exit 1
           fi
 
+      - name: Verify keystore SHA-1 matches Firebase config
+        run: |
+          ACTUAL_SHA1="$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android | grep -iE '^\s*SHA1:' | head -n 1 | sed -E 's/.*SHA1:\s*//I' | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')"
+          EXPECTED_LIST="$(grep -oE '"certificate_hash"[[:space:]]*:[[:space:]]*"[0-9a-fA-F]+"' app/google-services.json | sed -E 's/.*"([0-9a-fA-F]+)"/\1/' | tr '[:upper:]' '[:lower:]')"
+          echo "Actual keystore SHA-1: $ACTUAL_SHA1"
+          echo "Allowed Firebase SHA-1(s): $(echo "$EXPECTED_LIST" | tr '\n' ' ')"
+          if [ -z "$ACTUAL_SHA1" ] || ! printf '%s\n' "$EXPECTED_LIST" | grep -qx "$ACTUAL_SHA1"; then
+            echo "::error::Keystore SHA-1 ($ACTUAL_SHA1) does NOT match any certificate_hash in app/google-services.json! Google Sign-In will fail with [28444]. Make sure DEBUG_KEYSTORE_BASE64 / debug.keystore.base64 matches the keystore registered in Firebase."
+            exit 1
+          fi
+          echo "SHA-1 verified against Firebase config."
+
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
       - name: Build Debug APK
         run: ./gradlew assembleDebug --stacktrace
+
+      - name: Verify built APK signature SHA-1
+        run: |
+          APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
+          APKSIGNER="$(ls "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [ -n "$APKSIGNER" ]; then
+            APK_SHA1="$("$APKSIGNER" verify --print-certs "$APK_PATH" | grep -i 'SHA-1 digest:' | head -n 1 | sed -E 's/.*SHA-1 digest:\s*//I' | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')"
+            EXPECTED_LIST="$(grep -oE '"certificate_hash"[[:space:]]*:[[:space:]]*"[0-9a-fA-F]+"' app/google-services.json | sed -E 's/.*"([0-9a-fA-F]+)"/\1/' | tr '[:upper:]' '[:lower:]')"
+            echo "Built APK SHA-1: $APK_SHA1"
+            if [ -z "$APK_SHA1" ] || ! printf '%s\n' "$EXPECTED_LIST" | grep -qx "$APK_SHA1"; then
+              echo "::error::Built APK SHA-1 ($APK_SHA1) does NOT match Firebase config!"
+              exit 1
+            fi
+          fi
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v6

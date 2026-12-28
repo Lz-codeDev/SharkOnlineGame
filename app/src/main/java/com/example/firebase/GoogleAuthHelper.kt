@@ -52,6 +52,8 @@ import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseNetworkException
+import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
@@ -92,7 +94,7 @@ private fun resolveWebClientId(context: Context): String? {
     }
 }
 
-private fun getAppSha1Fingerprint(context: Context): String? = runCatching {
+fun getAppSha1Fingerprint(context: Context): String? = runCatching {
     val pm = context.packageManager
     val sigBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
         val info = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
@@ -107,36 +109,63 @@ private fun getAppSha1Fingerprint(context: Context): String? = runCatching {
     digest.joinToString(":") { "%02X".format(it) }
 }.getOrNull()
 
-private fun formatCancellationError(context: Context, e: GetCredentialCancellationException): String {
-    val raw = (e.errorMessage?.toString() ?: e.message.orEmpty()).trim()
+private fun classifyGoogleAuthError(
+    context: Context,
+    rawDetail: String,
+    isCancellation: Boolean = false,
+    isNoCredential: Boolean = false
+): String {
+    val raw = rawDetail.trim()
     val lower = raw.lowercase()
-    val isConfigError = lower.contains("28444") ||
+    val isSignatureMismatch = lower.contains("28444") ||
         lower.contains("developer console") ||
         lower.contains("not set up") ||
         lower.contains("misconfig") ||
-        lower.contains("10")
-    val isReauthError = lower.contains("16") ||
+        lower.contains("developer_error") ||
+        Regex("""\b10:\s*\[?28444""").containsMatchIn(lower)
+    val isReauthError = lower.contains("16:") ||
         lower.contains("reauth") ||
-        lower.contains("cannot find") ||
+        lower.contains("cannot find a matching") ||
         lower.contains("disabled")
-    val isExplicitUserCancel = lower.contains("cancelled by the user") ||
-        lower.contains("canceled by the user") ||
-        lower.contains("user cancel") ||
-        lower.contains("user dismissed")
+    val isNetworkError = lower.contains("network") ||
+        lower.contains("timeout") ||
+        lower.contains("unable to resolve host") ||
+        lower.contains("7:")
+    val isExplicitUserCancel = isCancellation && (
+        lower.contains("cancelled by the user") ||
+            lower.contains("canceled by the user") ||
+            lower.contains("user cancel") ||
+            lower.contains("user dismissed")
+        )
     val shaHint = getAppSha1Fingerprint(context)?.let { "\nSHA-1 APK: $it" }.orEmpty()
 
     return when {
-        isConfigError ->
-            "Google rechazó la firma/configuración del APK ($raw).$shaHint"
+        isSignatureMismatch ->
+            "Firma del APK no autorizada en Firebase/Google (error 28444). Instala el APK compilado con el keystore oficial o registra esta huella SHA-1 en Firebase Console.$shaHint"
+        isNetworkError ->
+            "Sin conexión con Google. Revisa tu internet y vuelve a intentarlo."
         isReauthError ->
             "Google no pudo autorizar esta cuenta ($raw). Prueba con el selector alternativo de abajo.$shaHint"
         isExplicitUserCancel ->
             "Selector cerrado antes de elegir cuenta. Vuelve a pulsar Entrar con Google."
-        raw.isNotBlank() ->
-            "Google cerró el selector ($raw). Prueba de nuevo o usa el selector alternativo de abajo.$shaHint"
+        isNoCredential ->
+            if (raw.isNotBlank()) "No se encontró cuenta Google disponible ($raw).$shaHint"
+            else "No se encontró una cuenta Google en el dispositivo. Revisa Ajustes → Google.$shaHint"
+        isCancellation ->
+            if (raw.isNotBlank()) "Google cerró el selector ($raw). Prueba de nuevo o usa el selector alternativo.$shaHint"
+            else "Google cerró o canceló el selector. Prueba con el selector alternativo.$shaHint"
         else ->
-            "Google cerró o canceló el selector sin devolver detalle. Prueba con el selector alternativo de abajo.$shaHint"
+            "Error Google: ${raw.ifBlank { "desconocido" }}$shaHint"
     }
+}
+
+private fun formatFirebaseAuthError(e: FirebaseAuthException): String = when (e.errorCode) {
+    "ERROR_NETWORK_REQUEST_FAILED" -> "Sin conexión con Firebase. Revisa tu internet y reintenta."
+    "ERROR_USER_DISABLED" -> "Esta cuenta de Google fue deshabilitada."
+    "ERROR_OPERATION_NOT_ALLOWED" -> "El acceso con Google está desactivado en Firebase Console."
+    "ERROR_INVALID_CREDENTIAL", "ERROR_ACCOUNT_EXISTS_WITH_DIFFERENT_CREDENTIAL" ->
+        "La credencial de Google no es válida o ya existe con otro método."
+    else -> "Error de autenticación (${e.errorCode}): ${e.localizedMessage ?: "reintenta"}"
 }
 
 fun attemptAutoSignIn(
@@ -239,27 +268,29 @@ fun onGoogleSignInClicked(
                 onAuthError("Tipo de credencial inesperado.")
             }
         } catch (e: GetCredentialCancellationException) {
-            Log.w("Auth", "Google Sign-In cancelled/dismissed (fallback=$useAccountPickerFallback, type=${e.type}): ${e.errorMessage ?: e.message}", e)
+            val raw = (e.errorMessage?.toString() ?: e.message.orEmpty()).trim()
+            Log.w("Auth", "Google Sign-In cancelled/dismissed (fallback=$useAccountPickerFallback, type=${e.type}): $raw", e)
             onAuthCancelled()
-            onAuthError(formatCancellationError(context, e))
+            onAuthError(classifyGoogleAuthError(context, raw, isCancellation = true))
         } catch (e: NoCredentialException) {
-            Log.w("Auth", "Google Sign-In no credential (fallback=$useAccountPickerFallback): ${e.errorMessage ?: e.message}", e)
-            val detail = (e.errorMessage?.toString() ?: e.message.orEmpty()).trim()
-            val shaHint = getAppSha1Fingerprint(context)?.let { "\nSHA-1 APK: $it" }.orEmpty()
-            onAuthError(
-                if (detail.isNotBlank()) "No se encontró cuenta Google disponible ($detail).$shaHint"
-                else "No se encontró una cuenta Google en el dispositivo. Revisa Ajustes → Google.$shaHint"
-            )
+            val raw = (e.errorMessage?.toString() ?: e.message.orEmpty()).trim()
+            Log.w("Auth", "Google Sign-In no credential (fallback=$useAccountPickerFallback): $raw", e)
+            onAuthError(classifyGoogleAuthError(context, raw, isNoCredential = true))
         } catch (e: GetCredentialException) {
-            Log.e("Auth", "Google Sign-In credential error (type=${e.type}): ${e.errorMessage ?: e.message}", e)
-            val detail = (e.errorMessage?.toString() ?: e.message.orEmpty()).trim().ifBlank { e.type }
-            val shaHint = getAppSha1Fingerprint(context)?.let { "\nSHA-1 APK: $it" }.orEmpty()
-            onAuthError("Error Google [$detail].$shaHint")
+            val raw = (e.errorMessage?.toString() ?: e.message.orEmpty()).trim().ifBlank { e.type }
+            Log.e("Auth", "Google Sign-In credential error (type=${e.type}): $raw", e)
+            onAuthError(classifyGoogleAuthError(context, raw))
+        } catch (e: FirebaseAuthException) {
+            Log.e("Auth", "Firebase Auth error (${e.errorCode})", e)
+            onAuthError(formatFirebaseAuthError(e))
+        } catch (e: FirebaseNetworkException) {
+            Log.e("Auth", "Firebase network error", e)
+            onAuthError("Sin conexión con Firebase. Revisa tu internet y reintenta.")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e("Auth", "Google Sign-In failed", e)
-            onAuthError("Error Google: ${e.localizedMessage ?: e.javaClass.simpleName}")
+            onAuthError(classifyGoogleAuthError(context, e.localizedMessage ?: e.javaClass.simpleName))
         }
     }
 }

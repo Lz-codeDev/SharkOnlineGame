@@ -3,6 +3,7 @@ package com.example.ui.screens
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -39,8 +40,10 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Send
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
@@ -988,12 +991,18 @@ fun AuthScreen(
                     )
                 }
                 if (!feedback.isNullOrBlank()) {
-                    val showGoogleFallback = isError && (
+                    val isSignatureMismatch = isError && (
+                        feedback.contains("28444") ||
+                            feedback.contains("Firma del APK", ignoreCase = true)
+                        )
+                    val showGoogleFallback = isError && !isSignatureMismatch && (
                         feedback.contains("Google", ignoreCase = true) ||
                             feedback.contains("selector", ignoreCase = true) ||
                             feedback.contains("credencial", ignoreCase = true) ||
                             feedback.contains("cuenta", ignoreCase = true)
                         )
+                    val authContext = LocalContext.current
+                    var shaCopied by remember(feedback) { mutableStateOf(false) }
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -1010,7 +1019,36 @@ fun AuthScreen(
                                 .border(1.dp, if (isError) SharkRuby else SharkEmerald, RoundedCornerShape(10.dp))
                                 .padding(horizontal = 10.dp, vertical = 7.dp)
                         )
-                        if (showGoogleFallback) {
+                        if (isSignatureMismatch) {
+                            OutlinedButton(
+                                onClick = {
+                                    val sha1 = com.example.firebase.getAppSha1Fingerprint(authContext)
+                                    if (!sha1.isNullOrBlank()) {
+                                        val cm = authContext.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                        cm.setPrimaryClip(android.content.ClipData.newPlainText("SHA-1", sha1))
+                                        shaCopied = true
+                                    }
+                                },
+                                border = BorderStroke(1.4.dp, SharkGold),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = Color(0xCC2A1B05),
+                                    contentColor = SharkGold
+                                ),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("btn_copy_sha1")
+                            ) {
+                                Text(
+                                    if (shaCopied) (if (lang == "EN") "SHA-1 COPIED" else "SHA-1 COPIADO")
+                                    else (if (lang == "EN") "COPY APK SHA-1" else "COPIAR SHA-1 DEL APK"),
+                                    fontFamily = SharkDisplayFont,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        } else if (showGoogleFallback) {
                             com.example.firebase.GoogleFallbackSignInButton(
                                 text = if (lang == "EN") "TRY ALTERNATIVE GOOGLE PICKER" else "PROBAR SELECTOR ALTERNATIVO GOOGLE",
                                 onAuthSuccess = onGoogleSignInSuccess,
