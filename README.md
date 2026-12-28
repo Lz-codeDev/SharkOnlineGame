@@ -1,4 +1,5 @@
-attachments/assets/c0e358e4-0bc0-4e12-a735-847d96515aaf" />
+<img width="2048" height="1152" alt="WhatsApp Image 2026-12-27 at 9 52 46 PM" src="https://github.com/user-attachments/assets/f3c74340-c266-4acf-b7e0-7d09269de4aa" />
+
 <p align="center">
   <span style="color:#00BFFF; font-size:40px; font-weight:bold;">🦈 SHARK ONLINE</span><br>
   <span style="color:#FFD700; font-size:22px; font-weight:bold;">👑 Creado por Lz</span><br>
