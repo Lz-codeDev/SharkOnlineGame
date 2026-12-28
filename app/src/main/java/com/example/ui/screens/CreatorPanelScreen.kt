@@ -101,6 +101,7 @@ fun CreatorPanelScreen(
     onStaffAction: (targetId: Int, action: String, amount: Int, reason: String) -> Unit,
     onResolveReport: (Int) -> Unit,
     onBroadcastGlobal: (String) -> Unit,
+    onPublishUpdate: (versionCode: Int, versionName: String, downloadUrl: String, notes: String) -> Unit = { _, _, _, _ -> },
     onOpenCodes: () -> Unit,
     onOpenAuth: () -> Unit,
     onBack: () -> Unit
@@ -180,6 +181,10 @@ fun CreatorPanelScreen(
         var levelAmount by remember { mutableStateOf("5") }
         var reasonText by remember { mutableStateOf("") }
         var broadcastText by remember { mutableStateOf("") }
+        var updVersionCode by remember { mutableStateOf("2") }
+        var updVersionName by remember { mutableStateOf("1.1") }
+        var updUrl by remember { mutableStateOf("") }
+        var updNotes by remember { mutableStateOf("Nuevas mejoras, tiburones y correcciones.") }
 
         Column(
             modifier = Modifier
@@ -378,10 +383,11 @@ fun CreatorPanelScreen(
                 ) {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
                         listOf(
-                            "PLAYERS" to (if (lang == "EN") "PLAYERS" else "JUGADORES"),
-                            "SERVERS" to (if (lang == "EN") "SERVERS" else "SERVIDORES"),
-                            "REPORTS" to (if (lang == "EN") "REPORTS" else "REPORTES"),
-                            "BROADCAST" to "CHAT"
+                            "PLAYERS" to (if (lang == "EN") "PLAYERS" else "JUG."),
+                            "SERVERS" to (if (lang == "EN") "SERVERS" else "SERV."),
+                            "REPORTS" to (if (lang == "EN") "REPORTS" else "REP."),
+                            "BROADCAST" to "CHAT",
+                            "UPDATE" to "UPD"
                         ).forEach { (id, label) ->
                             val active = centerTab == id
                             Box(
@@ -537,6 +543,46 @@ fun CreatorPanelScreen(
                                 }
                             }
                         }
+                        "UPDATE" -> {
+                            Text(
+                                if (lang == "EN") "PUBLISH GAME UPDATE ALERT" else "PUBLICAR AVISO DE ACTUALIZACIÓN",
+                                color = SharkGold, fontSize = 10.sp, fontWeight = FontWeight.Bold
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Column(Modifier.weight(0.8f)) {
+                                    Text("CODE (ej: 2)", color = TextSecondary, fontSize = 8.5.sp)
+                                    CompactField(updVersionCode, { updVersionCode = it.filter { c -> c.isDigit() } }, "2")
+                                }
+                                Column(Modifier.weight(1f)) {
+                                    Text("VERSIÓN", color = TextSecondary, fontSize = 8.5.sp)
+                                    CompactField(updVersionName, { updVersionName = it }, "1.1")
+                                }
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Text("ENLACE APK / GITHUB RELEASES", color = TextSecondary, fontSize = 8.5.sp)
+                            CompactField(updUrl, { updUrl = it }, "https://github.com/.../releases")
+                            Spacer(Modifier.height(4.dp))
+                            Text("NOVEDADES", color = TextSecondary, fontSize = 8.5.sp)
+                            CompactField(updNotes, { updNotes = it }, "Novedades de la versión...")
+                            Spacer(Modifier.weight(1f))
+                            GlossyMenuButton(
+                                text = if (lang == "EN") "PUBLISH UPDATE" else "ENVIAR ACTUALIZACIÓN",
+                                icon = Icons.Rounded.Campaign,
+                                topColor = SharkEmerald, bottomColor = SharkEmeraldDark,
+                                height = 40.dp, fontSize = 11.sp,
+                                modifier = Modifier.fillMaxWidth(),
+                                testTag = "creator_publish_update",
+                                onClick = {
+                                    onPublishUpdate(
+                                        updVersionCode.toIntOrNull() ?: 2,
+                                        updVersionName.ifBlank { "1.1" },
+                                        updUrl,
+                                        updNotes
+                                    )
+                                }
+                            )
+                        }
                     }
                 }
 
@@ -604,7 +650,7 @@ fun CreatorPanelScreen(
 
                         CompactField(
                             reasonText, { reasonText = it },
-                            if (selectedAction == "SET_TAG") "Nuevo @tag (ej: SharkDev)"
+                            if (selectedAction == "SET_TAG") "Nuevo @tag (ej: Creador)"
                             else if (lang == "EN") "Reason / Tag (optional)" else "Motivo / Tag (opcional)"
                         )
 

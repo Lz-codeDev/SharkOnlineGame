@@ -753,9 +753,32 @@ object GameCatalog {
         BossSpec("boss_ice_dragon", "Dragón Tiburón de Hielo", "Ice Shark Dragon", 1850f, 32f, 7500, 28, 1350, Color(0xFF0288D1), Color(0xFFB3FFFF), 8800f, 850f)
     )
 
+    const val BANNER_PRICE_GEMS = 1000
+    const val STREAK_COOLDOWN_MS = 24L * 60L * 60L * 1000L
+
+    data class StreakReward(
+        val day: Int,
+        val type: String, // COINS, GEMS, SHARK
+        val amount: Int,
+        val sharkId: String = "",
+        val labelEs: String,
+        val labelEn: String
+    )
+
+    val streakRewards: List<StreakReward> = listOf(
+        StreakReward(1, "COINS", 100, "", "100 Monedas", "100 Coins"),
+        StreakReward(2, "COINS", 200, "", "200 Monedas", "200 Coins"),
+        StreakReward(3, "GEMS", 5, "", "5 Gemas", "5 Gems"),
+        StreakReward(4, "COINS", 350, "", "350 Monedas", "350 Coins"),
+        StreakReward(5, "COINS", 500, "", "500 Monedas", "500 Coins"),
+        StreakReward(6, "COINS", 750, "", "750 Monedas", "750 Coins"),
+        StreakReward(7, "SHARK", 0, "hammerhead", "Tiburón Martillo", "Hammerhead Shark")
+    )
+
     val leagues: List<RankedLeague> = listOf(
-        RankedLeague("bronze", "Bronce", "Bronze", 0, Color(0xFFCD7F32), 1500),
-        RankedLeague("silver", "Plata", "Silver", 300, Color(0xFFB0C4DE), 3000),
+        RankedLeague("rookie", "Novato", "Rookie", 0, Color(0xFF90A4AE), 500),
+        RankedLeague("bronze", "Bronce", "Bronze", 150, Color(0xFFCD7F32), 1500),
+        RankedLeague("silver", "Plata", "Silver", 350, Color(0xFFB0C4DE), 3000),
         RankedLeague("gold", "Oro", "Gold", 700, Color(0xFFFFC933), 6000),
         RankedLeague("diamond", "Diamante", "Diamond", 1200, Color(0xFF00E5FF), 12000),
         RankedLeague("master", "Maestro", "Master", 1800, Color(0xFFB388FF), 22000),

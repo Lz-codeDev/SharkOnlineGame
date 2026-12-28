@@ -168,6 +168,7 @@ fun ServersScreen(
     settings: SettingsEntity,
     rooms: List<GameRoomEntity>,
     statusMessage: String?,
+    isCloudConnected: Boolean = false,
     onCreateRoom: (name: String, region: String, biomeId: String, mode: String, maxPlayers: Int, isPrivate: Boolean, roomCode: String) -> Unit,
     onJoinRoom: (GameRoomEntity) -> Unit,
     onDeleteRoom: (Int) -> Unit,
@@ -214,9 +215,17 @@ fun ServersScreen(
                 }
             }
             Text(
-                if (lang == "EN") "Local room simulator with smart bots (no live cross-device cloud server enabled)."
-                else "Salas locales con bots inteligentes (sin servidor en la nube activo para multijugador entre móviles).",
-                color = SharkGold.copy(alpha = 0.9f), fontSize = 10.sp, modifier = Modifier.padding(top = 2.dp, bottom = 6.dp)
+                if (isCloudConnected) {
+                    if (lang == "EN") "Firebase Online connected — shared rooms sync live across devices (☁)."
+                    else "Firebase Online conectado — las salas con ☁ se sincronizan en vivo entre móviles."
+                } else {
+                    if (lang == "EN") "Offline mode — sign in with Google (Switch ID) to sync online rooms."
+                    else "Modo local — inicia sesión con Google (Cambiar ID) para ver y crear salas online."
+                },
+                color = if (isCloudConnected) SharkEmerald else SharkGold.copy(alpha = 0.9f),
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(top = 2.dp, bottom = 6.dp)
             )
 
             Row(
@@ -563,6 +572,7 @@ fun ChatScreen(
     settings: SettingsEntity,
     globalMessages: List<ChatMessageEntity>,
     teamMessages: List<ChatMessageEntity>,
+    isCloudConnected: Boolean = false,
     onSendChat: (channel: String, text: String, isBroadcast: Boolean) -> Unit,
     onSubmitReport: (target: String, category: String, desc: String) -> Unit,
     onBack: () -> Unit
@@ -603,6 +613,20 @@ fun ChatScreen(
                     ) {
                         Icon(Icons.Rounded.Forum, contentDescription = "Join Discord", tint = Color.White, modifier = Modifier.size(16.dp))
                         Text("DISCORD", color = Color.White, fontFamily = SharkDisplayFont, fontSize = 11.sp)
+                    }
+                    if (isCloudConnected) {
+                        Text(
+                            "● ONLINE",
+                            color = SharkEmerald,
+                            fontFamily = SharkHeadingFont,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xCC06281E))
+                                .border(1.dp, SharkEmerald.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -733,6 +757,7 @@ fun ChatScreen(
 fun SettingsScreen(
     settings: SettingsEntity,
     onSaveSettings: (SettingsEntity) -> Unit,
+    onRestartMusic: () -> Unit = {},
     onBack: () -> Unit
 ) {
     BackHandler { onBack() }
@@ -749,11 +774,25 @@ fun SettingsScreen(
                     modifier = Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(GlassPanelBg).border(1.5.dp, GlassPanelBorder, RoundedCornerShape(16.dp)).padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("${if (lang == "EN") "Music" else "Música"}: ${(settings.musicVolume * 100).toInt()}%", color = Color.White, fontSize = 13.sp)
+                    Text("${if (lang == "EN") "Music (Submerged Intent)" else "Música (Submerged Intent)"}: ${(settings.musicVolume * 100).toInt()}%", color = Color.White, fontSize = 13.sp)
                     Slider(
                         value = settings.musicVolume,
                         onValueChange = { onSaveSettings(settings.copy(musicVolume = it)) },
                         colors = SliderDefaults.colors(thumbColor = SharkCyan, activeTrackColor = SharkCyan)
+                    )
+                    GlossyMenuButton(
+                        text = if (lang == "EN") "PLAY / TEST MUSIC" else "REPRODUCIR / PROBAR MÚSICA",
+                        icon = Icons.Rounded.PlayArrow,
+                        topColor = SharkCyan, bottomColor = SharkCyanDark,
+                        height = 40.dp, fontSize = 11.sp,
+                        modifier = Modifier.fillMaxWidth(),
+                        testTag = "btn_test_music",
+                        onClick = {
+                            if (settings.musicVolume < 0.2f) {
+                                onSaveSettings(settings.copy(musicVolume = 0.80f))
+                            }
+                            onRestartMusic()
+                        }
                     )
                     Text("${if (lang == "EN") "Sound Effects" else "Efectos de Sonido"}: ${(settings.sfxVolume * 100).toInt()}%", color = Color.White, fontSize = 13.sp)
                     Slider(
@@ -823,6 +862,8 @@ fun AuthScreen(
     isError: Boolean,
     onLogin: (String, String) -> Unit,
     onRegister: (username: String, displayName: String, password: String) -> Unit,
+    onGoogleSignInSuccess: () -> Unit = {},
+    onGoogleSignInError: (String) -> Unit = {},
     onBack: () -> Unit
 ) {
     BackHandler { onBack() }
@@ -864,6 +905,14 @@ fun AuthScreen(
                     Text("SHARK", color = Color.White, fontFamily = SharkDisplayFont, fontSize = 26.sp)
                     Text("ONLINE", color = SharkCyan, fontFamily = SharkDisplayFont, fontSize = 22.sp)
                 }
+
+                // Real Firebase Google Sign-In for Online Multiplayer Rooms & Global Chat
+                com.example.firebase.GoogleSignInButton(
+                    text = if (lang == "EN") "SIGN IN WITH GOOGLE (ONLINE)" else "CONTINUAR CON GOOGLE (ONLINE)",
+                    onAuthSuccess = onGoogleSignInSuccess,
+                    onAuthError = onGoogleSignInError,
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                )
 
                 // Clear mode toggle: INGRESAR vs CREAR CUENTA
                 Row(
@@ -1044,7 +1093,7 @@ fun AuthScreen(
             }
 
             Box(modifier = Modifier.align(Alignment.BottomStart)) {
-                BackPillButton(text = if (lang == "EN") "MENU" else "MENÚ", onClick = onBack)
+                BackPillButton(text = if (lang == "EN") "PLAY / MENU" else "MENÚ / SIN CUENTA", onClick = onBack)
             }
         }
     }

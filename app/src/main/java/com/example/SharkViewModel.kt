@@ -14,13 +14,25 @@ import com.example.data.ReportEntity
 import com.example.data.SettingsEntity
 import com.example.data.SharkRepository
 import com.example.data.ShopCosmetic
+import com.example.firebase.CloudChatMessage
+import com.example.firebase.CloudLeaderboardEntry
+import com.example.firebase.CloudOnlineRoom
+import com.example.firebase.CloudRepository
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -31,7 +43,8 @@ enum class AppScreen {
 @OptIn(ExperimentalCoroutinesApi::class)
 class SharkViewModel(
     private val repository: SharkRepository,
-    val soundManager: SoundManager
+    val soundManager: SoundManager,
+    private val cloudRepository: CloudRepository? = null
 ) : ViewModel() {
 
     private val _currentScreen = MutableStateFlow(AppScreen.AUTH)
@@ -53,6 +66,17 @@ class SharkViewModel(
 
     private val _statusIsError = MutableStateFlow(false)
     val statusIsError: StateFlow<Boolean> = _statusIsError.asStateFlow()
+
+    private val _firebaseUid = MutableStateFlow(runCatching { Firebase.auth.currentUser?.uid }.getOrNull())
+    val firebaseUid: StateFlow<String?> = _firebaseUid.asStateFlow()
+
+    private val _firebaseEmail = MutableStateFlow(runCatching { Firebase.auth.currentUser?.email }.getOrNull())
+    val firebaseEmail: StateFlow<String?> = _firebaseEmail.asStateFlow()
+
+    private val authStateListener = FirebaseAuth.AuthStateListener { auth ->
+        _firebaseUid.value = auth.currentUser?.uid
+        _firebaseEmail.value = auth.currentUser?.email
+    }
 
     val currentAccount: StateFlow<AccountEntity?> = _activeAccountId
         .filterNotNull()
@@ -83,7 +107,54 @@ class SharkViewModel(
     val settings: StateFlow<SettingsEntity> = repository.settings
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SettingsEntity())
 
+    // Live Cloud Firestore streams — strictly gated behind non-blank authenticated UID
+    val cloudRooms: StateFlow<List<CloudOnlineRoom>> = _firebaseUid
+        .flatMapLatest { uid ->
+            val repo = cloudRepository
+            if (uid.isNullOrBlank() || repo == null) flowOf(emptyList())
+            else repo.observePublicRooms()
+                .catch { error ->
+                    val fsError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsError == null && error is CancellationException) throw error
+                    emit(emptyList())
+                }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val cloudChat: StateFlow<List<CloudChatMessage>> = _firebaseUid
+        .flatMapLatest { uid ->
+            val repo = cloudRepository
+            if (uid.isNullOrBlank() || repo == null) flowOf(emptyList())
+            else repo.observeGlobalChat()
+                .catch { error ->
+                    val fsError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsError == null && error is CancellationException) throw error
+                    emit(emptyList())
+                }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val cloudLeaderboard: StateFlow<List<CloudLeaderboardEntry>> = _firebaseUid
+        .flatMapLatest { uid ->
+            val repo = cloudRepository
+            if (uid.isNullOrBlank() || repo == null) flowOf(emptyList())
+            else repo.observeLeaderboard()
+                .catch { error ->
+                    val fsError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsError == null && error is CancellationException) throw error
+                    emit(emptyList())
+                }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     init {
+        runCatching { Firebase.auth.addAuthStateListener(authStateListener) }
         viewModelScope.launch {
             repository.seedIfNeeded()
             _activeAccountId.value = repository.getDefaultPlayerId()
@@ -94,6 +165,95 @@ class SharkViewModel(
                 soundManager.musicVolume = s.musicVolume
                 soundManager.sfxVolume = s.sfxVolume
             }
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        runCatching { Firebase.auth.removeAuthStateListener(authStateListener) }
+    }
+
+    fun onCloudSignedIn() {
+        val user = runCatching { Firebase.auth.currentUser }.getOrNull()
+        _firebaseUid.value = user?.uid
+        _firebaseEmail.value = user?.email
+        _statusIsError.value = false
+        _statusMsg.value = "Conectado a Firebase Online (${user?.email ?: "Google"})."
+        soundManager.playLevelUp()
+        syncCurrentProfileToCloud()
+        checkForGameUpdate()
+        _currentScreen.value = AppScreen.MENU
+    }
+
+    private val _availableUpdate = MutableStateFlow<com.example.firebase.CloudAppUpdate?>(null)
+    val availableUpdate: StateFlow<com.example.firebase.CloudAppUpdate?> = _availableUpdate.asStateFlow()
+
+    fun checkForGameUpdate() {
+        val repo = cloudRepository ?: return
+        if (_firebaseUid.value.isNullOrBlank()) return
+        viewModelScope.launch {
+            val res = repo.fetchLatestUpdate().getOrNull()
+            if (res != null && res.versionCode > com.example.BuildConfig.VERSION_CODE) {
+                _availableUpdate.value = res
+            }
+        }
+    }
+
+    fun dismissUpdateModal() {
+        _availableUpdate.value = null
+    }
+
+    fun publishAppUpdate(versionCode: Int, versionName: String, downloadUrl: String, notes: String) {
+        val repo = cloudRepository
+        if (repo == null || _firebaseUid.value.isNullOrBlank()) {
+            _statusIsError.value = true
+            _statusMsg.value = "Inicia sesión con Google (Creador) para publicar actualizaciones."
+            soundManager.playHit()
+            return
+        }
+        viewModelScope.launch {
+            val res = repo.publishAppUpdate(versionCode, versionName, downloadUrl, notes)
+            res.onSuccess {
+                _statusIsError.value = false
+                _statusMsg.value = "¡Actualización v$versionName publicada! Todos los jugadores recibirán aviso."
+                soundManager.playLevelUp()
+            }.onFailure { err ->
+                _statusIsError.value = true
+                _statusMsg.value = err.message ?: "No se pudo publicar la actualización."
+                soundManager.playHit()
+            }
+        }
+    }
+
+    fun saveCustomBanner(localPath: String) {
+        val accId = _activeAccountId.value ?: return
+        viewModelScope.launch {
+            applyResult(repository.saveCustomBanner(accId, localPath), playSuccessSfx = true)
+            syncCurrentProfileToCloud()
+        }
+    }
+
+    fun claimDailyStreak() {
+        val accId = _activeAccountId.value ?: return
+        viewModelScope.launch {
+            applyResult(repository.claimDailyStreak(accId), playSuccessSfx = true)
+            syncCurrentProfileToCloud()
+        }
+    }
+
+    fun onCloudAuthError(msg: String) {
+        _statusIsError.value = true
+        _statusMsg.value = msg
+        soundManager.playHit()
+    }
+
+    fun syncCurrentProfileToCloud() {
+        val repo = cloudRepository ?: return
+        val acc = currentAccount.value ?: return
+        if (_firebaseUid.value.isNullOrBlank()) return
+        val region = com.example.data.GameCatalog.serverById(settings.value.activeServerId).name
+        viewModelScope.launch {
+            repo.syncProfileAndLeaderboard(acc, region)
         }
     }
 
@@ -136,6 +296,9 @@ class SharkViewModel(
                 repository.createRoom(name, region, biomeId, mode, maxPlayers, isPrivate, roomCode, host),
                 playSuccessSfx = true
             )
+            if (!_firebaseUid.value.isNullOrBlank() && cloudRepository != null) {
+                cloudRepository.createOnlineRoom(name, region, biomeId, mode, maxPlayers, isPrivate, roomCode, host)
+            }
         }
     }
 
@@ -252,6 +415,9 @@ class SharkViewModel(
         val sender = acc.displayName.ifBlank { acc.username }
         viewModelScope.launch {
             repository.sendChat(channel, srv, sender, acc.role, text, isBroadcast)
+            if (channel == "GLOBAL" && !_firebaseUid.value.isNullOrBlank() && cloudRepository != null) {
+                cloudRepository.sendGlobalMessage(srv, sender, acc.customTag, text, isBroadcast)
+            }
         }
     }
 
@@ -262,6 +428,9 @@ class SharkViewModel(
         viewModelScope.launch {
             repository.sendChat("GLOBAL", srv, sender, acc.role, text, isBroadcast = true)
             repository.sendChat("STAFF", srv, sender, acc.role, "[GLOBAL] $text", isBroadcast = true)
+            if (!_firebaseUid.value.isNullOrBlank() && cloudRepository != null) {
+                cloudRepository.sendGlobalMessage(srv, sender, acc.customTag, text, broadcast = true)
+            }
             _statusIsError.value = false
             _statusMsg.value = "Anuncio enviado a todos los servidores."
         }
@@ -288,6 +457,7 @@ class SharkViewModel(
         val accId = _activeAccountId.value ?: return
         viewModelScope.launch {
             repository.awardMatchRewards(accId, coins, gems, xp, kills, bossKills, mmrDelta, won, consumed)
+            syncCurrentProfileToCloud()
         }
     }
 
@@ -308,11 +478,12 @@ class SharkViewModel(
 
     class Factory(
         private val repository: SharkRepository,
-        private val soundManager: SoundManager
+        private val soundManager: SoundManager,
+        private val cloudRepository: CloudRepository? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return SharkViewModel(repository, soundManager) as T
+            return SharkViewModel(repository, soundManager, cloudRepository) as T
         }
     }
 }

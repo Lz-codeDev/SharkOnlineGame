@@ -1,8 +1,11 @@
 package com.example.audio
 
+import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.media.MediaPlayer
+import com.example.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -16,18 +19,48 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * Low-latency procedural PCM audio synthesizer for Shark Online.
- * Delivers realistic underwater SFX, roars, splashes, bites, power FX,
- * animal calls, ocean ambience, and biome-themed looping background music.
+ * Audio manager for Shark Online.
+ * Plays the bundled looping soundtrack (Submerged Intent) via MediaPlayer
+ * plus low-latency procedural PCM SFX for bites, splashes, dashes, and powers.
  */
-class SoundManager {
+class SoundManager(private val appContext: Context? = null) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var ambientJob: Job? = null
+    private var mediaPlayer: MediaPlayer? = null
+    private val playerLock = Any()
+    @Volatile private var isPreparing = false
+    @Volatile private var isPrepared = false
 
-    @Volatile var musicVolume: Float = 0.65f
+    @Volatile
+    private var _musicVolume: Float = 0.80f
+    var musicVolume: Float
+        get() = _musicVolume
+        set(value) {
+            val clamped = value.coerceIn(0f, 1f)
+            _musicVolume = clamped
+            synchronized(playerLock) {
+                try {
+                    if (isPrepared) {
+                        mediaPlayer?.setVolume(clamped, clamped)
+                        if (musicStarted && !isPausedByLifecycle) {
+                            if (clamped <= 0.01f && mediaPlayer?.isPlaying == true) {
+                                mediaPlayer?.pause()
+                            } else if (clamped > 0.01f && mediaPlayer?.isPlaying == false) {
+                                mediaPlayer?.start()
+                            }
+                        }
+                    }
+                } catch (e: Throwable) {
+                    android.util.Log.w("SoundManager", "Volume update error: ${e.message}")
+                }
+            }
+        }
+
     @Volatile var sfxVolume: Float = 0.85f
     @Volatile private var currentBiomeId: String = "ocean"
     @Volatile private var isReleased = false
+    @Volatile private var musicStarted = false
+    @Volatile private var isPausedByLifecycle = false
 
     private val sampleRate = 22050
 
@@ -35,13 +68,149 @@ class SoundManager {
         currentBiomeId = biomeId
     }
 
+    private fun requestMusicAudioFocus(ctx: Context) {
+        runCatching {
+            val audioMgr = ctx.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager ?: return
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                val attrs = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_GAME)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build()
+                val req = android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN)
+                    .setAudioAttributes(attrs)
+                    .setAcceptsDelayedFocusGain(true)
+                    .setOnAudioFocusChangeListener { change ->
+                        synchronized(playerLock) {
+                            runCatching {
+                                when (change) {
+                                    android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
+                                    android.media.AudioManager.AUDIOFOCUS_LOSS -> {
+                                        if (mediaPlayer?.isPlaying == true) mediaPlayer?.pause()
+                                    }
+                                    android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                                        mediaPlayer?.setVolume(_musicVolume * 0.25f, _musicVolume * 0.25f)
+                                    }
+                                    android.media.AudioManager.AUDIOFOCUS_GAIN -> {
+                                        if (isPrepared && !isPausedByLifecycle && _musicVolume > 0.01f) {
+                                            mediaPlayer?.setVolume(_musicVolume, _musicVolume)
+                                            if (mediaPlayer?.isPlaying == false) mediaPlayer?.start()
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .build()
+                audioMgr.requestAudioFocus(req)
+            } else {
+                @Suppress("DEPRECATION")
+                audioMgr.requestAudioFocus(
+                    null,
+                    android.media.AudioManager.STREAM_MUSIC,
+                    android.media.AudioManager.AUDIOFOCUS_GAIN
+                )
+            }
+        }
+    }
+
     fun startAmbientMusic() {
+        if (isReleased) return
+        musicStarted = true
+        val ctx = appContext
+        if (ctx != null) {
+            synchronized(playerLock) {
+                if (mediaPlayer != null) {
+                    try {
+                        if (isPrepared) {
+                            mediaPlayer?.setVolume(_musicVolume, _musicVolume)
+                            if (!isPausedByLifecycle && _musicVolume > 0.01f && mediaPlayer?.isPlaying == false) {
+                                requestMusicAudioFocus(ctx.applicationContext)
+                                mediaPlayer?.start()
+                            }
+                        }
+                    } catch (e: Throwable) {
+                        android.util.Log.w("SoundManager", "Resume existing player failed: ${e.message}")
+                    }
+                    return
+                }
+                if (isPreparing) return
+                isPreparing = true
+                try {
+                    val appCtx = ctx.applicationContext
+                    requestMusicAudioFocus(appCtx)
+                    val mp = MediaPlayer()
+                    mp.setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_GAME)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .build()
+                    )
+                    val afd = appCtx.resources.openRawResourceFd(R.raw.submerged_intent)
+                    mp.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                    afd.close()
+                    mp.isLooping = true
+                    mp.setOnPreparedListener { prepared ->
+                        synchronized(playerLock) {
+                            isPreparing = false
+                            isPrepared = true
+                            try {
+                                prepared.setVolume(_musicVolume, _musicVolume)
+                                if (!isReleased && !isPausedByLifecycle && _musicVolume > 0.01f) {
+                                    prepared.start()
+                                }
+                            } catch (e: Throwable) {
+                                android.util.Log.e("SoundManager", "Failed to start prepared music: ${e.message}")
+                            }
+                        }
+                    }
+                    mp.setOnErrorListener { _, what, extra ->
+                        android.util.Log.e("SoundManager", "MediaPlayer error what=$what extra=$extra")
+                        synchronized(playerLock) {
+                            isPreparing = false
+                            isPrepared = false
+                            runCatching { mp.release() }
+                            mediaPlayer = null
+                        }
+                        startProceduralAmbientFallback()
+                        true
+                    }
+                    mediaPlayer = mp
+                    mp.prepareAsync()
+                    return
+                } catch (e: Throwable) {
+                    android.util.Log.e("SoundManager", "Failed preparing R.raw.submerged_intent: ${e.message}")
+                    isPreparing = false
+                    isPrepared = false
+                    runCatching { mediaPlayer?.release() }
+                    mediaPlayer = null
+                }
+            }
+        }
+        startProceduralAmbientFallback()
+    }
+
+    fun restartAmbientMusic() {
+        synchronized(playerLock) {
+            isPreparing = false
+            isPrepared = false
+            runCatching {
+                mediaPlayer?.stop()
+                mediaPlayer?.release()
+            }
+            mediaPlayer = null
+        }
+        isPausedByLifecycle = false
+        ambientJob?.cancel()
+        startAmbientMusic()
+    }
+
+    private fun startProceduralAmbientFallback() {
         if (ambientJob?.isActive == true) return
         ambientJob = scope.launch {
             var step = 0
             while (isActive && !isReleased) {
-                val vol = musicVolume
-                if (vol > 0.02f) {
+                val vol = _musicVolume
+                if (vol > 0.02f && !isPausedByLifecycle) {
                     val notes = when (currentBiomeId) {
                         "volcano" -> floatArrayOf(110f, 116.5f, 130.8f, 164.8f, 146.8f, 110f)
                         "arctic" -> floatArrayOf(261.6f, 329.6f, 392.0f, 493.9f, 392.0f, 311.1f)
@@ -51,21 +220,40 @@ class SoundManager {
                     }
                     val baseFreq = notes[step % notes.size]
                     playAmbientPad(baseFreq, 1.55f, vol * 0.16f)
-                    if (step % 5 == 2) {
-                        // Gentle ocean wave wash
-                        playFilteredNoise(1.4f, vol * 0.08f, lowPass = 0.08f)
-                    }
-                    if (step % 7 == 4) {
-                        // Distant whale call or seagull chirp depending on biome
-                        if (currentBiomeId == "beach" || currentBiomeId == "islands") {
-                            playToneSweep(1650f, 1280f, 0.22f, vol * 0.06f)
-                        } else {
-                            playToneSweep(340f, 210f, 0.9f, vol * 0.07f)
-                        }
-                    }
                 }
                 step++
                 delay(1500L)
+            }
+        }
+    }
+
+    fun pauseMusic() {
+        isPausedByLifecycle = true
+        synchronized(playerLock) {
+            try {
+                if (isPrepared && mediaPlayer?.isPlaying == true) {
+                    mediaPlayer?.pause()
+                }
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    fun resumeMusic() {
+        isPausedByLifecycle = false
+        if (isReleased) return
+        if (!musicStarted || (mediaPlayer == null && !isPreparing)) {
+            startAmbientMusic()
+            return
+        }
+        synchronized(playerLock) {
+            try {
+                if (isPrepared && mediaPlayer != null && _musicVolume > 0.01f && mediaPlayer?.isPlaying == false) {
+                    appContext?.applicationContext?.let { requestMusicAudioFocus(it) }
+                    mediaPlayer?.setVolume(_musicVolume, _musicVolume)
+                    mediaPlayer?.start()
+                }
+            } catch (_: Throwable) {
             }
         }
     }
@@ -249,5 +437,13 @@ class SoundManager {
     fun release() {
         isReleased = true
         ambientJob?.cancel()
+        synchronized(playerLock) {
+            try {
+                mediaPlayer?.stop()
+                mediaPlayer?.release()
+            } catch (_: Throwable) {
+            }
+            mediaPlayer = null
+        }
     }
 }

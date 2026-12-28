@@ -1,0 +1,471 @@
+package com.example.firebase
+
+import android.content.Context
+import com.example.R
+import com.example.data.AccountEntity
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.snapshots
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.tasks.await
+import java.util.UUID
+
+class CloudRepository(private val db: FirebaseFirestore) {
+    constructor(context: Context) : this(
+        FirebaseFirestore.getInstance(
+            context.applicationContext.getString(R.string.firestore_database_id)
+        )
+    )
+
+    private val auth get() = Firebase.auth
+
+    private fun requireUserId(): String {
+        val uid = auth.currentUser?.uid
+        if (uid.isNullOrBlank()) {
+            throw IllegalStateException("Debes iniciar sesión con Google para usar funciones online.")
+        }
+        return uid
+    }
+
+    private fun isVerifiedCreator(): Boolean {
+        val user = auth.currentUser ?: return false
+        return user.email.equals(CREATOR_EMAIL, ignoreCase = true) && user.isEmailVerified
+    }
+
+    private fun safeCloudRole(): String = if (isVerifiedCreator()) "CREADOR" else "JUGADOR"
+
+    private fun safeCloudTag(requestedTag: String): String {
+        val clean = requestedTag.trim().removePrefix("@").take(30)
+        return if (isVerifiedCreator()) {
+            if (clean.isBlank() || clean.equals("SharkDev", ignoreCase = true)) "Creador" else clean
+        } else {
+            clean.ifBlank { "Jugador" }
+        }
+    }
+
+    fun observePublicRooms(): Flow<List<CloudOnlineRoom>> = flow {
+        val uid = requireUserId()
+        val path = "rooms"
+        emitAll(
+            db.collection(path)
+                .whereEqualTo("visibility", "PUBLIC")
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(
+                        CloudOnlineRoom::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedByDescending { it.updatedAt?.seconds ?: 0L }
+                }
+                .catch { error ->
+                    handleFlowError(error, OperationType.LIST, path, uid)
+                    throw error
+                }
+        )
+    }
+
+    fun observeGlobalChat(): Flow<List<CloudChatMessage>> = flow {
+        val uid = requireUserId()
+        val path = "chat"
+        emitAll(
+            db.collection(path)
+                .whereEqualTo("channel", "GLOBAL")
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(
+                        CloudChatMessage::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedBy { it.createdAt?.seconds ?: 0L }.takeLast(80)
+                }
+                .catch { error ->
+                    handleFlowError(error, OperationType.LIST, path, uid)
+                    throw error
+                }
+        )
+    }
+
+    fun observeLeaderboard(): Flow<List<CloudLeaderboardEntry>> = flow {
+        val uid = requireUserId()
+        val path = "leaderboard"
+        emitAll(
+            db.collection(path)
+                .whereEqualTo("visibility", "PUBLIC")
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(
+                        CloudLeaderboardEntry::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedByDescending { it.rankedMmr }.take(50)
+                }
+                .catch { error ->
+                    handleFlowError(error, OperationType.LIST, path, uid)
+                    throw error
+                }
+        )
+    }
+
+    fun observeRoomPlayers(roomId: String): Flow<List<CloudRoomPlayer>> = flow {
+        val uid = requireUserId()
+        val safeRoomId = sanitizeId(roomId)
+        val path = "rooms/$safeRoomId/players"
+        emitAll(
+            db.collection("rooms").document(safeRoomId).collection("players")
+                .whereEqualTo("roomVisibility", "PUBLIC")
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(
+                        CloudRoomPlayer::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    )
+                }
+                .catch { error ->
+                    handleFlowError(error, OperationType.LIST, path, uid)
+                    throw error
+                }
+        )
+    }
+
+    suspend fun syncProfileAndLeaderboard(account: AccountEntity, region: String): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+        return try {
+            val uid = requireUserId()
+            val role = safeCloudRole()
+            val tag = safeCloudTag(account.customTag)
+            val display = account.displayName.ifBlank { account.username }.trim().take(40).ifBlank { "Tiburon" }
+            val userRef = db.collection("users").document(uid)
+            docPath = userRef.path
+            val existingUser = userRef.get().await()
+            if (!existingUser.exists()) {
+                val createMap = mapOf(
+                    "userId" to uid,
+                    "displayName" to display,
+                    "role" to role,
+                    "customTag" to tag,
+                    "coins" to account.coins.coerceIn(0, 999999999).toLong(),
+                    "gems" to account.gems.coerceIn(0, 999999999).toLong(),
+                    "level" to account.level.coerceIn(1, 9999).toLong(),
+                    "xp" to account.xp.coerceIn(0, 999999999).toLong(),
+                    "rankedMmr" to account.rankedMmr.coerceIn(0, 999999).toLong(),
+                    "wins" to account.wins.coerceIn(0, 9999999).toLong(),
+                    "kills" to account.kills.coerceIn(0, 99999999).toLong(),
+                    "bossKills" to account.bossKills.coerceIn(0, 9999999).toLong(),
+                    "selectedSharkId" to account.selectedSharkId.take(40).ifBlank { "normal" },
+                    "unlockedSharksCsv" to account.unlockedSharksCsv.take(1000),
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                ).filterValues { it != null }
+                userRef.set(createMap).await()
+            } else {
+                val updateMap = mutableMapOf<String, Any>(
+                    "displayName" to display,
+                    "customTag" to tag,
+                    "coins" to account.coins.coerceIn(0, 999999999).toLong(),
+                    "gems" to account.gems.coerceIn(0, 999999999).toLong(),
+                    "level" to account.level.coerceIn(1, 9999).toLong(),
+                    "xp" to account.xp.coerceIn(0, 999999999).toLong(),
+                    "rankedMmr" to account.rankedMmr.coerceIn(0, 999999).toLong(),
+                    "wins" to account.wins.coerceIn(0, 9999999).toLong(),
+                    "kills" to account.kills.coerceIn(0, 99999999).toLong(),
+                    "bossKills" to account.bossKills.coerceIn(0, 9999999).toLong(),
+                    "selectedSharkId" to account.selectedSharkId.take(40).ifBlank { "normal" },
+                    "unlockedSharksCsv" to account.unlockedSharksCsv.take(1000),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                if (isVerifiedCreator()) updateMap["role"] = "CREADOR"
+                userRef.update(updateMap).await()
+            }
+
+            val lbRef = db.collection("leaderboard").document(uid)
+            docPath = lbRef.path
+            val existingLb = lbRef.get().await()
+            if (!existingLb.exists()) {
+                lbRef.set(
+                    mapOf(
+                        "userId" to uid,
+                        "displayName" to display,
+                        "role" to role,
+                        "customTag" to tag,
+                        "level" to account.level.coerceIn(1, 9999).toLong(),
+                        "rankedMmr" to account.rankedMmr.coerceIn(0, 999999).toLong(),
+                        "wins" to account.wins.coerceIn(0, 9999999).toLong(),
+                        "kills" to account.kills.coerceIn(0, 99999999).toLong(),
+                        "selectedSharkId" to account.selectedSharkId.take(40).ifBlank { "normal" },
+                        "region" to region.take(40).ifBlank { "EU-Oeste" },
+                        "visibility" to "PUBLIC",
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                val lbUpdate = mutableMapOf<String, Any>(
+                    "displayName" to display,
+                    "customTag" to tag,
+                    "level" to account.level.coerceIn(1, 9999).toLong(),
+                    "rankedMmr" to account.rankedMmr.coerceIn(0, 999999).toLong(),
+                    "wins" to account.wins.coerceIn(0, 9999999).toLong(),
+                    "kills" to account.kills.coerceIn(0, 99999999).toLong(),
+                    "selectedSharkId" to account.selectedSharkId.take(40).ifBlank { "normal" },
+                    "region" to region.take(40).ifBlank { "EU-Oeste" },
+                    "visibility" to "PUBLIC",
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                if (isVerifiedCreator()) lbUpdate["role"] = "CREADOR"
+                lbRef.update(lbUpdate).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun createOnlineRoom(
+        name: String,
+        region: String,
+        biomeId: String,
+        mode: String,
+        maxPlayers: Int,
+        isPrivate: Boolean,
+        roomCode: String,
+        hostName: String
+    ): Result<String> {
+        var docPath = "rooms"
+        return try {
+            val uid = requireUserId()
+            val roomId = "room_" + UUID.randomUUID().toString().replace("-", "").take(16)
+            val docRef = db.collection("rooms").document(roomId)
+            docPath = docRef.path
+            val safeMode = if (mode in setOf("MULTIPLAYER", "RANKED", "SINGLE_PLAYER")) mode else "MULTIPLAYER"
+            val payload = mapOf(
+                "hostUid" to uid,
+                "hostName" to hostName.trim().take(40).ifBlank { "SharkPlayer" },
+                "name" to name.trim().take(50).let { if (it.length < 2) "Sala Tiburón" else it },
+                "region" to region.trim().take(40).ifBlank { "EU-Oeste" },
+                "biomeId" to biomeId.trim().take(32).ifBlank { "coral" },
+                "mode" to safeMode,
+                "maxPlayers" to maxPlayers.coerceIn(2, 64).toLong(),
+                "currentPlayers" to 1L,
+                "visibility" to if (isPrivate) "PRIVATE" else "PUBLIC",
+                "roomCode" to roomCode.trim().take(20),
+                "status" to "WAITING",
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            docRef.set(payload).await()
+            Result.success(roomId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteOnlineRoom(roomId: String): Result<Unit> {
+        val safeId = sanitizeId(roomId)
+        val docPath = "rooms/$safeId"
+        return try {
+            requireUserId()
+            db.document(docPath).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun sendGlobalMessage(
+        serverId: String,
+        senderName: String,
+        customTag: String,
+        text: String,
+        broadcast: Boolean = false
+    ): Result<Unit> {
+        val trimmed = text.trim().take(280)
+        if (trimmed.isEmpty()) return Result.failure(IllegalArgumentException("Mensaje vacío."))
+        var docPath = "chat"
+        return try {
+            val uid = requireUserId()
+            val msgId = "msg_" + UUID.randomUUID().toString().replace("-", "").take(16)
+            val docRef = db.collection("chat").document(msgId)
+            docPath = docRef.path
+            val canBroadcast = broadcast && isVerifiedCreator()
+            docRef.set(
+                mapOf(
+                    "senderUid" to uid,
+                    "senderName" to senderName.trim().take(40).ifBlank { "SharkPlayer" },
+                    "senderRole" to safeCloudRole(),
+                    "customTag" to safeCloudTag(customTag),
+                    "channel" to "GLOBAL",
+                    "serverId" to serverId.trim().take(40).ifBlank { "eu_west" },
+                    "text" to trimmed,
+                    "broadcast" to canBroadcast,
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun upsertRoomPresence(
+        roomId: String,
+        roomVisibility: String,
+        displayName: String,
+        customTag: String,
+        sharkId: String,
+        x: Float,
+        y: Float,
+        angleRad: Float,
+        hp: Int,
+        maxHp: Int,
+        score: Int
+    ): Result<Unit> {
+        val safeRoomId = sanitizeId(roomId)
+        var docPath = "rooms/$safeRoomId/players"
+        return try {
+            val uid = requireUserId()
+            val docRef = db.collection("rooms").document(safeRoomId).collection("players").document(uid)
+            docPath = docRef.path
+            val snap = docRef.get().await()
+            val safeVis = if (roomVisibility == "PRIVATE") "PRIVATE" else "PUBLIC"
+            if (!snap.exists()) {
+                docRef.set(
+                    mapOf(
+                        "playerUid" to uid,
+                        "displayName" to displayName.trim().take(40).ifBlank { "Tiburon" },
+                        "role" to safeCloudRole(),
+                        "customTag" to safeCloudTag(customTag),
+                        "sharkId" to sharkId.take(40).ifBlank { "normal" },
+                        "roomVisibility" to safeVis,
+                        "posX" to x.toDouble().coerceIn(-1000.0, 50000.0),
+                        "posY" to y.toDouble().coerceIn(-2000.0, 20000.0),
+                        "angleRad" to angleRad.toDouble().coerceIn(-20.0, 20.0),
+                        "hp" to hp.coerceIn(0, 1000000).toLong(),
+                        "maxHp" to maxHp.coerceIn(1, 1000000).toLong(),
+                        "score" to score.coerceIn(0, 99999999).toLong(),
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                val updates = mutableMapOf<String, Any>(
+                    "displayName" to displayName.trim().take(40).ifBlank { "Tiburon" },
+                    "customTag" to safeCloudTag(customTag),
+                    "sharkId" to sharkId.take(40).ifBlank { "normal" },
+                    "roomVisibility" to safeVis,
+                    "posX" to x.toDouble().coerceIn(-1000.0, 50000.0),
+                    "posY" to y.toDouble().coerceIn(-2000.0, 20000.0),
+                    "angleRad" to angleRad.toDouble().coerceIn(-20.0, 20.0),
+                    "hp" to hp.coerceIn(0, 1000000).toLong(),
+                    "maxHp" to maxHp.coerceIn(1, 1000000).toLong(),
+                    "score" to score.coerceIn(0, 99999999).toLong(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                if (isVerifiedCreator()) updates["role"] = "CREADOR"
+                docRef.update(updates).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun removeRoomPresence(roomId: String): Result<Unit> {
+        val safeRoomId = sanitizeId(roomId)
+        val uid = auth.currentUser?.uid ?: return Result.success(Unit)
+        val docPath = "rooms/$safeRoomId/players/$uid"
+        return try {
+            db.document(docPath).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun fetchLatestUpdate(): Result<CloudAppUpdate?> {
+        val docPath = "appConfig/latest"
+        return try {
+            requireUserId()
+            val snap = db.document(docPath).get().await()
+            val update = if (snap.exists()) {
+                snap.toObject(
+                    CloudAppUpdate::class.java,
+                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                )
+            } else null
+            Result.success(update)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.GET, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun publishAppUpdate(
+        versionCode: Int,
+        versionName: String,
+        downloadUrl: String,
+        notes: String
+    ): Result<Unit> {
+        val docPath = "appConfig/latest"
+        return try {
+            requireUserId()
+            if (!isVerifiedCreator()) {
+                return Result.failure(IllegalStateException("Solo el Creador puede publicar actualizaciones."))
+            }
+            db.document(docPath).set(
+                mapOf(
+                    "versionCode" to versionCode.coerceAtLeast(1).toLong(),
+                    "versionName" to versionName.trim().take(30).ifBlank { "1.0" },
+                    "downloadUrl" to downloadUrl.trim().take(500),
+                    "notes" to notes.trim().take(500),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    private fun handleFlowError(error: Throwable, op: OperationType, path: String, uid: String) {
+        val firestoreError = generateSequence(error) { it.cause }
+            .filterIsInstance<FirebaseFirestoreException>()
+            .firstOrNull()
+        if (firestoreError == null && error is CancellationException) return
+        val exceptionToLog = firestoreError ?: (error as? Exception)
+        if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+            handleFirestoreError(exceptionToLog, op, path)
+        }
+    }
+
+    private fun sanitizeId(raw: String): String =
+        raw.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(128).ifBlank { "default" }
+}

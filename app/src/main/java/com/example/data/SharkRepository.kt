@@ -190,10 +190,10 @@ class SharkRepository(private val db: SharkDatabase) {
             )
         }
 
-        // Ensure Creator account always has golden @SharkDev tag
+        // Ensure Creator account always has golden @Creador tag
         accountDao.findByUsername("SharkDev")?.let { creator ->
-            if (creator.customTag.isBlank()) {
-                accountDao.update(creator.copy(customTag = "SharkDev"))
+            if (creator.customTag.isBlank() || creator.customTag.equals("SharkDev", ignoreCase = true)) {
+                accountDao.update(creator.copy(customTag = "Creador"))
             }
         }
 
@@ -258,11 +258,71 @@ class SharkRepository(private val db: SharkDatabase) {
                 passwordSalt = salt,
                 passwordHash = hashPassword(password, salt),
                 role = "JUGADOR",
-                coins = 5000,
-                gems = 100
+                coins = 500,
+                gems = 25,
+                level = 1,
+                xp = 0,
+                rankedMmr = 0,
+                wins = 0,
+                kills = 0,
+                bossKills = 0
             )
         ).toInt()
-        return ActionResult.Success("Cuenta creada: $shown ($clean)", id)
+        return ActionResult.Success("Cuenta creada: $shown ($clean) — Nivel 1 • Novato", id)
+    }
+
+    suspend fun saveCustomBanner(accountId: Int, localPath: String): ActionResult {
+        val acc = accountDao.findById(accountId) ?: return ActionResult.Error("Cuenta no encontrada.")
+        if (localPath.isBlank()) return ActionResult.Error("No se pudo cargar la imagen o GIF.")
+        return if (!acc.bannerUnlocked) {
+            if (acc.gems < GameCatalog.BANNER_PRICE_GEMS) {
+                ActionResult.Error("Necesitas ${GameCatalog.BANNER_PRICE_GEMS} gemas para desbloquear el banner.")
+            } else {
+                accountDao.update(
+                    acc.copy(
+                        gems = acc.gems - GameCatalog.BANNER_PRICE_GEMS,
+                        bannerUnlocked = true,
+                        bannerUri = localPath
+                    )
+                )
+                ActionResult.Success("¡Banner desbloqueado y aplicado! (-${GameCatalog.BANNER_PRICE_GEMS} gemas)")
+            }
+        } else {
+            accountDao.update(acc.copy(bannerUri = localPath))
+            ActionResult.Success("¡Banner actualizado correctamente!")
+        }
+    }
+
+    suspend fun claimDailyStreak(accountId: Int): ActionResult {
+        val acc = accountDao.findById(accountId) ?: return ActionResult.Error("Cuenta no encontrada.")
+        val now = System.currentTimeMillis()
+        val remaining = (acc.lastStreakClaimAt + GameCatalog.STREAK_COOLDOWN_MS) - now
+        if (acc.lastStreakClaimAt > 0L && remaining > 0L) {
+            val hrs = remaining / 3_600_000L
+            val mins = (remaining % 3_600_000L) / 60_000L
+            return ActionResult.Error("Próximo regalo en ${hrs}h ${mins}m.")
+        }
+        val nextDay = (acc.streakDay % 7) + 1
+        val reward = GameCatalog.streakRewards.first { it.day == nextDay }
+        val unlocked = acc.unlockedSharksCsv.split(",").filter { it.isNotBlank() }.toMutableSet()
+        val (updated, summary) = when (reward.type) {
+            "COINS" -> acc.copy(coins = acc.coins + reward.amount) to "+${reward.amount} monedas"
+            "GEMS" -> acc.copy(gems = acc.gems + reward.amount) to "+${reward.amount} gemas"
+            "SHARK" -> {
+                if (unlocked.contains(reward.sharkId)) {
+                    acc.copy(coins = acc.coins + 2500, gems = acc.gems + 15) to "+2,500 monedas y +15 gemas (ya tenías el tiburón)"
+                } else {
+                    unlocked.add(reward.sharkId)
+                    acc.copy(
+                        unlockedSharksCsv = unlocked.joinToString(","),
+                        selectedSharkId = reward.sharkId
+                    ) to "¡${reward.labelEs} desbloqueado!"
+                }
+            }
+            else -> acc to reward.labelEs
+        }
+        accountDao.update(updated.copy(streakDay = nextDay, lastStreakClaimAt = now))
+        return ActionResult.Success("¡Día $nextDay reclamado! $summary")
     }
 
     suspend fun updateDisplayName(accountId: Int, newName: String): ActionResult {

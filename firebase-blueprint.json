@@ -1,0 +1,148 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private cloud save profile for an authenticated Shark Online player (no email/PII).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID owning this profile." },
+        "displayName": { "type": "string", "description": "Player display name." },
+        "role": { "type": "string", "enum": ["JUGADOR", "VIP", "MOD", "STAFF", "CREADOR"] },
+        "customTag": { "type": "string", "description": "Badge tag displayed over shark." },
+        "coins": { "type": "integer" },
+        "gems": { "type": "integer" },
+        "level": { "type": "integer" },
+        "xp": { "type": "integer" },
+        "rankedMmr": { "type": "integer" },
+        "wins": { "type": "integer" },
+        "kills": { "type": "integer" },
+        "bossKills": { "type": "integer" },
+        "selectedSharkId": { "type": "string" },
+        "unlockedSharksCsv": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Clients submit FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Clients submit FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "displayName", "role", "coins", "gems", "level", "xp", "rankedMmr", "wins", "kills", "selectedSharkId", "createdAt", "updatedAt"]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public ranked card for cross-player discovery and rankings.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "role": { "type": "string", "enum": ["JUGADOR", "VIP", "MOD", "STAFF", "CREADOR"] },
+        "customTag": { "type": "string" },
+        "level": { "type": "integer" },
+        "rankedMmr": { "type": "integer" },
+        "wins": { "type": "integer" },
+        "kills": { "type": "integer" },
+        "selectedSharkId": { "type": "string" },
+        "region": { "type": "string" },
+        "visibility": { "type": "string", "enum": ["PUBLIC", "PRIVATE"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Clients submit FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Clients submit FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "displayName", "role", "level", "rankedMmr", "wins", "kills", "selectedSharkId", "visibility", "createdAt", "updatedAt"]
+    },
+    "OnlineRoom": {
+      "title": "OnlineRoom",
+      "description": "Shared multiplayer room visible across devices.",
+      "type": "object",
+      "properties": {
+        "hostUid": { "type": "string" },
+        "hostName": { "type": "string" },
+        "name": { "type": "string" },
+        "region": { "type": "string" },
+        "biomeId": { "type": "string" },
+        "mode": { "type": "string", "enum": ["MULTIPLAYER", "RANKED", "SINGLE_PLAYER"] },
+        "maxPlayers": { "type": "integer" },
+        "currentPlayers": { "type": "integer" },
+        "visibility": { "type": "string", "enum": ["PUBLIC", "PRIVATE"] },
+        "roomCode": { "type": "string" },
+        "status": { "type": "string", "enum": ["WAITING", "PLAYING"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Clients submit FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Clients submit FieldValue.serverTimestamp()." }
+      },
+      "required": ["hostUid", "hostName", "name", "region", "biomeId", "mode", "maxPlayers", "currentPlayers", "visibility", "status", "createdAt", "updatedAt"]
+    },
+    "RoomPlayer": {
+      "title": "RoomPlayer",
+      "description": "Realtime shark presence state inside an online room.",
+      "type": "object",
+      "properties": {
+        "playerUid": { "type": "string" },
+        "displayName": { "type": "string" },
+        "role": { "type": "string", "enum": ["JUGADOR", "VIP", "MOD", "STAFF", "CREADOR"] },
+        "customTag": { "type": "string" },
+        "sharkId": { "type": "string" },
+        "roomVisibility": { "type": "string", "enum": ["PUBLIC", "PRIVATE"] },
+        "posX": { "type": "number" },
+        "posY": { "type": "number" },
+        "angleRad": { "type": "number" },
+        "hp": { "type": "integer" },
+        "maxHp": { "type": "integer" },
+        "score": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Clients submit FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Clients submit FieldValue.serverTimestamp()." }
+      },
+      "required": ["playerUid", "displayName", "role", "sharkId", "roomVisibility", "posX", "posY", "angleRad", "hp", "maxHp", "score", "createdAt", "updatedAt"]
+    },
+    "CloudChatMessage": {
+      "title": "CloudChatMessage",
+      "description": "Shared global or team chat message across devices.",
+      "type": "object",
+      "properties": {
+        "senderUid": { "type": "string" },
+        "senderName": { "type": "string" },
+        "senderRole": { "type": "string", "enum": ["JUGADOR", "VIP", "MOD", "STAFF", "CREADOR"] },
+        "customTag": { "type": "string" },
+        "channel": { "type": "string", "enum": ["GLOBAL", "TEAM"] },
+        "serverId": { "type": "string" },
+        "text": { "type": "string" },
+        "broadcast": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Clients submit FieldValue.serverTimestamp()." }
+      },
+      "required": ["senderUid", "senderName", "senderRole", "channel", "serverId", "text", "broadcast", "createdAt"]
+    },
+    "AppUpdateConfig": {
+      "title": "AppUpdateConfig",
+      "description": "Latest game release metadata for update notifications (creator-only writes).",
+      "type": "object",
+      "properties": {
+        "versionCode": { "type": "integer", "description": "Latest Android versionCode available." },
+        "versionName": { "type": "string", "description": "Human-readable release version name." },
+        "downloadUrl": { "type": "string", "description": "HTTPS URL where players download the new APK/release." },
+        "notes": { "type": "string", "description": "Short release changelog shown in the update modal." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Clients submit FieldValue.serverTimestamp()." }
+      },
+      "required": ["versionCode", "versionName", "downloadUrl", "notes", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-isolated cloud profile & progress save."
+    },
+    "/leaderboard/{userId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Public ranked player summaries for cross-device leaderboard."
+    },
+    "/rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/OnlineRoom" },
+      "description": "Shared multiplayer game rooms visible across all players."
+    },
+    "/rooms/{roomId}/players/{playerUid}": {
+      "schema": { "$ref": "#/entities/RoomPlayer" },
+      "description": "Live shark positions and stats inside a multiplayer room."
+    },
+    "/chat/{messageId}": {
+      "schema": { "$ref": "#/entities/CloudChatMessage" },
+      "description": "Global online chat stream shared across devices."
+    },
+    "/appConfig/{configId}": {
+      "schema": { "$ref": "#/entities/AppUpdateConfig" },
+      "description": "Creator-managed game update configuration used for update alerts."
+    }
+  }
+}

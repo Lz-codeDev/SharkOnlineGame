@@ -1028,14 +1028,14 @@ class GameWorldState(
         isGameOver = true
         isVictory = victory
         mmrDelta = when (gameMode) {
-            GameMode.RANKED -> if (victory) (28 + kills * 4 + bossKills * 12) else -14
-            GameMode.MULTIPLAYER -> if (victory) 12 else 0
-            GameMode.SINGLE_PLAYER -> 0
+            GameMode.RANKED -> if (victory) (18 + kills.coerceAtMost(10) * 2 + bossKills * 5) else ((kills / 3) - 6).coerceAtLeast(-8)
+            GameMode.MULTIPLAYER -> if (victory) (12 + kills.coerceAtMost(8)) else kills.coerceAtMost(6)
+            GameMode.SINGLE_PLAYER -> if (victory) (8 + kills.coerceAtMost(6)) else (kills / 2).coerceAtMost(4)
         }
         if (victory) {
             coinsEarned += if (gameMode == GameMode.RANKED) 1800 else 1000
             gemsEarned += if (gameMode == GameMode.RANKED) 12 else 5
-            xpEarned += 350
+            xpEarned += 220
         }
         sound.playLevelUp()
     }

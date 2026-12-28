@@ -110,7 +110,12 @@ fun MainMenuScreen(
     onOpenSettings: () -> Unit,
     onOpenCreatorPanel: () -> Unit,
     onOpenAuth: () -> Unit,
-    onUpdateDisplayName: (String) -> Unit
+    onUpdateDisplayName: (String) -> Unit,
+    onSaveBanner: (String) -> Unit = {},
+    onClaimStreak: () -> Unit = {},
+    statusMessage: String? = null,
+    availableUpdate: com.example.firebase.CloudAppUpdate? = null,
+    onDismissUpdate: () -> Unit = {}
 ) {
     val lang = settings.language
     val context = LocalContext.current
@@ -124,9 +129,9 @@ fun MainMenuScreen(
     )
     var showModeDialog by remember { mutableStateOf(false) }
     var showProfileDialog by remember { mutableStateOf(false) }
-    var draftName by remember(account.displayName, account.username) {
-        mutableStateOf(account.displayName.ifBlank { account.username })
-    }
+    var showStreakDialog by remember { mutableStateOf(false) }
+    val streakReady = (account.lastStreakClaimAt == 0L) ||
+        (System.currentTimeMillis() >= account.lastStreakClaimAt + GameCatalog.STREAK_COOLDOWN_MS)
 
     val activeShark = GameCatalog.sharkById(account.selectedSharkId)
     val server = GameCatalog.serverById(settings.activeServerId)
@@ -336,6 +341,37 @@ fun MainMenuScreen(
                             .border(1.dp, if (activeShark.isGod) Color(0xFFFFEA00) else SharkGold.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
                             .padding(horizontal = 10.dp, vertical = 3.dp)
                     )
+                    Spacer(Modifier.height(6.dp))
+                    // Prominent 7-Day Streak quick access chip (works offline & online!)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (streakReady) Color(0xDD0A4D2E) else Color(0xBB052642))
+                            .border(1.4.dp, if (streakReady) SharkGold else SharkCyan.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
+                            .clickable { showStreakDialog = true }
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                            .testTag("hero_streak_chip")
+                    ) {
+                        Icon(
+                            Icons.Rounded.CardGiftcard,
+                            contentDescription = "7-Day Streak",
+                            tint = if (streakReady) SharkGold else SharkCyan,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = if (streakReady) {
+                                if (lang == "EN") "7D STREAK • READY!" else "RACHA 7D • ¡LISTA!"
+                            } else {
+                                if (lang == "EN") "7D STREAK • DAY ${account.streakDay}/7" else "RACHA 7D • DÍA ${account.streakDay}/7"
+                            },
+                            color = if (streakReady) SharkGold else Color.White,
+                            fontFamily = SharkHeadingFont,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
 
                 // Right Stack of Glossy Buttons matching Menu_8e305452.jpg
@@ -409,64 +445,87 @@ fun MainMenuScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Level & XP Progress Bar (matching bottom-left of Menu_8e305452.jpg!)
+                // Level & XP Progress Bar (compact so all right-side buttons always fit!)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .clip(RoundedCornerShape(16.dp))
                         .background(GlassPanelBg)
                         .border(1.5.dp, GlassPanelBorder, RoundedCornerShape(16.dp))
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .padding(horizontal = 8.dp, vertical = 5.dp)
                         .clickable(onClick = onOpenSharks)
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(36.dp)
                             .clip(CircleShape)
                             .background(Brush.verticalGradient(listOf(SharkCyan, SharkCyanDark)))
                             .border(2.dp, Color.White, CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("${account.level}", color = Color.White, fontFamily = SharkDisplayFont, fontSize = 17.sp)
+                        Text("${account.level}", color = Color.White, fontFamily = SharkDisplayFont, fontSize = 15.sp)
                     }
-                    Spacer(Modifier.width(10.dp))
+                    Spacer(Modifier.width(8.dp))
                     Column {
                         Text(
-                            "${if (lang == "EN") "LEVEL" else "NIVEL"} ${account.level}   •   ${account.xp} / $xpNeeded XP",
-                            color = TextPrimary, fontFamily = SharkHeadingFont, fontSize = 11.sp
+                            "${if (lang == "EN") "LV" else "NV"} ${account.level} • ${account.xp}/$xpNeeded XP",
+                            color = TextPrimary, fontFamily = SharkHeadingFont, fontSize = 10.sp
                         )
                         Spacer(Modifier.height(4.dp))
                         Box(
                             modifier = Modifier
-                                .width(190.dp)
-                                .height(10.dp)
+                                .width(126.dp)
+                                .height(9.dp)
                                 .clip(RoundedCornerShape(5.dp))
                                 .background(Color(0xFF0A1D2F))
                         ) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth(xpProgress)
-                                    .height(10.dp)
+                                    .height(9.dp)
                                     .background(Brush.horizontalGradient(listOf(SharkCyan, Color(0xFF76FF03))))
                             )
                         }
                     }
                 }
 
-                // Bottom-Right: Creator/Mod Panel (ONLY visible to Creator/Staff/MOD!) + CANJEAR Button (visible to ALL roles!)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                // Bottom-Right: Creator/Mod Panel (staff only) + RACHA 7D + CANJEAR (always visible!)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (isStaff) {
                         GlossyMenuButton(
-                            text = if (account.role == "MOD") "MOD PANEL" else if (lang == "EN") "CREATOR" else "CREADOR",
+                            text = if (account.role == "MOD") "MOD" else if (lang == "EN") "CREATOR" else "CREADOR",
                             icon = Icons.Rounded.AdminPanelSettings,
                             topColor = if (account.role == "MOD") Color(0xFF00C853) else SharkRuby,
                             bottomColor = if (account.role == "MOD") Color(0xFF00642A) else Color(0xFF8C0D18),
                             borderColor = SharkGold,
-                            height = 46.dp,
-                            fontSize = 12.sp,
+                            height = 44.dp,
+                            fontSize = 11.sp,
                             testTag = "menu_creator",
                             onClick = onOpenCreatorPanel
                         )
+                    }
+                    Box {
+                        GlossyMenuButton(
+                            text = if (lang == "EN") "STREAK" else "RACHA 7D",
+                            icon = Icons.Rounded.CardGiftcard,
+                            topColor = if (streakReady) SharkEmerald else SharkCyan,
+                            bottomColor = if (streakReady) SharkEmeraldDark else SharkCyanDark,
+                            borderColor = if (streakReady) SharkGold else Color(0xFF90E0EF),
+                            height = 44.dp,
+                            fontSize = 11.sp,
+                            testTag = "menu_streak",
+                            onClick = { showStreakDialog = true }
+                        )
+                        if (streakReady) {
+                            Box(
+                                modifier = Modifier
+                                    .size(12.dp)
+                                    .align(Alignment.TopEnd)
+                                    .clip(CircleShape)
+                                    .background(SharkRuby)
+                                    .border(1.5.dp, Color.White, CircleShape)
+                            )
+                        }
                     }
                     GlossyMenuButton(
                         text = if (lang == "EN") "REDEEM" else "CANJEAR",
@@ -474,8 +533,8 @@ fun MainMenuScreen(
                         topColor = SharkAmber,
                         bottomColor = Color(0xFFB34700),
                         borderColor = SharkGold,
-                        height = 46.dp,
-                        fontSize = 13.sp,
+                        height = 44.dp,
+                        fontSize = 11.sp,
                         testTag = "menu_codes",
                         onClick = onOpenCodes
                     )
@@ -535,71 +594,36 @@ fun MainMenuScreen(
                 }
             }
         }
-        // PROFILE / RENAME MODAL
+        // PROFILE / RENAME / BANNER MODAL
         if (showProfileDialog) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color(0xBB010B17))
-                    .clickable { showProfileDialog = false },
-                contentAlignment = Alignment.Center
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier
-                        .width(380.dp)
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(Brush.verticalGradient(listOf(Color(0xFF0A3256), Color(0xFF041729))))
-                        .border(2.dp, SharkCyan, RoundedCornerShape(22.dp))
-                        .clickable(enabled = false) {}
-                        .padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        if (lang == "EN") "MY PROFILE" else "MI PERFIL",
-                        color = Color.White, fontFamily = SharkDisplayFont, fontSize = 20.sp
-                    )
-                    Text("ID: ${account.username}", color = SharkCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    OutlinedTextField(
-                        value = draftName,
-                        onValueChange = { draftName = it },
-                        label = { Text(if (lang == "EN") "Display Name" else "Nombre visible", color = TextSecondary, fontSize = 11.sp) },
-                        singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
-                            focusedBorderColor = SharkCyan,
-                            unfocusedBorderColor = GlassPanelBorder,
-                            focusedContainerColor = Color(0xCC021222),
-                            unfocusedContainerColor = Color(0xCC021222)
-                        ),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth().testTag("profile_name_input")
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        GlossyMenuButton(
-                            text = if (lang == "EN") "SAVE NAME" else "GUARDAR",
-                            topColor = SharkEmerald, bottomColor = SharkEmeraldDark,
-                            modifier = Modifier.weight(1f), height = 44.dp, fontSize = 13.sp,
-                            testTag = "profile_save_name",
-                            onClick = {
-                                onUpdateDisplayName(draftName)
-                                showProfileDialog = false
-                            }
-                        )
-                        GlossyMenuButton(
-                            text = if (lang == "EN") "SWITCH ID" else "CAMBIAR ID",
-                            topColor = SharkCyan, bottomColor = SharkCyanDark,
-                            modifier = Modifier.weight(1f), height = 44.dp, fontSize = 12.sp,
-                            testTag = "profile_switch_account",
-                            onClick = {
-                                showProfileDialog = false
-                                onOpenAuth()
-                            }
-                        )
-                    }
-                }
-            }
+            com.example.ui.components.ProfileModal(
+                account = account,
+                lang = lang,
+                feedbackMessage = statusMessage,
+                onSaveDisplayName = onUpdateDisplayName,
+                onSaveBanner = onSaveBanner,
+                onSwitchId = onOpenAuth,
+                onOpenSharks = onOpenSharks,
+                onDismiss = { showProfileDialog = false }
+            )
+        }
+        // 7-DAY STREAK REWARD MODAL
+        if (showStreakDialog) {
+            com.example.ui.components.StreakRewardModal(
+                account = account,
+                lang = lang,
+                feedback = statusMessage,
+                onClaim = onClaimStreak,
+                onDismiss = { showStreakDialog = false }
+            )
+        }
+        // IN-APP UPDATE AVAILABLE MODAL
+        if (availableUpdate != null) {
+            com.example.ui.components.UpdateAvailableModal(
+                update = availableUpdate,
+                lang = lang,
+                onDismiss = onDismissUpdate
+            )
         }
     }
 }

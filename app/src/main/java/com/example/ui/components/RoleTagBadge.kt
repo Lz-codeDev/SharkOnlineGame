@@ -48,7 +48,7 @@ fun roleTagStyle(role: String, customTag: String = ""): RoleTagStyle {
     val cleanTag = customTag.trim().removePrefix("@")
     return when (role.uppercase()) {
         "CREADOR" -> RoleTagStyle(
-            label = cleanTag.ifBlank { "SharkDev" },
+            label = cleanTag.ifBlank { "Creador" },
             primary = Color(0xFFFFD700),
             secondary = Color(0xFFFF8F00),
             highlight = Color(0xFFFFFFB3),

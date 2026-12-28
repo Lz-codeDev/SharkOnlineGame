@@ -15,7 +15,7 @@ import androidx.room.RoomDatabase
         ModLogEntity::class,
         GameRoomEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class SharkDatabase : RoomDatabase() {
@@ -40,7 +40,7 @@ abstract class SharkDatabase : RoomDatabase() {
         private val MIGRATION_2_3 = object : androidx.room.migration.Migration(2, 3) {
             override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE accounts ADD COLUMN customTag TEXT NOT NULL DEFAULT ''")
-                db.execSQL("UPDATE accounts SET customTag = 'SharkDev' WHERE role = 'CREADOR' AND customTag = ''")
+                db.execSQL("UPDATE accounts SET customTag = 'Creador' WHERE role = 'CREADOR' AND customTag = ''")
                 db.execSQL(
                     """
                     CREATE TABLE IF NOT EXISTS `game_rooms` (
@@ -61,13 +61,22 @@ abstract class SharkDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_3_4 = object : androidx.room.migration.Migration(3, 4) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE accounts ADD COLUMN bannerUri TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE accounts ADD COLUMN bannerUnlocked INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE accounts ADD COLUMN streakDay INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE accounts ADD COLUMN lastStreakClaimAt INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun getInstance(context: Context): SharkDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     SharkDatabase::class.java,
                     "shark_online.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { INSTANCE = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().also { INSTANCE = it }
             }
         }
     }

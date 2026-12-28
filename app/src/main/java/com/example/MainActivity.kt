@@ -43,19 +43,45 @@ class MainActivity : ComponentActivity() {
             hide(WindowInsetsCompat.Type.systemBars())
         }
         val app = application as SharkApplication
+        com.example.updates.UpdateNotificationManager.ensureChannel(this)
         setContent {
             SharkOnlineTheme {
                 val vm: SharkViewModel = viewModel(
-                    factory = SharkViewModel.Factory(app.repository, app.soundManager)
+                    factory = SharkViewModel.Factory(app.repository, app.soundManager, app.cloudRepository)
                 )
                 SharkOnlineApp(vm)
             }
         }
     }
+
+    override fun onResume() {
+        super.onResume()
+        (application as? SharkApplication)?.soundManager?.resumeMusic()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        (application as? SharkApplication)?.soundManager?.pauseMusic()
+    }
 }
 
 @Composable
 private fun SharkOnlineApp(vm: SharkViewModel) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val credentialManager = androidx.compose.runtime.remember(context) {
+        androidx.credentials.CredentialManager.create(context)
+    }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        com.example.firebase.attemptAutoSignIn(
+            context = context,
+            credentialManager = credentialManager,
+            onAuthSuccess = { vm.onCloudSignedIn() },
+            onUnauthenticated = {},
+            scope = scope
+        )
+    }
+
     val screen by vm.currentScreen.collectAsStateWithLifecycle()
     val account by vm.currentAccount.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
@@ -66,11 +92,58 @@ private fun SharkOnlineApp(vm: SharkViewModel) {
     val teamChat by vm.teamChat.collectAsStateWithLifecycle()
     val staffChat by vm.staffChat.collectAsStateWithLifecycle()
     val rooms by vm.rooms.collectAsStateWithLifecycle()
+    val cloudRooms by vm.cloudRooms.collectAsStateWithLifecycle()
+    val cloudChat by vm.cloudChat.collectAsStateWithLifecycle()
+    val firebaseUid by vm.firebaseUid.collectAsStateWithLifecycle()
+    val availableUpdate by vm.availableUpdate.collectAsStateWithLifecycle()
+    val isCloudConnected = !firebaseUid.isNullOrBlank()
+    androidx.compose.runtime.LaunchedEffect(availableUpdate?.versionCode) {
+        val upd = availableUpdate
+        if (upd != null) {
+            com.example.updates.UpdateNotificationManager.showUpdateNotification(
+                context, upd.versionName, upd.notes, upd.downloadUrl
+            )
+        }
+    }
     val activeRoom by vm.activeRoom.collectAsStateWithLifecycle()
     val mode by vm.selectedMode.collectAsStateWithLifecycle()
     val biomeId by vm.selectedBiomeId.collectAsStateWithLifecycle()
     val statusMsg by vm.statusMsg.collectAsStateWithLifecycle()
     val statusIsError by vm.statusIsError.collectAsStateWithLifecycle()
+
+    val mergedRooms = androidx.compose.runtime.remember(rooms, cloudRooms) {
+        val cloudAsEntities = cloudRooms.mapIndexed { idx, cr ->
+            com.example.data.GameRoomEntity(
+                id = -(idx + 1000),
+                name = cr.name,
+                region = cr.region,
+                biomeId = cr.biomeId,
+                mode = cr.mode,
+                maxPlayers = cr.maxPlayers.toInt(),
+                currentPlayers = cr.currentPlayers.toInt(),
+                isPrivate = cr.visibility == "PRIVATE",
+                roomCode = cr.roomCode,
+                hostName = "${cr.hostName} ☁"
+            )
+        }
+        cloudAsEntities + rooms
+    }
+
+    val mergedGlobalChat = androidx.compose.runtime.remember(globalChat, cloudChat) {
+        val cloudAsEntities = cloudChat.mapIndexed { idx, cm ->
+            com.example.data.ChatMessageEntity(
+                id = -(idx + 1000),
+                channel = "GLOBAL",
+                serverId = cm.serverId,
+                senderName = "${cm.senderName} ☁",
+                senderRole = cm.senderRole,
+                text = cm.text,
+                isBroadcast = cm.broadcast,
+                timestamp = cm.createdAt?.toDate()?.time ?: System.currentTimeMillis()
+            )
+        }
+        (globalChat + cloudAsEntities).sortedBy { it.timestamp }
+    }
 
     val activeAccount = account
     if (activeAccount == null) {
@@ -96,7 +169,12 @@ private fun SharkOnlineApp(vm: SharkViewModel) {
                 onOpenSettings = { vm.navigate(AppScreen.SETTINGS) },
                 onOpenCreatorPanel = { vm.navigate(AppScreen.CREATOR) },
                 onOpenAuth = { vm.navigate(AppScreen.AUTH) },
-                onUpdateDisplayName = vm::updateDisplayName
+                onUpdateDisplayName = vm::updateDisplayName,
+                onSaveBanner = vm::saveCustomBanner,
+                onClaimStreak = vm::claimDailyStreak,
+                statusMessage = statusMsg,
+                availableUpdate = availableUpdate,
+                onDismissUpdate = vm::dismissUpdateModal
             )
             AppScreen.GAME -> GameScreen(
                 account = activeAccount,
@@ -136,8 +214,9 @@ private fun SharkOnlineApp(vm: SharkViewModel) {
             AppScreen.SERVERS -> ServersScreen(
                 account = activeAccount,
                 settings = settings,
-                rooms = rooms,
+                rooms = mergedRooms,
                 statusMessage = statusMsg,
+                isCloudConnected = isCloudConnected,
                 onCreateRoom = vm::createRoom,
                 onJoinRoom = vm::joinRoomAndPlay,
                 onDeleteRoom = vm::deleteRoom,
@@ -154,8 +233,9 @@ private fun SharkOnlineApp(vm: SharkViewModel) {
             AppScreen.CHAT -> ChatScreen(
                 account = activeAccount,
                 settings = settings,
-                globalMessages = globalChat,
+                globalMessages = mergedGlobalChat,
                 teamMessages = teamChat,
+                isCloudConnected = isCloudConnected,
                 onSendChat = vm::sendChat,
                 onSubmitReport = vm::submitReport,
                 onBack = { vm.navigate(AppScreen.MENU) }
@@ -163,6 +243,7 @@ private fun SharkOnlineApp(vm: SharkViewModel) {
             AppScreen.SETTINGS -> SettingsScreen(
                 settings = settings,
                 onSaveSettings = vm::saveSettings,
+                onRestartMusic = { vm.soundManager.restartAmbientMusic() },
                 onBack = { vm.navigate(AppScreen.MENU) }
             )
             AppScreen.CREATOR -> CreatorPanelScreen(
@@ -178,6 +259,7 @@ private fun SharkOnlineApp(vm: SharkViewModel) {
                 onStaffAction = vm::staffAction,
                 onResolveReport = vm::resolveReport,
                 onBroadcastGlobal = vm::broadcastGlobal,
+                onPublishUpdate = vm::publishAppUpdate,
                 onOpenCodes = { vm.navigate(AppScreen.CODES) },
                 onOpenAuth = { vm.navigate(AppScreen.AUTH) },
                 onBack = { vm.navigate(AppScreen.MENU) }
@@ -188,6 +270,8 @@ private fun SharkOnlineApp(vm: SharkViewModel) {
                 isError = statusIsError,
                 onLogin = vm::login,
                 onRegister = vm::register,
+                onGoogleSignInSuccess = vm::onCloudSignedIn,
+                onGoogleSignInError = vm::onCloudAuthError,
                 onBack = { vm.navigate(AppScreen.MENU) }
             )
         }

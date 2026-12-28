@@ -1,0 +1,113 @@
+package com.example.firebase
+
+import androidx.annotation.Keep
+import com.google.firebase.Timestamp
+import com.google.firebase.firestore.DocumentId
+import com.google.firebase.firestore.IgnoreExtraProperties
+import com.google.firebase.firestore.ServerTimestamp
+
+@Keep
+@IgnoreExtraProperties
+data class CloudUserProfile(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val displayName: String = "",
+    val role: String = "JUGADOR",
+    val customTag: String = "Jugador",
+    val coins: Long = 5000L,
+    val gems: Long = 80L,
+    val level: Long = 1L,
+    val xp: Long = 0L,
+    val rankedMmr: Long = 100L,
+    val wins: Long = 0L,
+    val kills: Long = 0L,
+    val bossKills: Long = 0L,
+    val selectedSharkId: String = "normal",
+    val unlockedSharksCsv: String = "normal",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CloudLeaderboardEntry(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val displayName: String = "",
+    val role: String = "JUGADOR",
+    val customTag: String = "Jugador",
+    val level: Long = 1L,
+    val rankedMmr: Long = 100L,
+    val wins: Long = 0L,
+    val kills: Long = 0L,
+    val selectedSharkId: String = "normal",
+    val region: String = "EU-Oeste",
+    val visibility: String = "PUBLIC",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CloudOnlineRoom(
+    @DocumentId val id: String = "",
+    val hostUid: String = "",
+    val hostName: String = "",
+    val name: String = "",
+    val region: String = "EU-Oeste",
+    val biomeId: String = "coral",
+    val mode: String = "MULTIPLAYER",
+    val maxPlayers: Long = 12L,
+    val currentPlayers: Long = 1L,
+    val visibility: String = "PUBLIC",
+    val roomCode: String = "",
+    val status: String = "WAITING",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CloudRoomPlayer(
+    @DocumentId val id: String = "",
+    val playerUid: String = "",
+    val displayName: String = "",
+    val role: String = "JUGADOR",
+    val customTag: String = "Jugador",
+    val sharkId: String = "normal",
+    val roomVisibility: String = "PUBLIC",
+    val posX: Double = 0.0,
+    val posY: Double = 0.0,
+    val angleRad: Double = 0.0,
+    val hp: Long = 100L,
+    val maxHp: Long = 100L,
+    val score: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CloudChatMessage(
+    @DocumentId val id: String = "",
+    val senderUid: String = "",
+    val senderName: String = "",
+    val senderRole: String = "JUGADOR",
+    val customTag: String = "Jugador",
+    val channel: String = "GLOBAL",
+    val serverId: String = "eu_west",
+    val text: String = "",
+    val broadcast: Boolean = false,
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CloudAppUpdate(
+    @DocumentId val id: String = "",
+    val versionCode: Long = 1L,
+    val versionName: String = "1.0",
+    val downloadUrl: String = "",
+    val notes: String = "",
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
