@@ -22,8 +22,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AdminPanelSettings
@@ -32,6 +36,7 @@ import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.Refresh
@@ -53,12 +58,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -96,7 +108,9 @@ fun CreatorPanelScreen(
     reports: List<ReportEntity>,
     staffMessages: List<ChatMessageEntity>,
     statusMessage: String?,
-    onCreateCode: (code: String, type: String, value: Int, sharkId: String, maxUses: Int, duration: String, desc: String) -> Unit,
+    statusIsError: Boolean = false,
+    isCloudConnected: Boolean = false,
+    onCreateCode: (code: String, type: String, value: Int, sharkId: String, maxUses: Int, duration: String, desc: String, onlineMode: Boolean) -> Unit,
     onDeleteCode: (String) -> Unit,
     onStaffAction: (targetId: Int, action: String, amount: Int, reason: String) -> Unit,
     onResolveReport: (Int) -> Unit,
@@ -163,13 +177,16 @@ fun CreatorPanelScreen(
             return@Box
         }
 
-        // State for Creator 3-Column Dashboard (matching Menu_Creador_9171ac48.jpg!)
-        var codeInput by remember { mutableStateOf("MI-CODIGO-2026") }
+        // State for Creator 3-Column Dashboard (inline CREAR CÓDIGO restored!)
+        val clipboard = LocalClipboardManager.current
+        var codeInput by remember { mutableStateOf("") }
         var codeType by remember { mutableStateOf("COINS") }
         var codeValue by remember { mutableStateOf("50000") }
         var codeUses by remember { mutableStateOf("100") }
         var codeDuration by remember { mutableStateOf("7D") }
         var codeDesc by remember { mutableStateOf("") }
+        var codeOnlineMode by remember { mutableStateOf(isCloudConnected) }
+        var copiedNotice by remember { mutableStateOf(false) }
 
         var centerTab by remember { mutableStateOf("PLAYERS") } // PLAYERS, SERVERS, REPORTS, BROADCAST
         var searchQuery by remember { mutableStateOf("") }
@@ -257,30 +274,60 @@ fun CreatorPanelScreen(
                     .weight(1f),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // LEFT COLUMN: CREAR CÓDIGO
+                // LEFT COLUMN: Inline CREAR CÓDIGO (scrollable with visible scrollbar!)
+                val createCodeScroll = rememberScrollState()
                 Column(
                     modifier = Modifier
-                        .weight(0.95f)
+                        .weight(0.98f)
                         .fillMaxHeight()
                         .clip(RoundedCornerShape(14.dp))
                         .background(Color(0xD8041B2E))
                         .border(1.4.dp, GlassPanelBorder, RoundedCornerShape(14.dp))
-                        .padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                        .verticalScrollbar(createCodeScroll, thumbColor = SharkCyan)
+                        .verticalScroll(createCodeScroll)
+                        .padding(start = 9.dp, end = 12.dp, top = 7.dp, bottom = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    Text(
-                        if (lang == "EN") "CREATE CODE" else "CREAR CÓDIGO",
-                        color = Color.White, fontFamily = SharkDisplayFont, fontSize = 13.sp
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            if (lang == "EN") "CREATE CODE" else "CREAR CÓDIGO",
+                            color = Color.White, fontFamily = SharkDisplayFont, fontSize = 12.sp
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                            listOf(true to "ONLINE", false to "OFFLINE").forEach { (isOn, lbl) ->
+                                val act = codeOnlineMode == isOn
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(if (act) (if (isOn) SharkEmerald else SharkCyan) else Color(0xFF061E31))
+                                        .border(1.dp, if (act) Color.White else Color(0x4438C8FF), RoundedCornerShape(6.dp))
+                                        .clickable { codeOnlineMode = isOn }
+                                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(lbl, color = if (act) Color(0xFF021426) else TextPrimary, fontSize = 7.5.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+
+                    // Free custom text code input + random dice button
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         CompactField(
                             value = codeInput,
-                            onValueChange = { codeInput = it },
-                            placeholder = "CODE-2026",
+                            onValueChange = { codeInput = it; copiedNotice = false },
+                            placeholder = if (lang == "EN") "Type any code..." else "Escribe cualquier código...",
                             modifier = Modifier.weight(1f)
                         )
                         IconButton(
-                            onClick = { codeInput = "SHARK-${Random.nextInt(1000, 9999)}" },
+                            onClick = {
+                                codeInput = "SHARK-${Random.nextInt(1000, 9999)}"
+                                copiedNotice = false
+                            },
                             modifier = Modifier
                                 .size(38.dp)
                                 .clip(RoundedCornerShape(8.dp))
@@ -297,11 +344,15 @@ fun CreatorPanelScreen(
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(26.dp)
+                                    .height(24.dp)
                                     .clip(RoundedCornerShape(6.dp))
                                     .background(if (active) SharkCyan else Color(0xFF08263E))
                                     .border(1.dp, if (active) Color.White else Color(0x4438C8FF), RoundedCornerShape(6.dp))
-                                    .clickable { codeType = t },
+                                    .clickable {
+                                        codeType = t
+                                        if (t == "GEMS" && (codeValue.toIntOrNull() ?: 0) > 5000) codeValue = "100"
+                                        if (t == "COINS" && (codeValue.toIntOrNull() ?: 0) < 500) codeValue = "50000"
+                                    },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(t.take(4), color = if (active) Color(0xFF021426) else TextPrimary, fontSize = 7.5.sp, fontWeight = FontWeight.Bold)
@@ -309,24 +360,76 @@ fun CreatorPanelScreen(
                         }
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    // Numeric VALOR (Coins/Gems/XP) & USOS
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         Column(Modifier.weight(1f)) {
-                            Text(if (lang == "EN") "VALUE" else "VALOR", color = TextSecondary, fontSize = 9.sp)
-                            CompactField(codeValue, { codeValue = it.filter { c -> c.isDigit() } }, "50000")
+                            Text(
+                                when (codeType) {
+                                    "GEMS" -> if (lang == "EN") "GEMS" else "GEMAS"
+                                    "COINS" -> if (lang == "EN") "COINS" else "MONEDAS"
+                                    "XP" -> "XP"
+                                    else -> if (lang == "EN") "VALUE" else "VALOR"
+                                },
+                                color = if (codeType == "GEMS") SharkCyan else SharkGold,
+                                fontSize = 8.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            CompactField(
+                                value = codeValue,
+                                onValueChange = { codeValue = it.filter { c -> c.isDigit() } },
+                                placeholder = "0",
+                                numericOnly = true
+                            )
                         }
                         Column(Modifier.weight(1f)) {
-                            Text(if (lang == "EN") "USES" else "USOS", color = TextSecondary, fontSize = 9.sp)
-                            CompactField(codeUses, { codeUses = it.filter { c -> c.isDigit() } }, "100")
+                            Text(if (lang == "EN") "USES" else "USOS", color = TextSecondary, fontSize = 8.5.sp, fontWeight = FontWeight.Bold)
+                            CompactField(
+                                value = codeUses,
+                                onValueChange = { codeUses = it.filter { c -> c.isDigit() } },
+                                placeholder = "100",
+                                numericOnly = true
+                            )
                         }
                     }
 
+                    // Quick number presets for Coins / Gems / XP
+                    if (codeType == "COINS" || codeType == "GEMS" || codeType == "XP") {
+                        val presets = when (codeType) {
+                            "GEMS" -> listOf("50", "100", "500", "1000")
+                            "XP" -> listOf("500", "2500", "5000", "10000")
+                            else -> listOf("1000", "5000", "25000", "100000")
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.fillMaxWidth()) {
+                            presets.forEach { preset ->
+                                val active = codeValue == preset
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(21.dp)
+                                        .clip(RoundedCornerShape(5.dp))
+                                        .background(if (active) SharkGold else Color(0xFF06253E))
+                                        .clickable { codeValue = preset },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        preset,
+                                        color = if (active) Color(0xFF021426) else SharkGold,
+                                        fontSize = 8.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Duration chips
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
                         listOf("24H", "7D", "30D", "PERM").forEach { d ->
                             val active = codeDuration == d
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(24.dp)
+                                    .height(22.dp)
                                     .clip(RoundedCornerShape(6.dp))
                                     .background(if (active) Color(0xFF0F4C75) else Color(0xFF061E31))
                                     .border(1.dp, if (active) SharkCyan else Color(0x3338C8FF), RoundedCornerShape(6.dp))
@@ -346,29 +449,76 @@ fun CreatorPanelScreen(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
                             .background(Color(0xFF06253E))
-                            .border(1.dp, SharkCyan.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
-                            .padding(horizontal = 8.dp, vertical = 5.dp)
+                            .border(1.dp, if (codeOnlineMode) SharkEmerald else SharkCyan.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
                     ) {
-                        Text(codeInput.ifBlank { "CODE" }, color = Color.White, fontFamily = SharkDisplayFont, fontSize = 12.sp)
-                        Text("$codeType • ${codeValue.ifBlank { "0" }} • ${codeUses.ifBlank { "1" }} usos • $codeDuration", color = SharkCyan, fontSize = 9.sp)
+                        Text(
+                            if (copiedNotice) "✓ COPIADO: ${codeInput.trim()}" else codeInput.ifBlank { "SIN CÓDIGO" },
+                            color = if (copiedNotice) SharkEmerald else Color.White,
+                            fontFamily = SharkDisplayFont,
+                            fontSize = 11.sp,
+                            maxLines = 1
+                        )
+                        Text(
+                            "$codeType • ${codeValue.ifBlank { "0" }} • ${codeUses.ifBlank { "1" }} usos • $codeDuration • ${if (codeOnlineMode) "ONLINE" else "OFFLINE"}",
+                            color = SharkCyan,
+                            fontSize = 8.sp,
+                            maxLines = 1
+                        )
                     }
 
-                    GlossyMenuButton(
-                        text = if (lang == "EN") "+ CREATE CODE" else "+ CREAR CÓDIGO",
-                        topColor = SharkCyan, bottomColor = SharkCyanDark,
-                        height = 38.dp, fontSize = 12.sp,
-                        modifier = Modifier.fillMaxWidth(),
-                        testTag = "creator_create_code",
-                        onClick = {
-                            onCreateCode(
-                                codeInput, codeType, codeValue.toIntOrNull() ?: 5000,
-                                if (codeType == "SHARK") "golden" else "",
-                                codeUses.toIntOrNull() ?: 100, codeDuration, codeDesc
-                            )
+                    // Bottom Action Row: CREAR CÓDIGO (auto-copies!) + COPIAR button
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                        GlossyMenuButton(
+                            text = if (lang == "EN") "CREATE CODE" else "CREAR CÓDIGO",
+                            icon = Icons.Rounded.Add,
+                            topColor = if (codeOnlineMode) SharkEmerald else SharkCyan,
+                            bottomColor = if (codeOnlineMode) SharkEmeraldDark else SharkCyanDark,
+                            borderColor = SharkGold,
+                            height = 38.dp,
+                            fontSize = 10.5.sp,
+                            modifier = Modifier.weight(1f),
+                            testTag = "creator_create_code",
+                            onClick = {
+                                val finalCode = codeInput.trim().ifBlank { "SHARK-${Random.nextInt(1000, 9999)}" }
+                                codeInput = finalCode
+                                onCreateCode(
+                                    finalCode,
+                                    codeType,
+                                    codeValue.toIntOrNull() ?: 0,
+                                    if (codeType == "SHARK") "golden" else "",
+                                    codeUses.toIntOrNull() ?: 100,
+                                    codeDuration,
+                                    codeDesc,
+                                    codeOnlineMode
+                                )
+                                clipboard.setText(AnnotatedString(finalCode))
+                                copiedNotice = true
+                            }
+                        )
+                        IconButton(
+                            onClick = {
+                                if (codeInput.isNotBlank()) {
+                                    clipboard.setText(AnnotatedString(codeInput.trim()))
+                                    copiedNotice = true
+                                }
+                            },
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFF0A3A5E))
+                                .border(1.dp, SharkGold, RoundedCornerShape(8.dp))
+                                .testTag("creator_copy_code")
+                        ) {
+                            Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy code", tint = SharkGold, modifier = Modifier.size(17.dp))
                         }
-                    )
+                    }
 
-                    Text("${promoCodes.size} ${if (lang == "EN") "active codes" else "códigos activos"}", color = TextSecondary, fontSize = 9.sp)
+                    Text(
+                        "${promoCodes.size} ${if (lang == "EN") "active codes" else "códigos activos"}",
+                        color = TextSecondary,
+                        fontSize = 8.5.sp
+                    )
                 }
 
                 // CENTER COLUMN: PLAYERS / SERVERS / REPORTS / STAFF GLOBAL CHAT
@@ -544,49 +694,60 @@ fun CreatorPanelScreen(
                             }
                         }
                         "UPDATE" -> {
-                            Text(
-                                if (lang == "EN") "PUBLISH GAME UPDATE ALERT" else "PUBLICAR AVISO DE ACTUALIZACIÓN",
-                                color = SharkGold, fontSize = 10.sp, fontWeight = FontWeight.Bold
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Column(Modifier.weight(0.8f)) {
-                                    Text("CODE (ej: 2)", color = TextSecondary, fontSize = 8.5.sp)
-                                    CompactField(updVersionCode, { updVersionCode = it.filter { c -> c.isDigit() } }, "2")
+                            val updateScroll = rememberScrollState()
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .verticalScrollbar(updateScroll, thumbColor = SharkCyan)
+                                    .verticalScroll(updateScroll)
+                                    .padding(end = 6.dp, bottom = 6.dp)
+                            ) {
+                                Text(
+                                    if (lang == "EN") "PUBLISH GAME UPDATE ALERT" else "PUBLICAR AVISO DE ACTUALIZACIÓN",
+                                    color = SharkGold, fontSize = 10.sp, fontWeight = FontWeight.Bold
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Column(Modifier.weight(0.8f)) {
+                                        Text("CODE (ej: 2)", color = TextSecondary, fontSize = 8.5.sp)
+                                        CompactField(updVersionCode, { updVersionCode = it.filter { c -> c.isDigit() } }, "2", numericOnly = true)
+                                    }
+                                    Column(Modifier.weight(1f)) {
+                                        Text("VERSIÓN", color = TextSecondary, fontSize = 8.5.sp)
+                                        CompactField(updVersionName, { updVersionName = it }, "1.1")
+                                    }
                                 }
-                                Column(Modifier.weight(1f)) {
-                                    Text("VERSIÓN", color = TextSecondary, fontSize = 8.5.sp)
-                                    CompactField(updVersionName, { updVersionName = it }, "1.1")
-                                }
+                                Spacer(Modifier.height(4.dp))
+                                Text("ENLACE APK / GITHUB RELEASES", color = TextSecondary, fontSize = 8.5.sp)
+                                CompactField(updUrl, { updUrl = it }, "https://github.com/.../releases")
+                                Spacer(Modifier.height(4.dp))
+                                Text("NOVEDADES", color = TextSecondary, fontSize = 8.5.sp)
+                                CompactField(updNotes, { updNotes = it }, "Novedades de la versión...")
+                                Spacer(Modifier.height(10.dp))
+                                GlossyMenuButton(
+                                    text = if (lang == "EN") "PUBLISH UPDATE" else "ENVIAR ACTUALIZACIÓN",
+                                    icon = Icons.Rounded.Campaign,
+                                    topColor = SharkEmerald, bottomColor = SharkEmeraldDark,
+                                    height = 40.dp, fontSize = 11.sp,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    testTag = "creator_publish_update",
+                                    onClick = {
+                                        onPublishUpdate(
+                                            updVersionCode.toIntOrNull() ?: 2,
+                                            updVersionName.ifBlank { "1.1" },
+                                            updUrl,
+                                            updNotes
+                                        )
+                                    }
+                                )
                             }
-                            Spacer(Modifier.height(4.dp))
-                            Text("ENLACE APK / GITHUB RELEASES", color = TextSecondary, fontSize = 8.5.sp)
-                            CompactField(updUrl, { updUrl = it }, "https://github.com/.../releases")
-                            Spacer(Modifier.height(4.dp))
-                            Text("NOVEDADES", color = TextSecondary, fontSize = 8.5.sp)
-                            CompactField(updNotes, { updNotes = it }, "Novedades de la versión...")
-                            Spacer(Modifier.weight(1f))
-                            GlossyMenuButton(
-                                text = if (lang == "EN") "PUBLISH UPDATE" else "ENVIAR ACTUALIZACIÓN",
-                                icon = Icons.Rounded.Campaign,
-                                topColor = SharkEmerald, bottomColor = SharkEmeraldDark,
-                                height = 40.dp, fontSize = 11.sp,
-                                modifier = Modifier.fillMaxWidth(),
-                                testTag = "creator_publish_update",
-                                onClick = {
-                                    onPublishUpdate(
-                                        updVersionCode.toIntOrNull() ?: 2,
-                                        updVersionName.ifBlank { "1.1" },
-                                        updUrl,
-                                        updNotes
-                                    )
-                                }
-                            )
                         }
                     }
                 }
 
                 // RIGHT COLUMN: SELECTED PLAYER ACTIONS (matching Menu_Creador_9171ac48.jpg!)
+                val playerActionsScroll = rememberScrollState()
                 Column(
                     modifier = Modifier
                         .weight(1.0f)
@@ -594,7 +755,9 @@ fun CreatorPanelScreen(
                         .clip(RoundedCornerShape(14.dp))
                         .background(Color(0xD8041B2E))
                         .border(1.4.dp, GlassPanelBorder, RoundedCornerShape(14.dp))
-                        .padding(10.dp),
+                        .verticalScrollbar(playerActionsScroll, thumbColor = SharkGold)
+                        .verticalScroll(playerActionsScroll)
+                        .padding(start = 10.dp, end = 12.dp, top = 10.dp, bottom = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     if (selectedPlayer != null) {
@@ -654,7 +817,7 @@ fun CreatorPanelScreen(
                             else if (lang == "EN") "Reason / Tag (optional)" else "Motivo / Tag (opcional)"
                         )
 
-                        Spacer(Modifier.weight(1f))
+                        Spacer(Modifier.height(8.dp))
 
                         GlossyMenuButton(
                             text = if (lang == "EN") "CONFIRM ACTION" else "CONFIRMAR ACCIÓN",
@@ -701,13 +864,15 @@ private fun CompactField(
     value: String,
     onValueChange: (String) -> Unit,
     placeholder: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    numericOnly: Boolean = false
 ) {
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
         placeholder = { Text(placeholder, color = TextSecondary, fontSize = 10.sp) },
         singleLine = true,
+        keyboardOptions = if (numericOnly) KeyboardOptions(keyboardType = KeyboardType.Number) else KeyboardOptions.Default,
         textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 11.sp),
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = SharkCyan,
@@ -716,6 +881,41 @@ private fun CompactField(
             unfocusedContainerColor = Color(0xFF02111F)
         ),
         shape = RoundedCornerShape(8.dp),
-        modifier = modifier.height(48.dp)
+        modifier = modifier.height(44.dp)
     )
 }
+
+private fun Modifier.verticalScrollbar(
+    scrollState: ScrollState,
+    thumbColor: Color = SharkCyan,
+    trackColor: Color = Color(0x33FFFFFF)
+): Modifier = drawWithContent {
+    drawContent()
+    val maxScroll = scrollState.maxValue
+    if (maxScroll > 0) {
+        val barWidth = 4.dp.toPx()
+        val endMargin = 3.dp.toPx()
+        val verticalMargin = 8.dp.toPx()
+        val trackHeight = (size.height - verticalMargin * 2f).coerceAtLeast(0f)
+        val totalContentHeight = trackHeight + maxScroll
+        val thumbHeight = (trackHeight * (trackHeight / totalContentHeight)).coerceAtLeast(28.dp.toPx()).coerceAtMost(trackHeight)
+        val scrollFraction = (scrollState.value.toFloat() / maxScroll.toFloat()).coerceIn(0f, 1f)
+        val thumbOffsetY = verticalMargin + (trackHeight - thumbHeight) * scrollFraction
+        val x = size.width - barWidth - endMargin
+        val corner = CornerRadius(barWidth / 2f, barWidth / 2f)
+
+        drawRoundRect(
+            color = trackColor,
+            topLeft = Offset(x, verticalMargin),
+            size = Size(barWidth, trackHeight),
+            cornerRadius = corner
+        )
+        drawRoundRect(
+            color = thumbColor,
+            topLeft = Offset(x, thumbOffsetY),
+            size = Size(barWidth, thumbHeight),
+            cornerRadius = corner
+        )
+    }
+}
+

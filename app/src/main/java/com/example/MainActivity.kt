@@ -254,6 +254,8 @@ private fun SharkOnlineApp(vm: SharkViewModel) {
                 reports = reports,
                 staffMessages = staffChat,
                 statusMessage = statusMsg,
+                statusIsError = statusIsError,
+                isCloudConnected = isCloudConnected,
                 onCreateCode = vm::createCode,
                 onDeleteCode = vm::deleteCode,
                 onStaffAction = vm::staffAction,

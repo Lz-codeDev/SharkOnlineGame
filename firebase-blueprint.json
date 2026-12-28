@@ -117,6 +117,25 @@
         "updatedAt": { "type": "string", "format": "date-time", "description": "Clients submit FieldValue.serverTimestamp()." }
       },
       "required": ["versionCode", "versionName", "downloadUrl", "notes", "updatedAt"]
+    },
+    "PromoCode": {
+      "title": "PromoCode",
+      "description": "Cloud promo code created by the verified Creator and redeemable across devices.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "description": "Case-sensitive code matching the document ID." },
+        "type": { "type": "string", "enum": ["COINS", "GEMS", "XP", "SHARK", "VIP", "MOD", "ADMIN"] },
+        "value": { "type": "integer" },
+        "sharkId": { "type": "string" },
+        "maxUses": { "type": "integer" },
+        "usedCount": { "type": "integer" },
+        "durationLabel": { "type": "string" },
+        "description": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Clients submit FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Clients submit FieldValue.serverTimestamp()." }
+      },
+      "required": ["code", "type", "value", "maxUses", "usedCount", "durationLabel", "createdBy", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -143,6 +162,10 @@
     "/appConfig/{configId}": {
       "schema": { "$ref": "#/entities/AppUpdateConfig" },
       "description": "Creator-managed game update configuration used for update alerts."
+    },
+    "/promoCodes/{codeId}": {
+      "schema": { "$ref": "#/entities/PromoCode" },
+      "description": "Cloud promo codes redeemable by signed-in players across devices."
     }
   }
 }

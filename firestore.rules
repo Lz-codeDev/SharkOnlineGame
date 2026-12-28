@@ -259,5 +259,43 @@ service cloud.firestore {
                                isValidTimestamp(incoming().updatedAt);
       allow delete: if isSignedIn() && isValidId(configId) && isCreatorEmail();
     }
+
+    // --- /promoCodes/{codeId} (creator-managed online promo codes) ---
+    function isValidPromoCode(data, codeId) {
+      return data.code is string && data.code == codeId && data.code.size() >= 3 && data.code.size() <= 32 &&
+             data.type is string && data.type in ['COINS', 'GEMS', 'XP', 'SHARK', 'VIP', 'MOD', 'ADMIN'] &&
+             data.value is int && data.value >= 0 && data.value <= 10000000 &&
+             (!('sharkId' in data) || (data.sharkId is string && data.sharkId.size() <= 40)) &&
+             data.maxUses is int && data.maxUses >= 1 && data.maxUses <= 100000 &&
+             data.usedCount is int && data.usedCount >= 0 && data.usedCount <= data.maxUses &&
+             data.durationLabel is string && data.durationLabel.size() >= 1 && data.durationLabel.size() <= 20 &&
+             (!('description' in data) || (data.description is string && data.description.size() <= 200)) &&
+             data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 40 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    match /promoCodes/{codeId} {
+      allow get: if isSignedIn() && isValidId(codeId);
+      allow list: if isSignedIn() && isCreatorEmail();
+
+      allow create: if isSignedIn() && isValidId(codeId) && isCreatorEmail() &&
+                       incoming().keys().hasAll(['code', 'type', 'value', 'maxUses', 'usedCount', 'durationLabel', 'createdBy', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['code', 'type', 'value', 'sharkId', 'maxUses', 'usedCount', 'durationLabel', 'description', 'createdBy', 'createdAt', 'updatedAt']) &&
+                       incoming().usedCount == 0 &&
+                       isValidPromoCode(incoming(), codeId);
+
+      allow update: if isSignedIn() && isValidId(codeId) &&
+                       incoming().code == existing().code &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidPromoCode(incoming(), codeId) && (
+                         isCreatorEmail() ||
+                         (incoming().diff(existing()).affectedKeys().hasOnly(['usedCount', 'updatedAt']) &&
+                          existing().usedCount < existing().maxUses &&
+                          incoming().usedCount == existing().usedCount + 1)
+                       );
+
+      allow delete: if isSignedIn() && isValidId(codeId) && isCreatorEmail();
+    }
   }
 }

@@ -341,7 +341,27 @@ class SharkViewModel(
     fun redeemCode(code: String) {
         val accId = _activeAccountId.value ?: return
         viewModelScope.launch {
-            applyResult(repository.redeemCode(accId, code), playSuccessSfx = true)
+            val localRes = repository.redeemCode(accId, code)
+            if (localRes is ActionResult.Error && localRes.message.contains("inexistente", ignoreCase = true)) {
+                val repo = cloudRepository
+                if (repo != null && !_firebaseUid.value.isNullOrBlank()) {
+                    val cloudRes = repo.redeemOnlinePromoCode(code)
+                    val cloudPromo = cloudRes.getOrNull()
+                    if (cloudPromo != null) {
+                        applyResult(repository.redeemCloudCodeReward(accId, cloudPromo), playSuccessSfx = true)
+                        syncCurrentProfileToCloud()
+                        return@launch
+                    } else {
+                        val errMsg = cloudRes.exceptionOrNull()?.message ?: localRes.message
+                        _statusIsError.value = true
+                        _statusMsg.value = errMsg
+                        soundManager.playHit()
+                        return@launch
+                    }
+                }
+            }
+            applyResult(localRes, playSuccessSfx = true)
+            if (localRes is ActionResult.Success) syncCurrentProfileToCloud()
         }
     }
 
@@ -390,11 +410,40 @@ class SharkViewModel(
 
     fun createCode(
         code: String, type: String, value: Int, sharkId: String,
-        maxUses: Int, duration: String, desc: String
+        maxUses: Int, duration: String, desc: String,
+        onlineMode: Boolean = false
     ) {
         val actor = currentAccount.value?.let { it.displayName.ifBlank { it.username } } ?: "SharkDev"
         viewModelScope.launch {
-            applyResult(repository.createPromoCode(actor, code, type, value, sharkId, maxUses, duration, desc), true)
+            if (onlineMode) {
+                val repo = cloudRepository
+                if (repo == null || _firebaseUid.value.isNullOrBlank()) {
+                    _statusIsError.value = true
+                    _statusMsg.value = "Inicia sesión con Google (Creador) para modo Online o elige Offline."
+                    soundManager.playHit()
+                    return@launch
+                }
+                val cloudRes = repo.publishPromoCode(code, type, value, sharkId, maxUses, duration, desc, actor)
+                cloudRes.onSuccess { cleanCode ->
+                    repository.createPromoCode(actor, cleanCode, type, value, sharkId, maxUses, duration, desc)
+                    _statusIsError.value = false
+                    _statusMsg.value = "¡Código ONLINE $cleanCode creado en la nube!"
+                    soundManager.playLevelUp()
+                }.onFailure { err ->
+                    _statusIsError.value = true
+                    _statusMsg.value = err.message ?: "Error creando código online."
+                    soundManager.playHit()
+                }
+            } else {
+                val res = repository.createPromoCode(actor, code, type, value, sharkId, maxUses, duration, desc)
+                applyResult(
+                    when (res) {
+                        is ActionResult.Success -> ActionResult.Success("Código OFFLINE ${code.trim()} guardado localmente.")
+                        is ActionResult.Error -> res
+                    },
+                    playSuccessSfx = true
+                )
+            }
         }
     }
 

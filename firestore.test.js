@@ -365,3 +365,57 @@ test("App update config: signed-in users can read, only verified creator can wri
   await assertSucceeds(aliceDb.collection("appConfig").doc("latest").get());
   await assertFails(aliceDb.collection("appConfig").get());
 });
+
+test("Promo codes: creator creates/lists, signed-in players get & redeem +1 atomically", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const creatorDb = testEnv.authenticatedContext(CREATOR_UID, {
+    email: CREATOR_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const now = new Date(Date.now() - 2000);
+
+  const codeDoc = {
+    code: "SHARK-8112",
+    type: "COINS",
+    value: 5000,
+    sharkId: "",
+    maxUses: 1000,
+    usedCount: 0,
+    durationLabel: "PERM",
+    description: "Disfruta",
+    createdBy: "SharkDev",
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  // Player cannot create or list codes
+  await assertFails(aliceDb.collection("promoCodes").doc("SHARK-8112").set(codeDoc));
+  await assertFails(aliceDb.collection("promoCodes").get());
+
+  // Creator creates and lists codes
+  await assertSucceeds(creatorDb.collection("promoCodes").doc("SHARK-8112").set(codeDoc));
+  await assertSucceeds(creatorDb.collection("promoCodes").get());
+
+  // Signed-in player reads exact code and increments usedCount by +1
+  await assertSucceeds(aliceDb.collection("promoCodes").doc("SHARK-8112").get());
+  await assertSucceeds(
+    aliceDb.collection("promoCodes").doc("SHARK-8112").update({
+      usedCount: 1,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Player cannot alter value or jump usedCount by >1
+  await assertFails(
+    aliceDb.collection("promoCodes").doc("SHARK-8112").update({
+      value: 999999,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("promoCodes").doc("SHARK-8112").update({
+      usedCount: 5,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+});

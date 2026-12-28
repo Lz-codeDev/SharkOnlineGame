@@ -455,6 +455,88 @@ class CloudRepository(private val db: FirebaseFirestore) {
         }
     }
 
+    suspend fun publishPromoCode(
+        code: String,
+        type: String,
+        value: Int,
+        sharkId: String,
+        maxUses: Int,
+        durationLabel: String,
+        description: String,
+        createdBy: String
+    ): Result<String> {
+        val clean = code.trim()
+        if (!clean.matches(Regex("^[a-zA-Z0-9_\\-]{3,32}$"))) {
+            return Result.failure(IllegalArgumentException("Usa 3–32 letras, números, '-' o '_' sin espacios."))
+        }
+        val docPath = "promoCodes/$clean"
+        return try {
+            requireUserId()
+            if (!isVerifiedCreator()) {
+                return Result.failure(IllegalStateException("Solo el Creador verificado con Google puede publicar códigos Online. Usa modo Offline o inicia como Creador."))
+            }
+            val safeType = if (type in setOf("COINS", "GEMS", "XP", "SHARK", "VIP", "MOD", "ADMIN")) type else "COINS"
+            db.document(docPath).set(
+                mapOf(
+                    "code" to clean,
+                    "type" to safeType,
+                    "value" to value.coerceIn(0, 10_000_000).toLong(),
+                    "sharkId" to sharkId.trim().take(40),
+                    "maxUses" to maxUses.coerceIn(1, 100_000).toLong(),
+                    "usedCount" to 0L,
+                    "durationLabel" to durationLabel.trim().take(20).ifBlank { "PERM" },
+                    "description" to description.trim().take(200),
+                    "createdBy" to createdBy.trim().take(40).ifBlank { "SharkDev" },
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(clean)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun redeemOnlinePromoCode(rawCode: String): Result<CloudPromoCode> {
+        val clean = rawCode.trim()
+        if (!clean.matches(Regex("^[a-zA-Z0-9_\\-]{3,32}$"))) {
+            return Result.failure(IllegalArgumentException("Código inexistente."))
+        }
+        val docPath = "promoCodes/$clean"
+        return try {
+            requireUserId()
+            val ref = db.document(docPath)
+            val redeemed = db.runTransaction { tx ->
+                val snap = tx.get(ref)
+                if (!snap.exists()) throw IllegalStateException("Código inexistente.")
+                val item = snap.toObject(
+                    CloudPromoCode::class.java,
+                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                ) ?: throw IllegalStateException("Código inválido.")
+                if (item.usedCount >= item.maxUses) {
+                    throw IllegalStateException("Este código alcanzó el límite de usos.")
+                }
+                tx.update(
+                    ref,
+                    mapOf(
+                        "usedCount" to (item.usedCount + 1L),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                item
+            }.await()
+            Result.success(redeemed)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
     private fun handleFlowError(error: Throwable, op: OperationType, path: String, uid: String) {
         val firestoreError = generateSequence(error) { it.cause }
             .filterIsInstance<FirebaseFirestoreException>()

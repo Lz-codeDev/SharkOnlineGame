@@ -111,3 +111,20 @@ data class CloudAppUpdate(
     val notes: String = "",
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
+
+@Keep
+@IgnoreExtraProperties
+data class CloudPromoCode(
+    @DocumentId val id: String = "",
+    val code: String = "",
+    val type: String = "COINS",
+    val value: Long = 0L,
+    val sharkId: String = "",
+    val maxUses: Long = 100L,
+    val usedCount: Long = 0L,
+    val durationLabel: String = "PERM",
+    val description: String = "",
+    val createdBy: String = "SharkDev",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)

@@ -493,6 +493,53 @@ class SharkRepository(private val db: SharkDatabase) {
         return ActionResult.Success("¡Canjeado! Recibiste: $rewardMsg")
     }
 
+    suspend fun redeemCloudCodeReward(accountId: Int, promo: com.example.firebase.CloudPromoCode): ActionResult {
+        val acc = accountDao.findById(accountId) ?: return ActionResult.Error("Cuenta no encontrada.")
+        val codeKey = promo.code.trim()
+        val redeemed = acc.redeemedCodesCsv.split(",").filter { it.isNotBlank() }.toMutableSet()
+        if (redeemed.contains(codeKey)) return ActionResult.Error("Ya canjeaste este código.")
+        redeemed.add(codeKey)
+        var updated = acc.copy(redeemedCodesCsv = redeemed.joinToString(","))
+        val valueInt = promo.value.toInt().coerceAtLeast(0)
+        val rewardMsg = when (promo.type) {
+            "COINS" -> {
+                updated = updated.copy(coins = updated.coins + valueInt)
+                "+$valueInt Monedas"
+            }
+            "GEMS" -> {
+                updated = updated.copy(gems = updated.gems + valueInt)
+                "+$valueInt Gemas"
+            }
+            "XP" -> {
+                val (newLv, newXp) = applyXp(updated.level, updated.xp, valueInt)
+                updated = updated.copy(level = newLv, xp = newXp)
+                "+$valueInt XP (Nv. $newLv)"
+            }
+            "SHARK" -> {
+                val sid = promo.sharkId.ifBlank { "ghost" }
+                val set = updated.unlockedSharksCsv.split(",").filter { it.isNotBlank() }.toMutableSet()
+                set.add(sid)
+                updated = updated.copy(unlockedSharksCsv = set.joinToString(","), selectedSharkId = sid)
+                "Tiburón ${GameCatalog.sharkById(sid).nameEs}"
+            }
+            "VIP" -> {
+                updated = updated.copy(role = if (updated.role == "JUGADOR") "VIP" else updated.role, gems = updated.gems + max(50, valueInt))
+                "Rango VIP + gemas"
+            }
+            "MOD" -> {
+                updated = updated.copy(role = if (updated.role == "CREADOR" || updated.role == "STAFF") updated.role else "MOD")
+                "Rango MOD desbloqueado"
+            }
+            "ADMIN" -> {
+                updated = updated.copy(role = if (updated.role == "CREADOR") "CREADOR" else "STAFF")
+                "Rango STAFF desbloqueado"
+            }
+            else -> "+$valueInt"
+        }
+        accountDao.update(updated)
+        return ActionResult.Success("¡Código Online canjeado! Recibiste: $rewardMsg")
+    }
+
     suspend fun awardMatchRewards(
         accountId: Int,
         coinsEarned: Int,
