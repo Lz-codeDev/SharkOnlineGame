@@ -10,6 +10,11 @@ Un juego online donde eres un tiburón, subes de nivel, mejoras tu daño y vida,
 
 O descarga la última versión desde **Actions** 👇
 
+🦈 Únete al Discord de Shark Online 👇
+
+https://discord.gg/rQmDCZ7gQJ
+[![Unirse a Discord](https://img.shields.io/badge/Discord-Unirse-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/rQmDCZ7gQJ)
+
 ## 📥 Descargar el juego
 1. Ve a la pestaña **Actions** en este repo
 2. Entra al último build que diga ✅
