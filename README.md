@@ -24,4 +24,5 @@ O descarga la última versión desde **Actions** 👇
 - 🦈 Tiburones equipables
 - ⚔️ Stats de Daño / Vida
 - 👤 Sistema de Perfil con Guardar y Cambiar ID
-- 
+
+Lz | CREADOR👑
