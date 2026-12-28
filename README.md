@@ -12,7 +12,6 @@ O descarga la última versión desde **Actions** 👇
 
 🦈 Únete al Discord de Shark Online 👇
 
-https://discord.gg/rQmDCZ7gQJ
 [![Unirse a Discord](https://img.shields.io/badge/Discord-Unirse-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/rQmDCZ7gQJ)
 
 ## 📥 Descargar el juego
