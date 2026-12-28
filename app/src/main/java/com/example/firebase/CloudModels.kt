@@ -23,7 +23,18 @@ data class CloudUserProfile(
     val kills: Long = 0L,
     val bossKills: Long = 0L,
     val selectedSharkId: String = "normal",
+    val selectedSkinId: String = "default",
+    val selectedTrailId: String = "bubbles",
+    val selectedDecorId: String = "none",
     val unlockedSharksCsv: String = "normal",
+    val sharkUpgradesCsv: String = "normal:1:1:1",
+    val unlockedSkinsCsv: String = "default",
+    val unlockedTrailsCsv: String = "bubbles",
+    val unlockedDecorsCsv: String = "none",
+    val redeemedCodesCsv: String = "",
+    val streakDay: Long = 0L,
+    val lastStreakClaimAt: Long = 0L,
+    val bannerUnlocked: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )

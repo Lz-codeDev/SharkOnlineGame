@@ -271,6 +271,171 @@ class SharkRepository(private val db: SharkDatabase) {
         return ActionResult.Success("Cuenta creada: $shown ($clean) — Nivel 1 • Novato", id)
     }
 
+    suspend fun linkOrRestoreGoogleAccount(
+        firebaseUid: String,
+        googleDisplayName: String?,
+        isCreator: Boolean,
+        cloudProfile: com.example.firebase.CloudUserProfile?
+    ): AccountEntity {
+        val allSharkIds = GameCatalog.sharks.joinToString(",") { it.id }
+        if (isCreator) {
+            val existing = accountDao.findByUsername("SharkDev")
+            val merged = if (existing != null) {
+                val base = if (cloudProfile != null) {
+                    val sharksSet = (existing.unlockedSharksCsv.split(",") + cloudProfile.unlockedSharksCsv.split(","))
+                        .filter { it.isNotBlank() }.toSet()
+                    existing.copy(
+                        displayName = "SharkDev",
+                        role = "CREADOR",
+                        customTag = "Creador",
+                        coins = max(existing.coins, cloudProfile.coins.toInt()),
+                        gems = max(existing.gems, cloudProfile.gems.toInt()),
+                        level = max(existing.level, cloudProfile.level.toInt()),
+                        xp = max(existing.xp, cloudProfile.xp.toInt()),
+                        rankedMmr = max(existing.rankedMmr, cloudProfile.rankedMmr.toInt()),
+                        wins = max(existing.wins, cloudProfile.wins.toInt()),
+                        kills = max(existing.kills, cloudProfile.kills.toInt()),
+                        bossKills = max(existing.bossKills, cloudProfile.bossKills.toInt()),
+                        unlockedSharksCsv = sharksSet.joinToString(",").ifBlank { allSharkIds },
+                        streakDay = max(existing.streakDay, cloudProfile.streakDay.toInt()),
+                        lastStreakClaimAt = max(existing.lastStreakClaimAt, cloudProfile.lastStreakClaimAt),
+                        bannerUnlocked = existing.bannerUnlocked || cloudProfile.bannerUnlocked,
+                        status = "ONLINE",
+                        lastSeenAt = System.currentTimeMillis()
+                    )
+                } else {
+                    existing.copy(
+                        displayName = "SharkDev",
+                        role = "CREADOR",
+                        customTag = "Creador",
+                        status = "ONLINE",
+                        lastSeenAt = System.currentTimeMillis()
+                    )
+                }
+                accountDao.update(base)
+                base
+            } else {
+                val salt = generateSalt()
+                val created = AccountEntity(
+                    username = "SharkDev",
+                    displayName = "SharkDev",
+                    passwordSalt = salt,
+                    passwordHash = hashPassword(firebaseUid.take(16), salt),
+                    role = "CREADOR",
+                    customTag = "Creador",
+                    coins = cloudProfile?.coins?.toInt() ?: 250000,
+                    gems = cloudProfile?.gems?.toInt() ?: 2500,
+                    level = cloudProfile?.level?.toInt() ?: 65,
+                    xp = cloudProfile?.xp?.toInt() ?: 3200,
+                    rankedMmr = cloudProfile?.rankedMmr?.toInt() ?: 2650,
+                    wins = cloudProfile?.wins?.toInt() ?: 32,
+                    kills = cloudProfile?.kills?.toInt() ?: 390,
+                    bossKills = cloudProfile?.bossKills?.toInt() ?: 13,
+                    selectedSharkId = cloudProfile?.selectedSharkId?.ifBlank { "cyber" } ?: "cyber",
+                    selectedSkinId = cloudProfile?.selectedSkinId?.ifBlank { "default" } ?: "default",
+                    selectedTrailId = cloudProfile?.selectedTrailId?.ifBlank { "bubbles" } ?: "bubbles",
+                    selectedDecorId = cloudProfile?.selectedDecorId?.ifBlank { "none" } ?: "none",
+                    unlockedSharksCsv = cloudProfile?.unlockedSharksCsv?.ifBlank { allSharkIds } ?: allSharkIds,
+                    sharkUpgradesCsv = cloudProfile?.sharkUpgradesCsv?.ifBlank { "cyber:8:7:6" } ?: "cyber:8:7:6",
+                    unlockedSkinsCsv = cloudProfile?.unlockedSkinsCsv?.ifBlank { "default" } ?: "default",
+                    unlockedTrailsCsv = cloudProfile?.unlockedTrailsCsv?.ifBlank { "bubbles" } ?: "bubbles",
+                    unlockedDecorsCsv = cloudProfile?.unlockedDecorsCsv?.ifBlank { "none" } ?: "none",
+                    redeemedCodesCsv = cloudProfile?.redeemedCodesCsv ?: "",
+                    streakDay = cloudProfile?.streakDay?.toInt() ?: 0,
+                    lastStreakClaimAt = cloudProfile?.lastStreakClaimAt ?: 0L,
+                    bannerUnlocked = cloudProfile?.bannerUnlocked ?: false,
+                    status = "ONLINE",
+                    lastSeenAt = System.currentTimeMillis()
+                )
+                val id = accountDao.insert(created).toInt()
+                created.copy(id = id)
+            }
+            return merged
+        }
+
+        // Regular Google player — isolated per Firebase UID
+        val safeUidSuffix = firebaseUid.replace(Regex("[^a-zA-Z0-9]"), "").take(14).ifBlank { "player" }
+        val localUsername = "g_$safeUidSuffix"
+        val defaultDisplay = googleDisplayName?.trim()?.take(24)?.ifBlank { "Tiburon" } ?: "Tiburon"
+        val existing = accountDao.findByUsername(localUsername)
+        return if (existing != null) {
+            val restored = if (cloudProfile != null) {
+                existing.copy(
+                    displayName = cloudProfile.displayName.ifBlank { existing.displayName }.ifBlank { defaultDisplay },
+                    role = existing.role.ifBlank { cloudProfile.role },
+                    customTag = cloudProfile.customTag.ifBlank { existing.customTag }.ifBlank { "Jugador" },
+                    coins = max(existing.coins, cloudProfile.coins.toInt()),
+                    gems = max(existing.gems, cloudProfile.gems.toInt()),
+                    level = max(existing.level, cloudProfile.level.toInt()),
+                    xp = if (cloudProfile.level.toInt() > existing.level) cloudProfile.xp.toInt() else max(existing.xp, cloudProfile.xp.toInt()),
+                    rankedMmr = max(existing.rankedMmr, cloudProfile.rankedMmr.toInt()),
+                    wins = max(existing.wins, cloudProfile.wins.toInt()),
+                    kills = max(existing.kills, cloudProfile.kills.toInt()),
+                    bossKills = max(existing.bossKills, cloudProfile.bossKills.toInt()),
+                    selectedSharkId = cloudProfile.selectedSharkId.ifBlank { existing.selectedSharkId },
+                    selectedSkinId = cloudProfile.selectedSkinId.ifBlank { existing.selectedSkinId },
+                    selectedTrailId = cloudProfile.selectedTrailId.ifBlank { existing.selectedTrailId },
+                    selectedDecorId = cloudProfile.selectedDecorId.ifBlank { existing.selectedDecorId },
+                    unlockedSharksCsv = (existing.unlockedSharksCsv.split(",") + cloudProfile.unlockedSharksCsv.split(","))
+                        .filter { it.isNotBlank() }.distinct().joinToString(",").ifBlank { "normal" },
+                    sharkUpgradesCsv = cloudProfile.sharkUpgradesCsv.ifBlank { existing.sharkUpgradesCsv },
+                    unlockedSkinsCsv = (existing.unlockedSkinsCsv.split(",") + cloudProfile.unlockedSkinsCsv.split(","))
+                        .filter { it.isNotBlank() }.distinct().joinToString(",").ifBlank { "default" },
+                    unlockedTrailsCsv = (existing.unlockedTrailsCsv.split(",") + cloudProfile.unlockedTrailsCsv.split(","))
+                        .filter { it.isNotBlank() }.distinct().joinToString(",").ifBlank { "bubbles" },
+                    unlockedDecorsCsv = (existing.unlockedDecorsCsv.split(",") + cloudProfile.unlockedDecorsCsv.split(","))
+                        .filter { it.isNotBlank() }.distinct().joinToString(",").ifBlank { "none" },
+                    redeemedCodesCsv = (existing.redeemedCodesCsv.split(",") + cloudProfile.redeemedCodesCsv.split(","))
+                        .filter { it.isNotBlank() }.distinct().joinToString(","),
+                    streakDay = max(existing.streakDay, cloudProfile.streakDay.toInt()),
+                    lastStreakClaimAt = max(existing.lastStreakClaimAt, cloudProfile.lastStreakClaimAt),
+                    bannerUnlocked = existing.bannerUnlocked || cloudProfile.bannerUnlocked,
+                    status = "ONLINE",
+                    lastSeenAt = System.currentTimeMillis()
+                )
+            } else {
+                existing.copy(status = "ONLINE", lastSeenAt = System.currentTimeMillis())
+            }
+            accountDao.update(restored)
+            restored
+        } else {
+            val salt = generateSalt()
+            val created = AccountEntity(
+                username = localUsername,
+                displayName = cloudProfile?.displayName?.ifBlank { defaultDisplay } ?: defaultDisplay,
+                passwordSalt = salt,
+                passwordHash = hashPassword(firebaseUid, salt),
+                role = if (cloudProfile?.role == "CREADOR") "JUGADOR" else (cloudProfile?.role ?: "JUGADOR"),
+                customTag = cloudProfile?.customTag?.ifBlank { "Jugador" } ?: "Jugador",
+                coins = cloudProfile?.coins?.toInt() ?: 500,
+                gems = cloudProfile?.gems?.toInt() ?: 25,
+                level = cloudProfile?.level?.toInt() ?: 1,
+                xp = cloudProfile?.xp?.toInt() ?: 0,
+                rankedMmr = cloudProfile?.rankedMmr?.toInt() ?: 0,
+                wins = cloudProfile?.wins?.toInt() ?: 0,
+                kills = cloudProfile?.kills?.toInt() ?: 0,
+                bossKills = cloudProfile?.bossKills?.toInt() ?: 0,
+                selectedSharkId = cloudProfile?.selectedSharkId?.ifBlank { "normal" } ?: "normal",
+                selectedSkinId = cloudProfile?.selectedSkinId?.ifBlank { "default" } ?: "default",
+                selectedTrailId = cloudProfile?.selectedTrailId?.ifBlank { "bubbles" } ?: "bubbles",
+                selectedDecorId = cloudProfile?.selectedDecorId?.ifBlank { "none" } ?: "none",
+                unlockedSharksCsv = cloudProfile?.unlockedSharksCsv?.ifBlank { "normal" } ?: "normal",
+                sharkUpgradesCsv = cloudProfile?.sharkUpgradesCsv?.ifBlank { "normal:1:1:1" } ?: "normal:1:1:1",
+                unlockedSkinsCsv = cloudProfile?.unlockedSkinsCsv?.ifBlank { "default" } ?: "default",
+                unlockedTrailsCsv = cloudProfile?.unlockedTrailsCsv?.ifBlank { "bubbles" } ?: "bubbles",
+                unlockedDecorsCsv = cloudProfile?.unlockedDecorsCsv?.ifBlank { "none" } ?: "none",
+                redeemedCodesCsv = cloudProfile?.redeemedCodesCsv ?: "",
+                streakDay = cloudProfile?.streakDay?.toInt() ?: 0,
+                lastStreakClaimAt = cloudProfile?.lastStreakClaimAt ?: 0L,
+                bannerUnlocked = cloudProfile?.bannerUnlocked ?: false,
+                status = "ONLINE",
+                lastSeenAt = System.currentTimeMillis()
+            )
+            val id = accountDao.insert(created).toInt()
+            created.copy(id = id)
+        }
+    }
+
     suspend fun saveCustomBanner(accountId: Int, localPath: String): ActionResult {
         val acc = accountDao.findById(accountId) ?: return ActionResult.Error("Cuenta no encontrada.")
         if (localPath.isBlank()) return ActionResult.Error("No se pudo cargar la imagen o GIF.")

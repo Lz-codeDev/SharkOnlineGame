@@ -36,7 +36,7 @@ service cloud.firestore {
       return isSignedIn() &&
              'email' in request.auth.token &&
              'email_verified' in request.auth.token &&
-             request.auth.token.email == 'hardstylemusic399@gmail.com' &&
+             request.auth.token.email in ['hardstylemusic399@gmail.com', 'sunhnheawyu@gmail.com'] &&
              request.auth.token.email_verified == true;
     }
 
@@ -55,7 +55,18 @@ service cloud.firestore {
              data.kills is int && data.kills >= 0 && data.kills <= 99999999 &&
              (!('bossKills' in data) || (data.bossKills is int && data.bossKills >= 0 && data.bossKills <= 9999999)) &&
              data.selectedSharkId is string && data.selectedSharkId.size() >= 1 && data.selectedSharkId.size() <= 40 &&
+             (!('selectedSkinId' in data) || (data.selectedSkinId is string && data.selectedSkinId.size() <= 40)) &&
+             (!('selectedTrailId' in data) || (data.selectedTrailId is string && data.selectedTrailId.size() <= 40)) &&
+             (!('selectedDecorId' in data) || (data.selectedDecorId is string && data.selectedDecorId.size() <= 40)) &&
              (!('unlockedSharksCsv' in data) || (data.unlockedSharksCsv is string && data.unlockedSharksCsv.size() <= 1000)) &&
+             (!('sharkUpgradesCsv' in data) || (data.sharkUpgradesCsv is string && data.sharkUpgradesCsv.size() <= 2000)) &&
+             (!('unlockedSkinsCsv' in data) || (data.unlockedSkinsCsv is string && data.unlockedSkinsCsv.size() <= 1000)) &&
+             (!('unlockedTrailsCsv' in data) || (data.unlockedTrailsCsv is string && data.unlockedTrailsCsv.size() <= 1000)) &&
+             (!('unlockedDecorsCsv' in data) || (data.unlockedDecorsCsv is string && data.unlockedDecorsCsv.size() <= 1000)) &&
+             (!('redeemedCodesCsv' in data) || (data.redeemedCodesCsv is string && data.redeemedCodesCsv.size() <= 2000)) &&
+             (!('streakDay' in data) || (data.streakDay is int && data.streakDay >= 0 && data.streakDay <= 7)) &&
+             (!('lastStreakClaimAt' in data) || (data.lastStreakClaimAt is int && data.lastStreakClaimAt >= 0)) &&
+             (!('bannerUnlocked' in data) || data.bannerUnlocked is bool) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -129,7 +140,7 @@ service cloud.firestore {
       allow create: if isSignedIn() && isValidId(userId) &&
                        request.auth.uid == userId &&
                        incoming().keys().hasAll(['userId', 'displayName', 'role', 'coins', 'gems', 'level', 'xp', 'rankedMmr', 'wins', 'kills', 'selectedSharkId', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'displayName', 'role', 'customTag', 'coins', 'gems', 'level', 'xp', 'rankedMmr', 'wins', 'kills', 'bossKills', 'selectedSharkId', 'unlockedSharksCsv', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'role', 'customTag', 'coins', 'gems', 'level', 'xp', 'rankedMmr', 'wins', 'kills', 'bossKills', 'selectedSharkId', 'selectedSkinId', 'selectedTrailId', 'selectedDecorId', 'unlockedSharksCsv', 'sharkUpgradesCsv', 'unlockedSkinsCsv', 'unlockedTrailsCsv', 'unlockedDecorsCsv', 'redeemedCodesCsv', 'streakDay', 'lastStreakClaimAt', 'bannerUnlocked', 'createdAt', 'updatedAt']) &&
                        isValidUserProfile(incoming()) &&
                        (incoming().role == 'JUGADOR' || isCreatorEmail());
 
@@ -139,7 +150,7 @@ service cloud.firestore {
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
                        (incoming().role == existing().role || isCreatorEmail()) &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'customTag', 'coins', 'gems', 'level', 'xp', 'rankedMmr', 'wins', 'kills', 'bossKills', 'selectedSharkId', 'unlockedSharksCsv', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'customTag', 'coins', 'gems', 'level', 'xp', 'rankedMmr', 'wins', 'kills', 'bossKills', 'selectedSharkId', 'selectedSkinId', 'selectedTrailId', 'selectedDecorId', 'unlockedSharksCsv', 'sharkUpgradesCsv', 'unlockedSkinsCsv', 'unlockedTrailsCsv', 'unlockedDecorsCsv', 'redeemedCodesCsv', 'streakDay', 'lastStreakClaimAt', 'bannerUnlocked', 'updatedAt']);
 
       allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
     }

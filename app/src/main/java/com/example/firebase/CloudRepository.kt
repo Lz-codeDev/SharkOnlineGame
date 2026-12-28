@@ -38,7 +38,7 @@ class CloudRepository(private val db: FirebaseFirestore) {
 
     private fun isVerifiedCreator(): Boolean {
         val user = auth.currentUser ?: return false
-        return user.email.equals(CREATOR_EMAIL, ignoreCase = true) && user.isEmailVerified
+        return isCreatorEmailAddress(user.email) && user.isEmailVerified
     }
 
     private fun safeCloudRole(): String = if (isVerifiedCreator()) "CREADOR" else "JUGADOR"
@@ -49,6 +49,26 @@ class CloudRepository(private val db: FirebaseFirestore) {
             if (clean.isBlank() || clean.equals("SharkDev", ignoreCase = true)) "Creador" else clean
         } else {
             clean.ifBlank { "Jugador" }
+        }
+    }
+
+    suspend fun fetchUserProfile(): Result<CloudUserProfile?> {
+        val uid = auth.currentUser?.uid ?: return Result.success(null)
+        val docPath = "users/$uid"
+        return try {
+            val snap = db.document(docPath).get().await()
+            val profile = if (snap.exists()) {
+                snap.toObject(
+                    CloudUserProfile::class.java,
+                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                )
+            } else null
+            Result.success(profile)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.GET, docPath)
+            Result.failure(e)
         }
     }
 
@@ -139,7 +159,11 @@ class CloudRepository(private val db: FirebaseFirestore) {
             val uid = requireUserId()
             val role = safeCloudRole()
             val tag = safeCloudTag(account.customTag)
-            val display = account.displayName.ifBlank { account.username }.trim().take(40).ifBlank { "Tiburon" }
+            val display = if (isVerifiedCreator()) {
+                "SharkDev"
+            } else {
+                account.displayName.ifBlank { account.username }.trim().take(40).ifBlank { "Tiburon" }
+            }
             val userRef = db.collection("users").document(uid)
             docPath = userRef.path
             val existingUser = userRef.get().await()
@@ -158,7 +182,18 @@ class CloudRepository(private val db: FirebaseFirestore) {
                     "kills" to account.kills.coerceIn(0, 99999999).toLong(),
                     "bossKills" to account.bossKills.coerceIn(0, 9999999).toLong(),
                     "selectedSharkId" to account.selectedSharkId.take(40).ifBlank { "normal" },
+                    "selectedSkinId" to account.selectedSkinId.take(40).ifBlank { "default" },
+                    "selectedTrailId" to account.selectedTrailId.take(40).ifBlank { "bubbles" },
+                    "selectedDecorId" to account.selectedDecorId.take(40).ifBlank { "none" },
                     "unlockedSharksCsv" to account.unlockedSharksCsv.take(1000),
+                    "sharkUpgradesCsv" to account.sharkUpgradesCsv.take(2000),
+                    "unlockedSkinsCsv" to account.unlockedSkinsCsv.take(1000),
+                    "unlockedTrailsCsv" to account.unlockedTrailsCsv.take(1000),
+                    "unlockedDecorsCsv" to account.unlockedDecorsCsv.take(1000),
+                    "redeemedCodesCsv" to account.redeemedCodesCsv.take(2000),
+                    "streakDay" to account.streakDay.coerceIn(0, 7).toLong(),
+                    "lastStreakClaimAt" to account.lastStreakClaimAt.coerceAtLeast(0L),
+                    "bannerUnlocked" to account.bannerUnlocked,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 ).filterValues { it != null }
@@ -176,7 +211,18 @@ class CloudRepository(private val db: FirebaseFirestore) {
                     "kills" to account.kills.coerceIn(0, 99999999).toLong(),
                     "bossKills" to account.bossKills.coerceIn(0, 9999999).toLong(),
                     "selectedSharkId" to account.selectedSharkId.take(40).ifBlank { "normal" },
+                    "selectedSkinId" to account.selectedSkinId.take(40).ifBlank { "default" },
+                    "selectedTrailId" to account.selectedTrailId.take(40).ifBlank { "bubbles" },
+                    "selectedDecorId" to account.selectedDecorId.take(40).ifBlank { "none" },
                     "unlockedSharksCsv" to account.unlockedSharksCsv.take(1000),
+                    "sharkUpgradesCsv" to account.sharkUpgradesCsv.take(2000),
+                    "unlockedSkinsCsv" to account.unlockedSkinsCsv.take(1000),
+                    "unlockedTrailsCsv" to account.unlockedTrailsCsv.take(1000),
+                    "unlockedDecorsCsv" to account.unlockedDecorsCsv.take(1000),
+                    "redeemedCodesCsv" to account.redeemedCodesCsv.take(2000),
+                    "streakDay" to account.streakDay.coerceIn(0, 7).toLong(),
+                    "lastStreakClaimAt" to account.lastStreakClaimAt.coerceAtLeast(0L),
+                    "bannerUnlocked" to account.bannerUnlocked,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
                 if (isVerifiedCreator()) updateMap["role"] = "CREADOR"

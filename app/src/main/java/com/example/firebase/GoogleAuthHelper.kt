@@ -44,6 +44,13 @@ import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
 const val CREATOR_EMAIL = "hardstylemusic399@gmail.com"
+val CREATOR_EMAILS: Set<String> = setOf(
+    "hardstylemusic399@gmail.com",
+    "sunhnheawyu@gmail.com"
+)
+
+fun isCreatorEmailAddress(email: String?): Boolean =
+    email != null && email.trim().lowercase() in CREATOR_EMAILS
 
 tailrec fun Context?.findActivity(): Activity? = when (this) {
     is Activity -> this

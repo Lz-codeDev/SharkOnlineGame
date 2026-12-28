@@ -148,6 +148,39 @@ test("Creator email spoofing check: unverified email rejected, verified allowed 
 
   await assertFails(spoofDb.collection("users").doc("spoof_uid").set({ ...base, userId: "spoof_uid" }));
   await assertSucceeds(creatorDb.collection("users").doc(CREATOR_UID).set({ ...base, userId: CREATOR_UID }));
+
+  // Second verified creator email (sunhnheawyu@gmail.com)
+  const secondSpoofDb = testEnv.authenticatedContext("spoof_uid_2", {
+    email: "sunhnheawyu@gmail.com",
+    email_verified: false,
+  }).firestore();
+  const secondCreatorDb = testEnv.authenticatedContext("creator_uid_2", {
+    email: "sunhnheawyu@gmail.com",
+    email_verified: true,
+  }).firestore();
+
+  const fullProfile = {
+    ...base,
+    userId: "creator_uid_2",
+    selectedSkinId: "default",
+    selectedTrailId: "bubbles",
+    selectedDecorId: "none",
+    unlockedSharksCsv: "normal,cyber",
+    sharkUpgradesCsv: "cyber:5:5:5",
+    unlockedSkinsCsv: "default",
+    unlockedTrailsCsv: "bubbles",
+    unlockedDecorsCsv: "none",
+    redeemedCodesCsv: "SHARK2026",
+    streakDay: 3,
+    lastStreakClaimAt: 1700000000000,
+    bannerUnlocked: true,
+  };
+
+  await assertFails(secondSpoofDb.collection("users").doc("spoof_uid_2").set({ ...fullProfile, userId: "spoof_uid_2" }));
+  await assertSucceeds(secondCreatorDb.collection("users").doc("creator_uid_2").set(fullProfile));
+  await assertFails(
+    testEnv.authenticatedContext(ALICE_UID).firestore().collection("users").doc("creator_uid_2").get()
+  );
 });
 
 test("Online rooms & live players: filtered list allowed, unfiltered blocked, presence works", async () => {

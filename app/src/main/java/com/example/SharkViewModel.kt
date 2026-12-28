@@ -174,15 +174,34 @@ class SharkViewModel(
     }
 
     fun onCloudSignedIn() {
-        val user = runCatching { Firebase.auth.currentUser }.getOrNull()
-        _firebaseUid.value = user?.uid
-        _firebaseEmail.value = user?.email
-        _statusIsError.value = false
-        _statusMsg.value = "Conectado a Firebase Online (${user?.email ?: "Google"})."
-        soundManager.playLevelUp()
-        syncCurrentProfileToCloud()
-        checkForGameUpdate()
-        _currentScreen.value = AppScreen.MENU
+        val user = runCatching { Firebase.auth.currentUser }.getOrNull() ?: return
+        val uid = user.uid
+        val email = user.email
+        val isCreator = com.example.firebase.isCreatorEmailAddress(email) && user.isEmailVerified
+        _firebaseUid.value = uid
+        _firebaseEmail.value = email
+        viewModelScope.launch {
+            val repo = cloudRepository
+            val cloudProfile = repo?.fetchUserProfile()?.getOrNull()
+            val linked = repository.linkOrRestoreGoogleAccount(
+                firebaseUid = uid,
+                googleDisplayName = user.displayName,
+                isCreator = isCreator,
+                cloudProfile = cloudProfile
+            )
+            _activeAccountId.value = linked.id
+            val region = com.example.data.GameCatalog.serverById(settings.value.activeServerId).name
+            repo?.syncProfileAndLeaderboard(linked, region)
+            _statusIsError.value = false
+            _statusMsg.value = if (isCreator) {
+                "¡Bienvenido Creador SharkDev ($email)! Cuenta protegida en la nube."
+            } else {
+                "Conectado: ${linked.displayName} — Progreso guardado en Google Cloud."
+            }
+            soundManager.playLevelUp()
+            checkForGameUpdate()
+            _currentScreen.value = AppScreen.MENU
+        }
     }
 
     private val _availableUpdate = MutableStateFlow<com.example.firebase.CloudAppUpdate?>(null)
@@ -313,28 +332,36 @@ class SharkViewModel(
     fun buyShark(sharkId: String, useGems: Boolean) {
         val accId = _activeAccountId.value ?: return
         viewModelScope.launch {
-            applyResult(repository.buyShark(accId, sharkId, useGems), playSuccessSfx = true)
+            val res = repository.buyShark(accId, sharkId, useGems)
+            applyResult(res, playSuccessSfx = true)
+            if (res is ActionResult.Success) syncCurrentProfileToCloud()
         }
     }
 
     fun equipShark(sharkId: String) {
         val accId = _activeAccountId.value ?: return
         viewModelScope.launch {
-            applyResult(repository.equipShark(accId, sharkId), playSuccessSfx = false)
+            val res = repository.equipShark(accId, sharkId)
+            applyResult(res, playSuccessSfx = false)
+            if (res is ActionResult.Success) syncCurrentProfileToCloud()
         }
     }
 
     fun upgradeShark(sharkId: String, stat: String) {
         val accId = _activeAccountId.value ?: return
         viewModelScope.launch {
-            applyResult(repository.upgradeSharkStat(accId, sharkId, stat), playSuccessSfx = true)
+            val res = repository.upgradeSharkStat(accId, sharkId, stat)
+            applyResult(res, playSuccessSfx = true)
+            if (res is ActionResult.Success) syncCurrentProfileToCloud()
         }
     }
 
     fun buyCosmetic(item: ShopCosmetic, useGems: Boolean) {
         val accId = _activeAccountId.value ?: return
         viewModelScope.launch {
-            applyResult(repository.buyCosmetic(accId, item, useGems), playSuccessSfx = true)
+            val res = repository.buyCosmetic(accId, item, useGems)
+            applyResult(res, playSuccessSfx = true)
+            if (res is ActionResult.Success) syncCurrentProfileToCloud()
         }
     }
 
@@ -404,7 +431,9 @@ class SharkViewModel(
     fun updateDisplayName(newName: String) {
         val accId = _activeAccountId.value ?: return
         viewModelScope.launch {
-            applyResult(repository.updateDisplayName(accId, newName), playSuccessSfx = true)
+            val res = repository.updateDisplayName(accId, newName)
+            applyResult(res, playSuccessSfx = true)
+            if (res is ActionResult.Success) syncCurrentProfileToCloud()
         }
     }
 
