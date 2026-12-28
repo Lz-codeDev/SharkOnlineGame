@@ -1,0 +1,611 @@
+package com.example.data
+
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import java.security.MessageDigest
+import java.security.SecureRandom
+import kotlin.math.max
+
+sealed class ActionResult {
+    data class Success(val message: String, val accountId: Int? = null) : ActionResult()
+    data class Error(val message: String) : ActionResult()
+}
+
+class SharkRepository(private val db: SharkDatabase) {
+    private val accountDao = db.accountDao()
+    private val promoDao = db.promoCodeDao()
+    private val chatDao = db.chatDao()
+    private val reportDao = db.reportDao()
+    private val settingsDao = db.settingsDao()
+    private val modLogDao = db.modLogDao()
+    private val roomDao = db.gameRoomDao()
+
+    val allAccounts: Flow<List<AccountEntity>> = accountDao.observeAllAccounts()
+    val allPromoCodes: Flow<List<PromoCodeEntity>> = promoDao.observeAll()
+    val allReports: Flow<List<ReportEntity>> = reportDao.observeAll()
+    val allModLogs: Flow<List<ModLogEntity>> = modLogDao.observeAll()
+    val allRooms: Flow<List<GameRoomEntity>> = roomDao.observeAll()
+    val settings: Flow<SettingsEntity> = settingsDao.observeSettings().map { it ?: SettingsEntity() }
+
+    fun observeAccount(id: Int): Flow<AccountEntity?> = accountDao.observeAccountById(id)
+    fun observeChat(channel: String): Flow<List<ChatMessageEntity>> = chatDao.observeByChannel(channel)
+
+    private fun generateSalt(): String {
+        val bytes = ByteArray(16)
+        SecureRandom().nextBytes(bytes)
+        return bytes.joinToString("") { "%02x".format(it) }
+    }
+
+    private fun hashPassword(password: String, salt: String): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest("$salt:$password".toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    private fun makeSeedAccount(
+        username: String,
+        rawPassword: String,
+        role: String,
+        coins: Int,
+        gems: Int,
+        level: Int,
+        xp: Int,
+        mmr: Int,
+        sharkId: String,
+        unlockedSharks: String,
+        status: String
+    ): AccountEntity {
+        val salt = generateSalt()
+        return AccountEntity(
+            username = username,
+            passwordSalt = salt,
+            passwordHash = hashPassword(rawPassword, salt),
+            role = role,
+            coins = coins,
+            gems = gems,
+            level = level,
+            xp = xp,
+            rankedMmr = mmr,
+            wins = level / 2,
+            kills = level * 6,
+            bossKills = level / 5,
+            selectedSharkId = sharkId,
+            unlockedSharksCsv = unlockedSharks,
+            sharkUpgradesCsv = "$sharkId:${(level / 8).coerceIn(1, 10)}:${(level / 9).coerceIn(1, 10)}:${(level / 10).coerceIn(1, 10)}",
+            status = status
+        )
+    }
+
+    suspend fun seedIfNeeded() {
+        if (settingsDao.getSettings() == null) {
+            settingsDao.save(SettingsEntity())
+        }
+        if (accountDao.count() == 0) {
+            val allSharkIds = GameCatalog.sharks.joinToString(",") { it.id }
+            val seeds = listOf(
+                makeSeedAccount(
+                    "SharkDev", "admin2026", "CREADOR", 250000, 2500, 65, 3200, 2650,
+                    "cyber", allSharkIds, "ONLINE"
+                ),
+                makeSeedAccount(
+                    "SharkOnline", "SharkOnline2", "JUGADOR", 18500, 350, 24, 2450, 1280,
+                    "white", "normal,hammerhead,tiger,white", "ONLINE"
+                ),
+                makeSeedAccount(
+                    "TiburonKing", "1234", "JUGADOR", 12450, 320, 24, 2450, 1280,
+                    "white", "normal,hammerhead,tiger,white", "ONLINE"
+                ),
+                makeSeedAccount(
+                    "LaReinaDelMar", "1234", "VIP", 48200, 510, 38, 1900, 1850,
+                    "ice", "normal,hammerhead,tiger,white,ice", "ONLINE"
+                ),
+                makeSeedAccount(
+                    "ShadowJaws", "1234", "STAFF", 92000, 940, 52, 4100, 2120,
+                    "ghost", "normal,hammerhead,tiger,white,megalodon,ghost", "ONLINE"
+                ),
+                makeSeedAccount(
+                    "AlexShark", "1234", "JUGADOR", 21300, 190, 29, 980, 890,
+                    "tiger", "normal,hammerhead,tiger", "ONLINE"
+                ),
+                makeSeedAccount(
+                    "xX_Destructor_Xx", "1234", "JUGADOR", 64000, 420, 61, 5200, 2340,
+                    "lava", "normal,hammerhead,tiger,white,megalodon,lava", "AFK"
+                ),
+                makeSeedAccount(
+                    "Marina_22", "1234", "MOD", 24500, 290, 31, 1620, 1420,
+                    "hammerhead", "normal,hammerhead,tiger", "ONLINE"
+                ),
+                makeSeedAccount(
+                    "ElPaco", "1234", "JUGADOR", 14200, 95, 23, 1200, 740,
+                    "normal", "normal,hammerhead", "OFFLINE"
+                )
+            )
+            accountDao.insertAllIgnore(seeds)
+        }
+        // Always ensure the example account SharkOnline / SharkOnline2 exists for instant testing
+        if (accountDao.findByUsername("SharkOnline") == null) {
+            accountDao.insertAllIgnore(
+                listOf(
+                    makeSeedAccount(
+                        "SharkOnline", "SharkOnline2", "JUGADOR", 18500, 350, 24, 2450, 1280,
+                        "white", "normal,hammerhead,tiger,white", "ONLINE"
+                    )
+                )
+            )
+        }
+
+        promoDao.insertAllIgnore(
+            listOf(
+                PromoCodeEntity("SHARK2026", "COINS", 15000, "", 500, 12, "PERMANENTE", "Bono de bienvenida Shark Online", "SharkDev"),
+                PromoCodeEntity("MEGAORO", "GEMS", 120, "", 200, 8, "30D", "Gemas gratis de temporada", "SharkDev"),
+                PromoCodeEntity("HIELOXP", "XP", 2500, "", 300, 14, "7D", "Impulso rápido de nivel", "SharkDev"),
+                PromoCodeEntity("FANTASMA", "SHARK", 0, "ghost", 100, 3, "7D", "Desbloquea al Tiburón Fantasma", "SharkDev")
+            )
+        )
+
+        if (chatDao.count() == 0) {
+            chatDao.insert(
+                ChatMessageEntity(
+                    channel = "GLOBAL", serverId = "eu_west",
+                    senderName = "SharkDev", senderRole = "CREADOR",
+                    text = "¡Bienvenidos a SHARK ONLINE! Usad el código SHARK2026 para 15,000 monedas.",
+                    isBroadcast = true
+                )
+            )
+            chatDao.insert(
+                ChatMessageEntity(
+                    channel = "GLOBAL", serverId = "eu_west",
+                    senderName = "LaReinaDelMar", senderRole = "VIP",
+                    text = "¿Alguien va al Volcán de Lava contra el Leviatán?"
+                )
+            )
+            chatDao.insert(
+                ChatMessageEntity(
+                    channel = "STAFF", serverId = "eu_west",
+                    senderName = "ShadowJaws", senderRole = "STAFF",
+                    text = "Todos los servidores locales estables. Revisad los reportes nuevos."
+                )
+            )
+            chatDao.insert(
+                ChatMessageEntity(
+                    channel = "TEAM", serverId = "eu_west",
+                    senderName = "AlexShark", senderRole = "JUGADOR",
+                    text = "¡Reunión en el Arrecife de Coral para cazar al Kraken!"
+                )
+            )
+        }
+
+        if (reportDao.count() == 0) {
+            reportDao.insert(
+                ReportEntity(
+                    reporterName = "Marina_22", targetName = "xX_Destructor_Xx",
+                    category = "HACK", description = "Sospecha de velocidad extra en Ranked."
+                )
+            )
+            reportDao.insert(
+                ReportEntity(
+                    reporterName = "AlexShark", targetName = "Mapa Volcán",
+                    category = "BUG", description = "El Leviatán reapareció muy rápido tras ser derrotado."
+                )
+            )
+        }
+
+        // Ensure Creator account always has golden @SharkDev tag
+        accountDao.findByUsername("SharkDev")?.let { creator ->
+            if (creator.customTag.isBlank()) {
+                accountDao.update(creator.copy(customTag = "SharkDev"))
+            }
+        }
+
+        // Seed starter customizable game rooms
+        if (roomDao.count() == 0) {
+            roomDao.insertAllIgnore(
+                listOf(
+                    GameRoomEntity(name = "Arena Tiburón Pro", region = "EU-Oeste", biomeId = "coral", mode = "MULTIPLAYER", maxPlayers = 16, currentPlayers = 11, hostName = "SharkOnline"),
+                    GameRoomEntity(name = "Duelo Ranked 1v1", region = "LATAM-Sur", biomeId = "ocean", mode = "RANKED", maxPlayers = 2, currentPlayers = 1, hostName = "LaReinaDelMar"),
+                    GameRoomEntity(name = "Caos Volcánico", region = "NA-Este", biomeId = "volcano", mode = "MULTIPLAYER", maxPlayers = 24, currentPlayers = 18, hostName = "ShadowJaws"),
+                    GameRoomEntity(name = "Expedición Polo Norte", region = "ASIA-Norte", biomeId = "arctic", mode = "SINGLE_PLAYER", maxPlayers = 8, currentPlayers = 5, hostName = "Marina_22"),
+                    GameRoomEntity(name = "Sala Privada VIP", region = "OCEANIA-Pro", biomeId = "islands", mode = "MULTIPLAYER", maxPlayers = 12, currentPlayers = 6, isPrivate = true, roomCode = "SHK-777", hostName = "SharkDev")
+                )
+            )
+        }
+    }
+
+    suspend fun getDefaultPlayerId(): Int {
+        return accountDao.findByUsername("SharkOnline")?.id
+            ?: accountDao.findByUsername("TiburonKing")?.id
+            ?: accountDao.findByUsername("SharkDev")?.id
+            ?: 1
+    }
+
+    suspend fun login(username: String, password: String): ActionResult {
+        val clean = username.trim()
+        if (clean.length < 3 || password.isEmpty()) {
+            return ActionResult.Error("Usuario y contraseña requeridos.")
+        }
+        val acc = accountDao.findByUsername(clean) ?: return ActionResult.Error("Cuenta no encontrada.")
+        if (acc.isBanned) {
+            return ActionResult.Error("Cuenta baneada: ${acc.banReason.ifBlank { "Incumplimiento" }}")
+        }
+        val expected = hashPassword(password, acc.passwordSalt)
+        if (expected != acc.passwordHash) {
+            return ActionResult.Error("Contraseña incorrecta.")
+        }
+        accountDao.update(acc.copy(status = "ONLINE", isKicked = false, lastSeenAt = System.currentTimeMillis()))
+        return ActionResult.Success("¡Bienvenido, ${acc.username}!", acc.id)
+    }
+
+    suspend fun register(username: String, displayName: String, password: String): ActionResult {
+        val clean = username.trim()
+        val shown = displayName.trim().ifBlank { clean }
+        if (clean.length < 3 || clean.length > 20) {
+            return ActionResult.Error("El ID debe tener entre 3 y 20 caracteres.")
+        }
+        if (shown.length > 24) {
+            return ActionResult.Error("El nombre no puede superar 24 caracteres.")
+        }
+        if (password.length < 4) {
+            return ActionResult.Error("La clave debe tener al menos 4 caracteres.")
+        }
+        if (accountDao.findByUsername(clean) != null) {
+            return ActionResult.Error("Ese ID ya está en uso.")
+        }
+        val salt = generateSalt()
+        val id = accountDao.insert(
+            AccountEntity(
+                username = clean,
+                displayName = shown,
+                passwordSalt = salt,
+                passwordHash = hashPassword(password, salt),
+                role = "JUGADOR",
+                coins = 5000,
+                gems = 100
+            )
+        ).toInt()
+        return ActionResult.Success("Cuenta creada: $shown ($clean)", id)
+    }
+
+    suspend fun updateDisplayName(accountId: Int, newName: String): ActionResult {
+        val clean = newName.trim()
+        if (clean.length < 2 || clean.length > 24) {
+            return ActionResult.Error("El nombre debe tener entre 2 y 24 caracteres.")
+        }
+        val acc = accountDao.findById(accountId) ?: return ActionResult.Error("Cuenta no encontrada.")
+        accountDao.update(acc.copy(displayName = clean))
+        return ActionResult.Success("Nombre actualizado: $clean")
+    }
+
+    suspend fun saveSettings(settings: SettingsEntity) = settingsDao.save(settings)
+
+    suspend fun buyShark(accountId: Int, sharkId: String, useGems: Boolean): ActionResult {
+        val acc = accountDao.findById(accountId) ?: return ActionResult.Error("Cuenta no encontrada.")
+        val shark = GameCatalog.sharkById(sharkId)
+        val unlocked = acc.unlockedSharksCsv.split(",").filter { it.isNotBlank() }.toMutableSet()
+        if (unlocked.contains(sharkId)) {
+            accountDao.update(acc.copy(selectedSharkId = sharkId))
+            return ActionResult.Success("${shark.nameEs} equipado.")
+        }
+        val updated = if (useGems) {
+            if (acc.gems < shark.priceGems) return ActionResult.Error("Gemas insuficientes.")
+            acc.copy(gems = acc.gems - shark.priceGems)
+        } else {
+            if (acc.coins < shark.priceCoins) return ActionResult.Error("Monedas insuficientes.")
+            acc.copy(coins = acc.coins - shark.priceCoins)
+        }
+        unlocked.add(sharkId)
+        val upgrades = GameCatalog.parseUpgrades(acc.sharkUpgradesCsv).toMutableMap()
+        if (!upgrades.containsKey(sharkId)) upgrades[sharkId] = Triple(1, 1, 1)
+        accountDao.update(
+            updated.copy(
+                selectedSharkId = sharkId,
+                unlockedSharksCsv = unlocked.joinToString(","),
+                sharkUpgradesCsv = GameCatalog.serializeUpgrades(upgrades)
+            )
+        )
+        return ActionResult.Success("¡${shark.nameEs} desbloqueado!")
+    }
+
+    suspend fun equipShark(accountId: Int, sharkId: String): ActionResult {
+        val acc = accountDao.findById(accountId) ?: return ActionResult.Error("Cuenta no encontrada.")
+        val unlocked = acc.unlockedSharksCsv.split(",").toSet()
+        if (!unlocked.contains(sharkId)) return ActionResult.Error("Compra este tiburón primero.")
+        accountDao.update(acc.copy(selectedSharkId = sharkId))
+        return ActionResult.Success("Equipado: ${GameCatalog.sharkById(sharkId).nameEs}")
+    }
+
+    suspend fun upgradeSharkStat(accountId: Int, sharkId: String, stat: String): ActionResult {
+        val acc = accountDao.findById(accountId) ?: return ActionResult.Error("Cuenta no encontrada.")
+        val upgrades = GameCatalog.parseUpgrades(acc.sharkUpgradesCsv).toMutableMap()
+        val (dmg, hp, spd) = upgrades[sharkId] ?: Triple(1, 1, 1)
+        val current = when (stat) {
+            "DMG" -> dmg
+            "HP" -> hp
+            else -> spd
+        }
+        if (current >= GameCatalog.MAX_UPGRADE_LEVEL) {
+            return ActionResult.Error("¡Ya está al MÁXIMO!")
+        }
+        val cost = GameCatalog.upgradeCost(current)
+        if (acc.coins < cost) return ActionResult.Error("Necesitas $cost monedas.")
+        upgrades[sharkId] = when (stat) {
+            "DMG" -> Triple(dmg + 1, hp, spd)
+            "HP" -> Triple(dmg, hp + 1, spd)
+            else -> Triple(dmg, hp, spd + 1)
+        }
+        accountDao.update(
+            acc.copy(
+                coins = acc.coins - cost,
+                sharkUpgradesCsv = GameCatalog.serializeUpgrades(upgrades)
+            )
+        )
+        return ActionResult.Success("Mejora aplicada (Nv. ${current + 1})")
+    }
+
+    suspend fun buyCosmetic(accountId: Int, item: ShopCosmetic, useGems: Boolean): ActionResult {
+        val acc = accountDao.findById(accountId) ?: return ActionResult.Error("Cuenta no encontrada.")
+        if (item.category == "BOOSTER") {
+            val updated = if (useGems) {
+                if (acc.gems < item.priceGems) return ActionResult.Error("Gemas insuficientes.")
+                acc.copy(gems = acc.gems - item.priceGems)
+            } else {
+                if (acc.coins < item.priceCoins) return ActionResult.Error("Monedas insuficientes.")
+                acc.copy(coins = acc.coins - item.priceCoins)
+            }
+            val map = GameCatalog.parseBoosters(acc.activeBoostersCsv).toMutableMap()
+            map[item.id] = (map[item.id] ?: 0) + 1
+            accountDao.update(updated.copy(activeBoostersCsv = GameCatalog.serializeBoosters(map)))
+            return ActionResult.Success("+1 ${item.nameEs}")
+        }
+
+        val currentCsv = when (item.category) {
+            "SKIN" -> acc.unlockedSkinsCsv
+            "TRAIL" -> acc.unlockedTrailsCsv
+            else -> acc.unlockedDecorsCsv
+        }
+        val unlocked = currentCsv.split(",").filter { it.isNotBlank() }.toMutableSet()
+        val already = unlocked.contains(item.id)
+        val paidAcc = if (already) acc else if (useGems) {
+            if (acc.gems < item.priceGems) return ActionResult.Error("Gemas insuficientes.")
+            acc.copy(gems = acc.gems - item.priceGems)
+        } else {
+            if (acc.coins < item.priceCoins) return ActionResult.Error("Monedas insuficientes.")
+            acc.copy(coins = acc.coins - item.priceCoins)
+        }
+        unlocked.add(item.id)
+        val newCsv = unlocked.joinToString(",")
+        val finalAcc = when (item.category) {
+            "SKIN" -> paidAcc.copy(unlockedSkinsCsv = newCsv, selectedSkinId = item.id)
+            "TRAIL" -> paidAcc.copy(unlockedTrailsCsv = newCsv, selectedTrailId = item.id)
+            else -> paidAcc.copy(unlockedDecorsCsv = newCsv, selectedDecorId = item.id)
+        }
+        accountDao.update(finalAcc)
+        return ActionResult.Success(if (already) "${item.nameEs} equipado" else "¡${item.nameEs} comprado!")
+    }
+
+    suspend fun redeemCode(accountId: Int, rawCode: String): ActionResult {
+        val codeKey = rawCode.trim()
+        if (codeKey.isEmpty()) return ActionResult.Error("Introduce un código válido.")
+        val acc = accountDao.findById(accountId) ?: return ActionResult.Error("Cuenta no encontrada.")
+        val promo = promoDao.findByCode(codeKey) ?: return ActionResult.Error("Código inexistente (sensible a mayúsculas).")
+        val redeemed = acc.redeemedCodesCsv.split(",").filter { it.isNotBlank() }.toMutableSet()
+        if (redeemed.contains(codeKey)) return ActionResult.Error("Ya canjeaste este código.")
+        if (promo.usedCount >= promo.maxUses) return ActionResult.Error("Este código alcanzó el límite de usos.")
+
+        redeemed.add(codeKey)
+        var updated = acc.copy(redeemedCodesCsv = redeemed.joinToString(","))
+        val rewardMsg = when (promo.type) {
+            "COINS" -> {
+                updated = updated.copy(coins = updated.coins + promo.value)
+                "+${promo.value} Monedas"
+            }
+            "GEMS" -> {
+                updated = updated.copy(gems = updated.gems + promo.value)
+                "+${promo.value} Gemas"
+            }
+            "XP" -> {
+                val (newLv, newXp) = applyXp(updated.level, updated.xp, promo.value)
+                updated = updated.copy(level = newLv, xp = newXp)
+                "+${promo.value} XP (Nv. $newLv)"
+            }
+            "SHARK" -> {
+                val sid = promo.sharkId.ifBlank { "ghost" }
+                val set = updated.unlockedSharksCsv.split(",").filter { it.isNotBlank() }.toMutableSet()
+                set.add(sid)
+                updated = updated.copy(unlockedSharksCsv = set.joinToString(","), selectedSharkId = sid)
+                "Tiburón ${GameCatalog.sharkById(sid).nameEs}"
+            }
+            "VIP" -> {
+                updated = updated.copy(role = if (updated.role == "JUGADOR") "VIP" else updated.role, gems = updated.gems + max(50, promo.value))
+                "Rango VIP + gemas"
+            }
+            "MOD" -> {
+                updated = updated.copy(role = if (updated.role == "CREADOR" || updated.role == "STAFF") updated.role else "MOD")
+                "Rango MOD desbloqueado"
+            }
+            "ADMIN" -> {
+                updated = updated.copy(role = if (updated.role == "CREADOR") "CREADOR" else "STAFF")
+                "Rango STAFF desbloqueado"
+            }
+            else -> "+${promo.value}"
+        }
+        accountDao.update(updated)
+        promoDao.upsert(promo.copy(usedCount = promo.usedCount + 1))
+        return ActionResult.Success("¡Canjeado! Recibiste: $rewardMsg")
+    }
+
+    suspend fun awardMatchRewards(
+        accountId: Int,
+        coinsEarned: Int,
+        gemsEarned: Int,
+        xpEarned: Int,
+        kills: Int,
+        bossKills: Int,
+        mmrDelta: Int,
+        won: Boolean,
+        consumedBoosters: List<String>
+    ) {
+        val acc = accountDao.findById(accountId) ?: return
+        val boosterMap = GameCatalog.parseBoosters(acc.activeBoostersCsv).toMutableMap()
+        val coinMult = if (boosterMap["double_coins"] != null && consumedBoosters.contains("double_coins")) 2 else 1
+        val xpMult = if (boosterMap["double_xp"] != null && consumedBoosters.contains("double_xp")) 2 else 1
+        consumedBoosters.forEach { key ->
+            val left = (boosterMap[key] ?: 0) - 1
+            if (left > 0) boosterMap[key] = left else boosterMap.remove(key)
+        }
+        val (newLevel, newXp) = applyXp(acc.level, acc.xp, xpEarned * xpMult)
+        val levelBonus = if (newLevel > acc.level) (newLevel - acc.level) * 500 else 0
+        accountDao.update(
+            acc.copy(
+                coins = acc.coins + coinsEarned * coinMult + levelBonus,
+                gems = acc.gems + gemsEarned,
+                level = newLevel,
+                xp = newXp,
+                rankedMmr = (acc.rankedMmr + mmrDelta).coerceAtLeast(0),
+                wins = acc.wins + if (won) 1 else 0,
+                kills = acc.kills + kills,
+                bossKills = acc.bossKills + bossKills,
+                activeBoostersCsv = GameCatalog.serializeBoosters(boosterMap)
+            )
+        )
+    }
+
+    private fun applyXp(level: Int, currentXp: Int, added: Int): Pair<Int, Int> {
+        var lv = level
+        var xp = currentXp + added
+        while (xp >= GameCatalog.xpForLevel(lv)) {
+            xp -= GameCatalog.xpForLevel(lv)
+            lv++
+        }
+        return lv to xp
+    }
+
+    suspend fun createPromoCode(
+        actorName: String,
+        code: String,
+        type: String,
+        value: Int,
+        sharkId: String,
+        maxUses: Int,
+        duration: String,
+        description: String
+    ): ActionResult {
+        val clean = code.trim()
+        if (clean.length < 3) return ActionResult.Error("El código necesita al menos 3 caracteres.")
+        promoDao.upsert(
+            PromoCodeEntity(
+                code = clean,
+                type = type,
+                value = value,
+                sharkId = sharkId,
+                maxUses = maxUses.coerceIn(1, 100000),
+                usedCount = 0,
+                durationLabel = duration,
+                description = description.trim(),
+                createdBy = actorName
+            )
+        )
+        modLogDao.insert(ModLogEntity(actorName = actorName, action = "CREAR_CODIGO", targetName = clean, reason = "$type ($value)"))
+        return ActionResult.Success("Código $clean creado y activo.")
+    }
+
+    suspend fun deletePromoCode(code: String) = promoDao.delete(code)
+
+    suspend fun staffAction(
+        actorName: String,
+        targetId: Int,
+        action: String,
+        amount: Int,
+        reason: String
+    ): ActionResult {
+        val target = accountDao.findById(targetId) ?: return ActionResult.Error("Jugador no encontrado.")
+        val updated = when (action) {
+            "GIVE_ADMIN" -> target.copy(role = if (target.role == "CREADOR") "CREADOR" else "STAFF")
+            "GIVE_MOD" -> target.copy(role = if (target.role == "CREADOR") "CREADOR" else "MOD")
+            "GIVE_VIP" -> target.copy(role = if (target.role == "CREADOR") "CREADOR" else "VIP")
+            "REMOVE_ADMIN" -> if (target.role == "CREADOR") return ActionResult.Error("No puedes quitar el rango al Creador.") else target.copy(role = "JUGADOR")
+            "SET_TAG" -> {
+                val tag = reason.trim().removePrefix("@").take(16)
+                if (tag.isBlank()) return ActionResult.Error("Escribe un tag en el campo Motivo/Tag.")
+                target.copy(customTag = tag)
+            }
+            "GIVE_MONEY" -> target.copy(coins = target.coins + amount.coerceAtLeast(0))
+            "TAKE_MONEY" -> target.copy(coins = (target.coins - amount.coerceAtLeast(0)).coerceAtLeast(0))
+            "GIVE_LEVEL" -> target.copy(level = (target.level + amount.coerceAtLeast(1)).coerceAtMost(500))
+            "TAKE_LEVEL" -> target.copy(level = (target.level - amount.coerceAtLeast(1)).coerceAtLeast(1))
+            "KICK" -> target.copy(isKicked = true, status = "OFFLINE")
+            "BAN" -> target.copy(isBanned = true, banReason = reason.ifBlank { "Sanción de Staff" }, status = "OFFLINE")
+            "UNBAN" -> target.copy(isBanned = false, banReason = "", status = "ONLINE")
+            else -> return ActionResult.Error("Acción desconocida.")
+        }
+        accountDao.update(updated)
+        modLogDao.insert(ModLogEntity(actorName = actorName, action = action, targetName = target.username, reason = reason.ifBlank { "Sin motivo" }))
+        return ActionResult.Success("Acción aplicada a ${target.username}.")
+    }
+
+    suspend fun createRoom(
+        name: String,
+        region: String,
+        biomeId: String,
+        mode: String,
+        maxPlayers: Int,
+        isPrivate: Boolean,
+        roomCode: String,
+        hostName: String
+    ): ActionResult {
+        val cleanName = name.trim()
+        if (cleanName.length < 3) return ActionResult.Error("El nombre de la sala debe tener al menos 3 letras.")
+        val clampedMax = maxPlayers.coerceIn(2, 32)
+        val finalCode = if (isPrivate) roomCode.trim().uppercase().ifBlank { "SHK-${(100..999).random()}" } else ""
+        roomDao.insert(
+            GameRoomEntity(
+                name = cleanName.take(28),
+                region = region,
+                biomeId = biomeId,
+                mode = mode,
+                maxPlayers = clampedMax,
+                currentPlayers = 1,
+                isPrivate = isPrivate,
+                roomCode = finalCode,
+                hostName = hostName
+            )
+        )
+        return ActionResult.Success("Sala '$cleanName' creada (${clampedMax} jug.)")
+    }
+
+    suspend fun deleteRoom(roomId: Int) = roomDao.deleteById(roomId)
+
+    suspend fun sendChat(
+        channel: String,
+        serverId: String,
+        senderName: String,
+        senderRole: String,
+        text: String,
+        isBroadcast: Boolean = false
+    ) {
+        val clean = text.trim()
+        if (clean.isEmpty()) return
+        chatDao.insert(
+            ChatMessageEntity(
+                channel = channel,
+                serverId = serverId,
+                senderName = senderName,
+                senderRole = senderRole,
+                text = clean,
+                isBroadcast = isBroadcast
+            )
+        )
+    }
+
+    suspend fun submitReport(reporter: String, target: String, category: String, description: String) {
+        reportDao.insert(
+            ReportEntity(
+                reporterName = reporter,
+                targetName = target.trim().ifBlank { "Desconocido" },
+                category = category,
+                description = description.trim()
+            )
+        )
+    }
+
+    suspend fun resolveReport(id: Int) = reportDao.updateStatus(id, "RESUELTO")
+}

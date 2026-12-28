@@ -1,0 +1,675 @@
+package com.example.ui.screens
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.Campaign
+import androidx.compose.material.icons.rounded.Casino
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.MonetizationOn
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.RemoveCircle
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Send
+import androidx.compose.material.icons.rounded.TrendingUp
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.R
+import com.example.data.AccountEntity
+import com.example.data.ChatMessageEntity
+import com.example.data.GameCatalog
+import com.example.data.PromoCodeEntity
+import com.example.data.ReportEntity
+import com.example.data.SettingsEntity
+import androidx.compose.material.icons.rounded.CardGiftcard
+import com.example.ui.components.AnimatedRoleTagBadge
+import com.example.ui.components.BackPillButton
+import com.example.ui.components.GlossyMenuButton
+import com.example.ui.components.formatNumber
+import com.example.ui.theme.GlassPanelBorder
+import com.example.ui.theme.SharkAmber
+import com.example.ui.theme.SharkCyan
+import com.example.ui.theme.SharkCyanDark
+import com.example.ui.theme.SharkDisplayFont
+import com.example.ui.theme.SharkEmerald
+import com.example.ui.theme.SharkEmeraldDark
+import com.example.ui.theme.SharkGold
+import com.example.ui.theme.SharkHeadingFont
+import com.example.ui.theme.SharkRuby
+import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
+import kotlin.random.Random
+
+@Composable
+fun CreatorPanelScreen(
+    currentAccount: AccountEntity,
+    settings: SettingsEntity,
+    accounts: List<AccountEntity>,
+    promoCodes: List<PromoCodeEntity>,
+    reports: List<ReportEntity>,
+    staffMessages: List<ChatMessageEntity>,
+    statusMessage: String?,
+    onCreateCode: (code: String, type: String, value: Int, sharkId: String, maxUses: Int, duration: String, desc: String) -> Unit,
+    onDeleteCode: (String) -> Unit,
+    onStaffAction: (targetId: Int, action: String, amount: Int, reason: String) -> Unit,
+    onResolveReport: (Int) -> Unit,
+    onBroadcastGlobal: (String) -> Unit,
+    onOpenCodes: () -> Unit,
+    onOpenAuth: () -> Unit,
+    onBack: () -> Unit
+) {
+    BackHandler { onBack() }
+    val lang = settings.language
+    val isStaff = currentAccount.role == "CREADOR" || currentAccount.role == "STAFF" || currentAccount.role == "MOD"
+    val server = GameCatalog.serverById(settings.activeServerId)
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Image(
+            painter = painterResource(id = R.drawable.bg_creator_shark),
+            contentDescription = "Creator Panel Background",
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xDA021322))
+        )
+
+        if (!isStaff) {
+            // PRIVATE ACCESS GATE
+            Box(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing), contentAlignment = Alignment.Center) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .width(420.dp)
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(Brush.verticalGradient(listOf(Color(0xEE082E4C), Color(0xEE031424))))
+                        .border(2.dp, SharkRuby, RoundedCornerShape(22.dp))
+                        .padding(24.dp)
+                ) {
+                    Icon(Icons.Rounded.Lock, contentDescription = null, tint = SharkRuby, modifier = Modifier.size(44.dp))
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        if (lang == "EN") "CREATOR & STAFF PANEL" else "PANEL PRIVADO DE CREADOR",
+                        color = Color.White, fontFamily = SharkDisplayFont, fontSize = 20.sp
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        if (lang == "EN") "Private access for Creator and Staff accounts only."
+                        else "Acceso privado exclusivo para el Creador y Staff.",
+                        color = TextSecondary, fontSize = 12.sp
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        BackPillButton(text = if (lang == "EN") "BACK" else "VOLVER", onClick = onBack)
+                        GlossyMenuButton(
+                            text = if (lang == "EN") "SIGN IN" else "INICIAR SESIÓN",
+                            topColor = SharkCyan, bottomColor = SharkCyanDark,
+                            height = 48.dp, fontSize = 13.sp,
+                            onClick = onOpenAuth
+                        )
+                    }
+                }
+            }
+            return@Box
+        }
+
+        // State for Creator 3-Column Dashboard (matching Menu_Creador_9171ac48.jpg!)
+        var codeInput by remember { mutableStateOf("MI-CODIGO-2026") }
+        var codeType by remember { mutableStateOf("COINS") }
+        var codeValue by remember { mutableStateOf("50000") }
+        var codeUses by remember { mutableStateOf("100") }
+        var codeDuration by remember { mutableStateOf("7D") }
+        var codeDesc by remember { mutableStateOf("") }
+
+        var centerTab by remember { mutableStateOf("PLAYERS") } // PLAYERS, SERVERS, REPORTS, BROADCAST
+        var searchQuery by remember { mutableStateOf("") }
+        var selectedPlayerId by remember(accounts) { mutableIntStateOf(accounts.firstOrNull { it.role != "CREADOR" }?.id ?: accounts.firstOrNull()?.id ?: 0) }
+        val selectedPlayer = accounts.find { it.id == selectedPlayerId } ?: accounts.firstOrNull()
+
+        var selectedAction by remember { mutableStateOf("GIVE_MONEY") }
+        var moneyAmount by remember { mutableStateOf("10000") }
+        var levelAmount by remember { mutableStateOf("5") }
+        var reasonText by remember { mutableStateOf("") }
+        var broadcastText by remember { mutableStateOf("") }
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(horizontal = 10.dp, vertical = 6.dp)
+        ) {
+            // TOP HEADER BAR
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    BackPillButton(text = if (lang == "EN") "MENU" else "MENÚ", onClick = onBack)
+                    Icon(Icons.Rounded.AdminPanelSettings, contentDescription = null, tint = SharkCyan, modifier = Modifier.size(22.dp))
+                    Text(
+                        if (lang == "EN") "CREATOR PANEL - GIVE & TAKE" else "PANEL CREADOR - DAR Y QUITAR",
+                        color = SharkCyan, fontFamily = SharkDisplayFont, fontSize = 16.sp
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!statusMessage.isNullOrBlank()) {
+                        Text(
+                            statusMessage,
+                            color = SharkEmerald, fontFamily = SharkHeadingFont, fontSize = 10.sp,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xCC06281A))
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xCC052338))
+                            .border(1.dp, SharkEmerald, RoundedCornerShape(10.dp))
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Box(Modifier.size(8.dp).clip(CircleShape).background(SharkEmerald))
+                        Spacer(Modifier.width(5.dp))
+                        Text("${server.name} | ${accounts.size} ${if (lang == "EN") "ACC" else "CUENTAS"}", color = Color.White, fontSize = 10.sp)
+                    }
+                    GlossyMenuButton(
+                        text = if (lang == "EN") "REDEEM" else "CANJEAR",
+                        icon = Icons.Rounded.CardGiftcard,
+                        topColor = SharkAmber,
+                        bottomColor = Color(0xFFB34700),
+                        borderColor = SharkGold,
+                        height = 36.dp,
+                        fontSize = 11.sp,
+                        testTag = "creator_open_codes",
+                        onClick = onOpenCodes
+                    )
+                    AnimatedRoleTagBadge(
+                        role = currentAccount.role,
+                        customTag = currentAccount.customTag,
+                        compact = true
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(6.dp))
+
+            // 3-COLUMN DASHBOARD
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                // LEFT COLUMN: CREAR CÓDIGO
+                Column(
+                    modifier = Modifier
+                        .weight(0.95f)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xD8041B2E))
+                        .border(1.4.dp, GlassPanelBorder, RoundedCornerShape(14.dp))
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        if (lang == "EN") "CREATE CODE" else "CREAR CÓDIGO",
+                        color = Color.White, fontFamily = SharkDisplayFont, fontSize = 13.sp
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        CompactField(
+                            value = codeInput,
+                            onValueChange = { codeInput = it },
+                            placeholder = "CODE-2026",
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = { codeInput = "SHARK-${Random.nextInt(1000, 9999)}" },
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFF0A3A5E))
+                        ) {
+                            Icon(Icons.Rounded.Casino, contentDescription = "Random", tint = SharkCyan, modifier = Modifier.size(18.dp))
+                        }
+                    }
+
+                    // Code Type Pills
+                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.fillMaxWidth()) {
+                        listOf("COINS", "GEMS", "XP", "SHARK", "VIP", "MOD", "ADMIN").forEach { t ->
+                            val active = codeType == t
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(26.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(if (active) SharkCyan else Color(0xFF08263E))
+                                    .border(1.dp, if (active) Color.White else Color(0x4438C8FF), RoundedCornerShape(6.dp))
+                                    .clickable { codeType = t },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(t.take(4), color = if (active) Color(0xFF021426) else TextPrimary, fontSize = 7.5.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Column(Modifier.weight(1f)) {
+                            Text(if (lang == "EN") "VALUE" else "VALOR", color = TextSecondary, fontSize = 9.sp)
+                            CompactField(codeValue, { codeValue = it.filter { c -> c.isDigit() } }, "50000")
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(if (lang == "EN") "USES" else "USOS", color = TextSecondary, fontSize = 9.sp)
+                            CompactField(codeUses, { codeUses = it.filter { c -> c.isDigit() } }, "100")
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                        listOf("24H", "7D", "30D", "PERM").forEach { d ->
+                            val active = codeDuration == d
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(24.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(if (active) Color(0xFF0F4C75) else Color(0xFF061E31))
+                                    .border(1.dp, if (active) SharkCyan else Color(0x3338C8FF), RoundedCornerShape(6.dp))
+                                    .clickable { codeDuration = d },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(d, color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+
+                    CompactField(codeDesc, { codeDesc = it }, if (lang == "EN") "Description (optional)" else "Descripción (opcional)")
+
+                    // Preview
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFF06253E))
+                            .border(1.dp, SharkCyan.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 8.dp, vertical = 5.dp)
+                    ) {
+                        Text(codeInput.ifBlank { "CODE" }, color = Color.White, fontFamily = SharkDisplayFont, fontSize = 12.sp)
+                        Text("$codeType • ${codeValue.ifBlank { "0" }} • ${codeUses.ifBlank { "1" }} usos • $codeDuration", color = SharkCyan, fontSize = 9.sp)
+                    }
+
+                    GlossyMenuButton(
+                        text = if (lang == "EN") "+ CREATE CODE" else "+ CREAR CÓDIGO",
+                        topColor = SharkCyan, bottomColor = SharkCyanDark,
+                        height = 38.dp, fontSize = 12.sp,
+                        modifier = Modifier.fillMaxWidth(),
+                        testTag = "creator_create_code",
+                        onClick = {
+                            onCreateCode(
+                                codeInput, codeType, codeValue.toIntOrNull() ?: 5000,
+                                if (codeType == "SHARK") "golden" else "",
+                                codeUses.toIntOrNull() ?: 100, codeDuration, codeDesc
+                            )
+                        }
+                    )
+
+                    Text("${promoCodes.size} ${if (lang == "EN") "active codes" else "códigos activos"}", color = TextSecondary, fontSize = 9.sp)
+                }
+
+                // CENTER COLUMN: PLAYERS / SERVERS / REPORTS / STAFF GLOBAL CHAT
+                Column(
+                    modifier = Modifier
+                        .weight(1.1f)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xD8041B2E))
+                        .border(1.4.dp, GlassPanelBorder, RoundedCornerShape(14.dp))
+                        .padding(10.dp)
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                        listOf(
+                            "PLAYERS" to (if (lang == "EN") "PLAYERS" else "JUGADORES"),
+                            "SERVERS" to (if (lang == "EN") "SERVERS" else "SERVIDORES"),
+                            "REPORTS" to (if (lang == "EN") "REPORTS" else "REPORTES"),
+                            "BROADCAST" to "CHAT"
+                        ).forEach { (id, label) ->
+                            val active = centerTab == id
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(28.dp)
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .background(if (active) SharkCyan else Color(0xFF07233B))
+                                    .clickable { centerTab = id },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(label, color = if (active) Color(0xFF021426) else Color.White, fontSize = 8.5.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(6.dp))
+
+                    when (centerTab) {
+                        "PLAYERS" -> {
+                            CompactField(
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it },
+                                placeholder = if (lang == "EN") "Search player..." else "Buscar jugador..."
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            val filtered = accounts.filter { it.username.contains(searchQuery, ignoreCase = true) }
+                            LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                items(filtered, key = { it.id }) { p ->
+                                    val sel = p.id == selectedPlayer?.id
+                                    val dotColor = when {
+                                        p.isBanned -> SharkRuby
+                                        p.status == "ONLINE" -> SharkEmerald
+                                        p.status == "AFK" -> SharkAmber
+                                        else -> Color.Gray
+                                    }
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(9.dp))
+                                            .background(if (sel) Color(0xFF0A4B75) else Color(0xFF062138))
+                                            .border(1.2.dp, if (sel) SharkCyan else Color(0x3338C8FF), RoundedCornerShape(9.dp))
+                                            .clickable { selectedPlayerId = p.id }
+                                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                                    ) {
+                                        Column(Modifier.weight(1f)) {
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                                Text(
+                                                    p.displayName.ifBlank { p.username },
+                                                    color = Color.White, fontFamily = SharkHeadingFont, fontSize = 11.sp, fontWeight = FontWeight.Bold
+                                                )
+                                                AnimatedRoleTagBadge(role = p.role, customTag = p.customTag, compact = true)
+                                            }
+                                            Text(
+                                                "Nv.${p.level} • 🪙${formatNumber(p.coins)} • ID:${p.username}",
+                                                color = TextSecondary, fontSize = 9.sp
+                                            )
+                                        }
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Box(Modifier.size(8.dp).clip(CircleShape).background(dotColor))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(if (p.isBanned) "BAN" else p.status, color = dotColor, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        "SERVERS" -> {
+                            LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(GameCatalog.servers) { s ->
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(Color(0xFF06253E))
+                                            .border(1.dp, GlassPanelBorder, RoundedCornerShape(10.dp))
+                                            .padding(10.dp)
+                                    ) {
+                                        Column {
+                                            Text(s.name, color = Color.White, fontFamily = SharkDisplayFont, fontSize = 13.sp)
+                                            Text("${s.playersCount}/${s.capacity} • ${s.modeTag}", color = TextSecondary, fontSize = 10.sp)
+                                        }
+                                        Text("${s.pingMs} ms", color = SharkEmerald, fontFamily = SharkHeadingFont, fontSize = 11.sp)
+                                    }
+                                }
+                            }
+                        }
+                        "REPORTS" -> {
+                            LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(reports, key = { it.id }) { rep ->
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(Color(0xFF06253E))
+                                            .border(1.dp, if (rep.status == "ABIERTO") SharkRuby else SharkEmerald, RoundedCornerShape(10.dp))
+                                            .padding(8.dp)
+                                    ) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text("[${rep.category}] ${rep.targetName}", color = SharkGold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                            Text(rep.description, color = Color.White, fontSize = 10.sp)
+                                            Text("${rep.reporterName} • ${rep.status}", color = TextSecondary, fontSize = 8.5.sp)
+                                        }
+                                        if (rep.status == "ABIERTO") {
+                                            IconButton(onClick = { onResolveReport(rep.id) }) {
+                                                Icon(Icons.Rounded.CheckCircle, contentDescription = "Resolve", tint = SharkEmerald)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        "BROADCAST" -> {
+                            Text(
+                                if (lang == "EN") "GLOBAL BROADCAST (ALL SERVERS)" else "CHAT GLOBAL STAFF (TODOS LOS SERVIDORES)",
+                                color = SharkGold, fontSize = 9.5.sp, fontWeight = FontWeight.Bold
+                            )
+                            LazyColumn(modifier = Modifier.weight(1f).padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                items(staffMessages, key = { it.id }) { msg ->
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(if (msg.isBroadcast) Color(0xFF361D04) else Color(0xFF062238))
+                                            .padding(6.dp)
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                            AnimatedRoleTagBadge(role = msg.senderRole, compact = true)
+                                            Text(msg.senderName, color = Color.White, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                        Text(msg.text, color = Color.White, fontSize = 10.sp)
+                                    }
+                                }
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                CompactField(broadcastText, { broadcastText = it }, if (lang == "EN") "Global staff message..." else "Mensaje global...", Modifier.weight(1f))
+                                IconButton(
+                                    onClick = {
+                                        if (broadcastText.isNotBlank()) {
+                                            onBroadcastGlobal(broadcastText)
+                                            broadcastText = ""
+                                        }
+                                    },
+                                    modifier = Modifier.size(38.dp).clip(RoundedCornerShape(8.dp)).background(SharkGold)
+                                ) {
+                                    Icon(Icons.Rounded.Campaign, contentDescription = "Broadcast", tint = Color(0xFF011322), modifier = Modifier.size(20.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // RIGHT COLUMN: SELECTED PLAYER ACTIONS (matching Menu_Creador_9171ac48.jpg!)
+                Column(
+                    modifier = Modifier
+                        .weight(1.0f)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xD8041B2E))
+                        .border(1.4.dp, GlassPanelBorder, RoundedCornerShape(14.dp))
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    if (selectedPlayer != null) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFF082E4C))
+                                .padding(horizontal = 8.dp, vertical = 6.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(selectedPlayer.displayName.ifBlank { selectedPlayer.username }, color = SharkGold, fontFamily = SharkDisplayFont, fontSize = 13.sp)
+                                AnimatedRoleTagBadge(role = selectedPlayer.role, customTag = selectedPlayer.customTag, compact = true)
+                            }
+                            Text("Nv.${selectedPlayer.level} • ID:#${selectedPlayer.id} (${selectedPlayer.username})", color = TextSecondary, fontSize = 9.sp)
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Box(Modifier.weight(1f)) { StaffActionRow("STAFF", SharkCyan, selectedAction == "GIVE_ADMIN") { selectedAction = "GIVE_ADMIN" } }
+                            Box(Modifier.weight(1f)) { StaffActionRow("MOD", Color(0xFF00E676), selectedAction == "GIVE_MOD") { selectedAction = "GIVE_MOD" } }
+                            Box(Modifier.weight(1f)) { StaffActionRow("VIP", Color(0xFFE040FB), selectedAction == "GIVE_VIP") { selectedAction = "GIVE_VIP" } }
+                            Box(Modifier.weight(1f)) { StaffActionRow("JUG", Color(0xFF90CAF9), selectedAction == "REMOVE_ADMIN") { selectedAction = "REMOVE_ADMIN" } }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f)) {
+                                StaffActionRow(if (lang == "EN") "GIVE $" else "DAR DINERO", SharkEmerald, selectedAction == "GIVE_MONEY") { selectedAction = "GIVE_MONEY" }
+                            }
+                            CompactField(moneyAmount, { moneyAmount = it.filter { c -> c.isDigit() } }, "10000", Modifier.width(82.dp))
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f)) {
+                                StaffActionRow(if (lang == "EN") "TAKE $" else "QUITAR $", SharkAmber, selectedAction == "TAKE_MONEY") { selectedAction = "TAKE_MONEY" }
+                            }
+                            Box(Modifier.width(82.dp)) {
+                                StaffActionRow(if (lang == "EN") "+LVL" else "+NIVEL", SharkCyan, selectedAction == "GIVE_LEVEL") { selectedAction = "GIVE_LEVEL" }
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Box(Modifier.weight(1f)) {
+                                StaffActionRow("TAG @", SharkGold, selectedAction == "SET_TAG") { selectedAction = "SET_TAG" }
+                            }
+                            Box(Modifier.weight(1f)) {
+                                StaffActionRow("KICK", Color(0xFFFF7043), selectedAction == "KICK") { selectedAction = "KICK" }
+                            }
+                            Box(Modifier.weight(1f)) {
+                                StaffActionRow(
+                                    if (selectedPlayer.isBanned) "UNBAN" else "BAN",
+                                    SharkRuby,
+                                    selectedAction == "BAN" || selectedAction == "UNBAN"
+                                ) { selectedAction = if (selectedPlayer.isBanned) "UNBAN" else "BAN" }
+                            }
+                        }
+
+                        CompactField(
+                            reasonText, { reasonText = it },
+                            if (selectedAction == "SET_TAG") "Nuevo @tag (ej: SharkDev)"
+                            else if (lang == "EN") "Reason / Tag (optional)" else "Motivo / Tag (opcional)"
+                        )
+
+                        Spacer(Modifier.weight(1f))
+
+                        GlossyMenuButton(
+                            text = if (lang == "EN") "CONFIRM ACTION" else "CONFIRMAR ACCIÓN",
+                            icon = Icons.Rounded.CheckCircle,
+                            topColor = SharkEmerald, bottomColor = SharkEmeraldDark,
+                            height = 42.dp, fontSize = 12.sp,
+                            modifier = Modifier.fillMaxWidth(),
+                            testTag = "creator_confirm_action",
+                            onClick = {
+                                val amt = when (selectedAction) {
+                                    "GIVE_MONEY", "TAKE_MONEY" -> moneyAmount.toIntOrNull() ?: 10000
+                                    "GIVE_LEVEL", "TAKE_LEVEL" -> levelAmount.toIntOrNull() ?: 1
+                                    else -> 0
+                                }
+                                onStaffAction(selectedPlayer.id, selectedAction, amt, reasonText)
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StaffActionRow(label: String, accent: Color, active: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(30.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (active) accent.copy(alpha = 0.28f) else Color(0xFF062138))
+            .border(1.4.dp, if (active) accent else accent.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Text(label, color = if (active) Color.White else accent, fontFamily = SharkHeadingFont, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun CompactField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        placeholder = { Text(placeholder, color = TextSecondary, fontSize = 10.sp) },
+        singleLine = true,
+        textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 11.sp),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = SharkCyan,
+            unfocusedBorderColor = Color(0x5538C8FF),
+            focusedContainerColor = Color(0xFF02111F),
+            unfocusedContainerColor = Color(0xFF02111F)
+        ),
+        shape = RoundedCornerShape(8.dp),
+        modifier = modifier.height(48.dp)
+    )
+}

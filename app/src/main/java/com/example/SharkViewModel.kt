@@ -1,0 +1,318 @@
+package com.example
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.example.audio.SoundManager
+import com.example.data.AccountEntity
+import com.example.data.ActionResult
+import com.example.data.ChatMessageEntity
+import com.example.data.GameMode
+import com.example.data.GameRoomEntity
+import com.example.data.PromoCodeEntity
+import com.example.data.ReportEntity
+import com.example.data.SettingsEntity
+import com.example.data.SharkRepository
+import com.example.data.ShopCosmetic
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+enum class AppScreen {
+    MENU, GAME, SHOP, CODES, MAPS, SERVERS, RANKED, CHAT, SETTINGS, CREATOR, AUTH
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class SharkViewModel(
+    private val repository: SharkRepository,
+    val soundManager: SoundManager
+) : ViewModel() {
+
+    private val _currentScreen = MutableStateFlow(AppScreen.AUTH)
+    val currentScreen: StateFlow<AppScreen> = _currentScreen.asStateFlow()
+
+    private val _selectedMode = MutableStateFlow(GameMode.SINGLE_PLAYER)
+    val selectedMode: StateFlow<GameMode> = _selectedMode.asStateFlow()
+
+    private val _selectedBiomeId = MutableStateFlow("coral")
+    val selectedBiomeId: StateFlow<String> = _selectedBiomeId.asStateFlow()
+
+    private val _activeRoom = MutableStateFlow<GameRoomEntity?>(null)
+    val activeRoom: StateFlow<GameRoomEntity?> = _activeRoom.asStateFlow()
+
+    private val _activeAccountId = MutableStateFlow<Int?>(null)
+
+    private val _statusMsg = MutableStateFlow<String?>(null)
+    val statusMsg: StateFlow<String?> = _statusMsg.asStateFlow()
+
+    private val _statusIsError = MutableStateFlow(false)
+    val statusIsError: StateFlow<Boolean> = _statusIsError.asStateFlow()
+
+    val currentAccount: StateFlow<AccountEntity?> = _activeAccountId
+        .filterNotNull()
+        .flatMapLatest { repository.observeAccount(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val allAccounts: StateFlow<List<AccountEntity>> = repository.allAccounts
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val promoCodes: StateFlow<List<PromoCodeEntity>> = repository.allPromoCodes
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val reports: StateFlow<List<ReportEntity>> = repository.allReports
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val globalChat: StateFlow<List<ChatMessageEntity>> = repository.observeChat("GLOBAL")
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val teamChat: StateFlow<List<ChatMessageEntity>> = repository.observeChat("TEAM")
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val staffChat: StateFlow<List<ChatMessageEntity>> = repository.observeChat("STAFF")
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val rooms: StateFlow<List<GameRoomEntity>> = repository.allRooms
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val settings: StateFlow<SettingsEntity> = repository.settings
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SettingsEntity())
+
+    init {
+        viewModelScope.launch {
+            repository.seedIfNeeded()
+            _activeAccountId.value = repository.getDefaultPlayerId()
+            soundManager.startAmbientMusic()
+        }
+        viewModelScope.launch {
+            settings.collect { s ->
+                soundManager.musicVolume = s.musicVolume
+                soundManager.sfxVolume = s.sfxVolume
+            }
+        }
+    }
+
+    fun navigate(screen: AppScreen) {
+        soundManager.playClick()
+        _statusMsg.value = null
+        _statusIsError.value = false
+        _currentScreen.value = screen
+    }
+
+    fun startGame(mode: GameMode, biomeId: String = _selectedBiomeId.value) {
+        soundManager.playSplash()
+        _selectedMode.value = mode
+        _selectedBiomeId.value = biomeId
+        _currentScreen.value = AppScreen.GAME
+    }
+
+    fun joinRoomAndPlay(room: GameRoomEntity) {
+        _activeRoom.value = room
+        val mode = runCatching { GameMode.valueOf(room.mode) }.getOrDefault(GameMode.MULTIPLAYER)
+        val srvMatch = com.example.data.GameCatalog.servers.find { it.name == room.region }
+        if (srvMatch != null) {
+            saveSettings(settings.value.copy(activeServerId = srvMatch.id))
+        }
+        startGame(mode, room.biomeId)
+    }
+
+    fun createRoom(
+        name: String,
+        region: String,
+        biomeId: String,
+        mode: String,
+        maxPlayers: Int,
+        isPrivate: Boolean,
+        roomCode: String
+    ) {
+        val host = currentAccount.value?.let { it.displayName.ifBlank { it.username } } ?: "SharkOnline"
+        viewModelScope.launch {
+            applyResult(
+                repository.createRoom(name, region, biomeId, mode, maxPlayers, isPrivate, roomCode, host),
+                playSuccessSfx = true
+            )
+        }
+    }
+
+    fun deleteRoom(roomId: Int) {
+        viewModelScope.launch { repository.deleteRoom(roomId) }
+    }
+
+    fun saveSettings(s: SettingsEntity) {
+        viewModelScope.launch { repository.saveSettings(s) }
+    }
+
+    fun buyShark(sharkId: String, useGems: Boolean) {
+        val accId = _activeAccountId.value ?: return
+        viewModelScope.launch {
+            applyResult(repository.buyShark(accId, sharkId, useGems), playSuccessSfx = true)
+        }
+    }
+
+    fun equipShark(sharkId: String) {
+        val accId = _activeAccountId.value ?: return
+        viewModelScope.launch {
+            applyResult(repository.equipShark(accId, sharkId), playSuccessSfx = false)
+        }
+    }
+
+    fun upgradeShark(sharkId: String, stat: String) {
+        val accId = _activeAccountId.value ?: return
+        viewModelScope.launch {
+            applyResult(repository.upgradeSharkStat(accId, sharkId, stat), playSuccessSfx = true)
+        }
+    }
+
+    fun buyCosmetic(item: ShopCosmetic, useGems: Boolean) {
+        val accId = _activeAccountId.value ?: return
+        viewModelScope.launch {
+            applyResult(repository.buyCosmetic(accId, item, useGems), playSuccessSfx = true)
+        }
+    }
+
+    fun redeemCode(code: String) {
+        val accId = _activeAccountId.value ?: return
+        viewModelScope.launch {
+            applyResult(repository.redeemCode(accId, code), playSuccessSfx = true)
+        }
+    }
+
+    fun login(username: String, password: String) {
+        viewModelScope.launch {
+            when (val res = repository.login(username, password)) {
+                is ActionResult.Success -> {
+                    _activeAccountId.value = res.accountId
+                    _statusIsError.value = false
+                    _statusMsg.value = res.message
+                    soundManager.playCoin()
+                    _currentScreen.value = AppScreen.MENU
+                }
+                is ActionResult.Error -> {
+                    _statusIsError.value = true
+                    _statusMsg.value = res.message
+                }
+            }
+        }
+    }
+
+    fun register(username: String, displayName: String, password: String) {
+        viewModelScope.launch {
+            when (val res = repository.register(username, displayName, password)) {
+                is ActionResult.Success -> {
+                    _activeAccountId.value = res.accountId
+                    _statusIsError.value = false
+                    _statusMsg.value = res.message
+                    soundManager.playLevelUp()
+                    _currentScreen.value = AppScreen.MENU
+                }
+                is ActionResult.Error -> {
+                    _statusIsError.value = true
+                    _statusMsg.value = res.message
+                }
+            }
+        }
+    }
+
+    fun updateDisplayName(newName: String) {
+        val accId = _activeAccountId.value ?: return
+        viewModelScope.launch {
+            applyResult(repository.updateDisplayName(accId, newName), playSuccessSfx = true)
+        }
+    }
+
+    fun createCode(
+        code: String, type: String, value: Int, sharkId: String,
+        maxUses: Int, duration: String, desc: String
+    ) {
+        val actor = currentAccount.value?.let { it.displayName.ifBlank { it.username } } ?: "SharkDev"
+        viewModelScope.launch {
+            applyResult(repository.createPromoCode(actor, code, type, value, sharkId, maxUses, duration, desc), true)
+        }
+    }
+
+    fun deleteCode(code: String) {
+        viewModelScope.launch { repository.deletePromoCode(code) }
+    }
+
+    fun staffAction(targetId: Int, action: String, amount: Int, reason: String) {
+        val actor = currentAccount.value?.let { it.displayName.ifBlank { it.username } } ?: "SharkDev"
+        viewModelScope.launch {
+            applyResult(repository.staffAction(actor, targetId, action, amount, reason), true)
+        }
+    }
+
+    fun sendChat(channel: String, text: String, isBroadcast: Boolean) {
+        val acc = currentAccount.value ?: return
+        val srv = settings.value.activeServerId
+        val sender = acc.displayName.ifBlank { acc.username }
+        viewModelScope.launch {
+            repository.sendChat(channel, srv, sender, acc.role, text, isBroadcast)
+        }
+    }
+
+    fun broadcastGlobal(text: String) {
+        val acc = currentAccount.value ?: return
+        val srv = settings.value.activeServerId
+        val sender = acc.displayName.ifBlank { acc.username }
+        viewModelScope.launch {
+            repository.sendChat("GLOBAL", srv, sender, acc.role, text, isBroadcast = true)
+            repository.sendChat("STAFF", srv, sender, acc.role, "[GLOBAL] $text", isBroadcast = true)
+            _statusIsError.value = false
+            _statusMsg.value = "Anuncio enviado a todos los servidores."
+        }
+    }
+
+    fun submitReport(target: String, category: String, desc: String) {
+        val acc = currentAccount.value ?: return
+        viewModelScope.launch {
+            repository.submitReport(acc.username, target, category, desc)
+        }
+    }
+
+    fun resolveReport(id: Int) {
+        viewModelScope.launch {
+            repository.resolveReport(id)
+            _statusMsg.value = "Reporte marcado como resuelto."
+        }
+    }
+
+    fun finishMatch(
+        coins: Int, gems: Int, xp: Int, kills: Int, bossKills: Int,
+        mmrDelta: Int, won: Boolean, consumed: List<String>
+    ) {
+        val accId = _activeAccountId.value ?: return
+        viewModelScope.launch {
+            repository.awardMatchRewards(accId, coins, gems, xp, kills, bossKills, mmrDelta, won, consumed)
+        }
+    }
+
+    private fun applyResult(result: ActionResult, playSuccessSfx: Boolean) {
+        when (result) {
+            is ActionResult.Success -> {
+                _statusIsError.value = false
+                _statusMsg.value = result.message
+                if (playSuccessSfx) soundManager.playCoin() else soundManager.playClick()
+            }
+            is ActionResult.Error -> {
+                _statusIsError.value = true
+                _statusMsg.value = result.message
+                soundManager.playHit()
+            }
+        }
+    }
+
+    class Factory(
+        private val repository: SharkRepository,
+        private val soundManager: SoundManager
+    ) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            return SharkViewModel(repository, soundManager) as T
+        }
+    }
+}

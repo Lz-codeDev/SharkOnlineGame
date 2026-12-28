@@ -1,0 +1,6 @@
+{
+  "name": "Shark Online",
+  "description": "Juego 2D multijugador de tiburones con mundo abierto, 10 tiburones mejorables, poderes especiales, jefes épicos, ligas Ranked, tienda, chat global y panel de creador/staff.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

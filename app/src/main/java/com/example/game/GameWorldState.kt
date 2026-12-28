@@ -1,0 +1,1249 @@
+package com.example.game
+
+import androidx.compose.ui.graphics.Color
+import com.example.audio.SoundManager
+import com.example.data.AccountEntity
+import com.example.data.GameCatalog
+import com.example.data.GameMode
+import com.example.data.SharkSpec
+import com.example.data.SpecialPower
+import kotlin.math.PI
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+import kotlin.random.Random
+
+class GameWorldState(
+    val account: AccountEntity,
+    val gameMode: GameMode,
+    val startBiomeId: String,
+    val graphicsQuality: String,
+    val sensitivity: Float,
+    private val sound: SoundManager,
+    val roomMaxPlayers: Int = 8
+) {
+    val sharkSpec: SharkSpec = GameCatalog.sharkById(account.selectedSharkId)
+    private val upgrades = GameCatalog.parseUpgrades(account.sharkUpgradesCsv)[sharkSpec.id] ?: Triple(1, 1, 1)
+    private val boosterMap = GameCatalog.parseBoosters(account.activeBoostersCsv)
+    val hasMagnet = (boosterMap["prey_magnet"] ?: 0) > 0
+    val hasDoubleCoins = (boosterMap["double_coins"] ?: 0) > 0
+    val hasDoubleXp = (boosterMap["double_xp"] ?: 0) > 0
+    val startShieldUsed = (boosterMap["start_shield"] ?: 0) > 0
+
+    val damageStat: Float = sharkSpec.baseDamage * (1f + (upgrades.first - 1) * 0.16f)
+    val maxHp: Float = sharkSpec.baseHealth * (1f + (upgrades.second - 1) * 0.18f)
+    val maxSpeed: Float = (sharkSpec.baseSpeed * 7.2f + 160f) * (1f + (upgrades.third - 1) * 0.08f)
+
+    // Player physics
+    var playerX: Float = (GameCatalog.biomes.find { it.id == startBiomeId }?.startX ?: 1600f) + 600f
+    var playerY: Float = 380f
+    var vx: Float = 120f
+    var vy: Float = 0f
+    var playerAngle: Float = 0f
+    var hp: Float = maxHp
+    var swimPhase: Float = 0f
+    var biteTimer: Float = 0f
+    var shieldTimer: Float = if (startShieldUsed) 8f else 0f
+    var dashTimer: Float = 0f
+    var venomBuffTimer: Float = 0f
+    var screenShake: Float = 0f
+    private var wasInWater = true
+
+    // Input state
+    var joyX: Float = 0f
+    var joyY: Float = 0f
+
+    // Progress & rewards
+    var coinsEarned: Int = 0
+    var gemsEarned: Int = 0
+    var xpEarned: Int = 0
+    var kills: Int = 0
+    var bossKills: Int = 0
+    var timeLeft: Float = if (gameMode == GameMode.SINGLE_PLAYER) 999f else 90f
+    var worldTime: Float = 0f
+    var isGameOver: Boolean = false
+    var isVictory: Boolean = false
+    var mmrDelta: Int = 0
+
+    // Cooldowns
+    var power1Cd: Float = 0f
+    var power2Cd: Float = 0f
+    private var attackHitCd: Float = 0f
+
+    // Entities
+    val fauna = mutableListOf<FaunaEntity>()
+    private val pendingFaunaRespawns = mutableListOf<FaunaEntity>()
+    val rivals = mutableListOf<RivalShark>()
+    val bosses = mutableListOf<LiveBoss>()
+    val projectiles = mutableListOf<Projectile>()
+    val particles = mutableListOf<Particle>()
+    val floatTexts = mutableListOf<FloatingText>()
+
+    private var nextId = 1
+    private val maxParticles = when (graphicsQuality) {
+        "BAJA" -> 50
+        "MEDIA" -> 110
+        else -> 180
+    }
+
+    init {
+        populateFauna()
+        populateRivals()
+        populateBosses()
+        sound.setBiome(startBiomeId)
+    }
+
+    private fun populateFauna() {
+        val fishPalette = listOf(Color(0xFFFFD54F), Color(0xFFFF7043), Color(0xFF4FC3F7), Color(0xFF69F0AE), Color(0xFFFF80AB))
+        val density = when (graphicsQuality) {
+            "BAJA" -> 0.65f
+            "MEDIA" -> 0.85f
+            else -> 1f
+        }
+        repeat((95 * density).toInt()) {
+            fauna.add(
+                FaunaEntity(
+                    id = nextId++,
+                    kind = FaunaKind.FISH,
+                    x = Random.nextFloat() * GameCatalog.WORLD_WIDTH,
+                    y = 90f + Random.nextFloat() * 1400f,
+                    vx = (if (Random.nextBoolean()) 1f else -1f) * (60f + Random.nextFloat() * 70f),
+                    vy = 0f,
+                    hp = 20f, maxHp = 20f,
+                    coinValue = 45, xpValue = 28,
+                    size = 16f + Random.nextFloat() * 14f,
+                    color = fishPalette.random(),
+                    phase = Random.nextFloat() * 6f
+                )
+            )
+        }
+        repeat((18 * density).toInt()) {
+            fauna.add(
+                FaunaEntity(
+                    id = nextId++, kind = FaunaKind.TURTLE,
+                    x = Random.nextFloat() * GameCatalog.WORLD_WIDTH,
+                    y = 280f + Random.nextFloat() * 800f,
+                    vx = (if (Random.nextBoolean()) 1f else -1f) * 35f, vy = 0f,
+                    hp = 55f, maxHp = 55f, coinValue = 120, xpValue = 55,
+                    size = 34f, color = Color(0xFF4CAF50), phase = Random.nextFloat() * 6f
+                )
+            )
+        }
+        repeat((20 * density).toInt()) {
+            fauna.add(
+                FaunaEntity(
+                    id = nextId++, kind = FaunaKind.CRAB,
+                    x = Random.nextFloat() * GameCatalog.WORLD_WIDTH,
+                    y = GameCatalog.WORLD_HEIGHT - 85f,
+                    vx = (if (Random.nextBoolean()) 1f else -1f) * 28f, vy = 0f,
+                    hp = 35f, maxHp = 35f, coinValue = 90, xpValue = 45,
+                    size = 24f, color = Color(0xFFE53935), phase = Random.nextFloat() * 6f
+                )
+            )
+        }
+        repeat(24) {
+            fauna.add(
+                FaunaEntity(
+                    id = nextId++, kind = FaunaKind.BIRD,
+                    x = Random.nextFloat() * GameCatalog.WORLD_WIDTH,
+                    y = -110f - Random.nextFloat() * 240f,
+                    vx = (if (Random.nextBoolean()) 1f else -1f) * (80f + Random.nextFloat() * 60f), vy = 0f,
+                    hp = 25f, maxHp = 25f, coinValue = 130, xpValue = 65,
+                    size = 20f, color = Color(0xFFF5F5F5), phase = Random.nextFloat() * 6f
+                )
+            )
+        }
+        repeat(10) {
+            fauna.add(
+                FaunaEntity(
+                    id = nextId++, kind = FaunaKind.DOLPHIN,
+                    x = Random.nextFloat() * GameCatalog.WORLD_WIDTH,
+                    y = 140f + Random.nextFloat() * 260f,
+                    vx = (if (Random.nextBoolean()) 1f else -1f) * 140f, vy = 0f,
+                    hp = 90f, maxHp = 90f, coinValue = 220, xpValue = 110,
+                    size = 46f, color = Color(0xFF78909C), phase = Random.nextFloat() * 6f
+                )
+            )
+        }
+        repeat(6) {
+            fauna.add(
+                FaunaEntity(
+                    id = nextId++, kind = FaunaKind.WHALE,
+                    x = Random.nextFloat() * GameCatalog.WORLD_WIDTH,
+                    y = 950f + Random.nextFloat() * 600f,
+                    vx = (if (Random.nextBoolean()) 1f else -1f) * 42f, vy = 0f,
+                    hp = 380f, maxHp = 380f, coinValue = 750, xpValue = 280,
+                    size = 110f, color = Color(0xFF263238), phase = Random.nextFloat() * 6f
+                )
+            )
+        }
+        repeat(18) {
+            fauna.add(
+                FaunaEntity(
+                    id = nextId++, kind = FaunaKind.HUMAN,
+                    x = Random.nextFloat() * GameCatalog.WORLD_WIDTH,
+                    y = 26f + Random.nextFloat() * 90f,
+                    vx = (if (Random.nextBoolean()) 1f else -1f) * 32f, vy = 0f,
+                    hp = 40f, maxHp = 40f, coinValue = 180, xpValue = 90,
+                    size = 22f, color = Color(0xFFFFCC80), phase = Random.nextFloat() * 6f
+                )
+            )
+        }
+        repeat(14) {
+            fauna.add(
+                FaunaEntity(
+                    id = nextId++, kind = FaunaKind.DIVER,
+                    x = Random.nextFloat() * GameCatalog.WORLD_WIDTH,
+                    y = 260f + Random.nextFloat() * 700f,
+                    vx = (if (Random.nextBoolean()) 1f else -1f) * 45f, vy = 0f,
+                    hp = 85f, maxHp = 85f, coinValue = 280, xpValue = 135,
+                    size = 26f, color = Color(0xFFFFAB00), phase = Random.nextFloat() * 6f,
+                    attackCooldown = 2.5f + Random.nextFloat() * 2f
+                )
+            )
+        }
+        repeat(9) {
+            fauna.add(
+                FaunaEntity(
+                    id = nextId++, kind = FaunaKind.FISHERMAN_BOAT,
+                    x = Random.nextFloat() * GameCatalog.WORLD_WIDTH,
+                    y = -18f,
+                    vx = (if (Random.nextBoolean()) 1f else -1f) * 24f, vy = 0f,
+                    hp = 180f, maxHp = 180f, coinValue = 420, xpValue = 180,
+                    size = 90f, color = Color(0xFF795548), phase = Random.nextFloat() * 6f,
+                    attackCooldown = 2.8f + Random.nextFloat() * 2f
+                )
+            )
+        }
+    }
+
+    private fun populateRivals() {
+        val baseNames = if (gameMode == GameMode.SINGLE_PLAYER) {
+            listOf("Bot_Marea", "Bot_Colmillo", "Bot_Abismo", "Bot_Coral", "Bot_Hielo", "Bot_Fuego", "Bot_Titan", "Bot_Onda", "Bot_Sombra", "Bot_Rayo", "Bot_Krak", "Bot_Levi", "Bot_Neptuno", "Bot_Oro", "Bot_Vortex", "Bot_Alpha", "Bot_Apex", "Bot_Furia")
+        } else {
+            listOf("TiburonKing", "LaReinaDelMar", "ShadowJaws", "AlexShark", "xX_Destructor_Xx", "Marina_22", "ElPaco", "Nautilus", "DarkFin", "IceBite", "LavaKing", "OceanPro", "SharkZ", "MareaRoja", "CoralX", "Tigre99", "AbyssOne", "KrakenJr")
+        }
+        val rivalCount = (roomMaxPlayers - 1).coerceIn(1, baseNames.size)
+        val names = baseNames.take(rivalCount)
+        val pool = GameCatalog.sharks.filterNot { it.isGod }.map { it.id }
+        names.forEachIndexed { idx, name ->
+            val sid = pool[(idx + 1) % pool.size]
+            val spec = GameCatalog.sharkById(sid)
+            val spawnX = if (gameMode == GameMode.SINGLE_PLAYER) {
+                wrapX(playerX + (idx + 1) * 1450f)
+            } else {
+                wrapX(playerX + (idx - 3) * 480f + Random.nextFloat() * 200f)
+            }
+            val hpScale = if (gameMode == GameMode.RANKED) 1.05f else 0.85f
+            val spawnY = 220f + Random.nextFloat() * 1050f
+            rivals.add(
+                RivalShark(
+                    id = idx + 1000,
+                    name = name,
+                    sharkId = sid,
+                    level = (account.level + (idx % 5) - 2).coerceAtLeast(1),
+                    x = spawnX,
+                    y = spawnY,
+                    vx = (if (Random.nextBoolean()) 1f else -1f) * 110f,
+                    vy = 0f,
+                    angle = if (Random.nextBoolean()) 0f else PI.toFloat(),
+                    hp = spec.baseHealth * hpScale,
+                    maxHp = spec.baseHealth * hpScale,
+                    phase = Random.nextFloat() * 6f,
+                    wanderX = wrapX(spawnX + (Random.nextFloat() - 0.5f) * 2600f),
+                    wanderY = 120f + Random.nextFloat() * 1250f,
+                    aiTimer = 1.5f + Random.nextFloat() * 4f,
+                    aiMode = if (idx % 3 == 0) "HUNT_PREY" else "WANDER",
+                    powerCooldown = 2.5f + Random.nextFloat() * 4.5f
+                )
+            )
+        }
+    }
+
+    private fun populateBosses() {
+        GameCatalog.bosses.forEach { b ->
+            bosses.add(
+                LiveBoss(
+                    bossId = b.id,
+                    x = b.homeX,
+                    y = b.homeY,
+                    vx = 55f,
+                    vy = 0f,
+                    hp = b.maxHp,
+                    maxHp = b.maxHp,
+                    alive = true
+                )
+            )
+        }
+    }
+
+    private fun effectiveCooldown(power: SpecialPower): Float =
+        if (sharkSpec.isGod) power.cooldownSec * 0.45f else power.cooldownSec
+
+    fun triggerBite() {
+        if (isGameOver) return
+        biteTimer = 0.35f
+        sound.playBite()
+        val lunge = if (sharkSpec.isGod) 260f else 140f
+        vx += cos(playerAngle) * lunge
+        vy += sin(playerAngle) * lunge
+        val rangeMult = if (sharkSpec.isGod) 1.35f else 1f
+        val dmgMult = if (sharkSpec.isGod) 1.85f else 1.2f
+        applyBiteDamage(range = 135f * sharkSpec.scale * rangeMult, mult = dmgMult, venom = sharkSpec.isGod)
+        if (sharkSpec.isGod) {
+            hp = min(maxHp, hp + maxHp * 0.04f)
+            spawnRing(playerX + cos(playerAngle) * 75f, playerY + sin(playerAngle) * 75f, sharkSpec.accentColor, 95f)
+        }
+    }
+
+    fun triggerJump() {
+        if (isGameOver) return
+        if (playerY > -40f) {
+            vy = if (sharkSpec.isGod) -760f else -660f
+            dashTimer = if (sharkSpec.isGod) 0.55f else 0.35f
+            sound.playSplash()
+            spawnBurst(playerX, 0f, if (sharkSpec.isGod) sharkSpec.accentColor else Color(0xFFE0F7FA), 18, 260f)
+        }
+    }
+
+    fun triggerPower(slot: Int) {
+        if (isGameOver) return
+        val power = if (slot == 1) sharkSpec.primaryPower else sharkSpec.secondaryPower
+        if (slot == 1 && power1Cd > 0f) return
+        if (slot == 2 && power2Cd > 0f) return
+
+        val cd = effectiveCooldown(power)
+        if (slot == 1) power1Cd = cd else power2Cd = cd
+        sound.playPower(power.id)
+        val god = sharkSpec.isGod
+        screenShake = max(screenShake, if (god) 18f else 8f)
+
+        when (power) {
+            SpecialPower.DASH -> {
+                dashTimer = if (god) 1.25f else 0.65f
+                val boost = if (god) 860f else 520f
+                vx += cos(playerAngle) * boost
+                vy += sin(playerAngle) * boost
+                spawnBurst(playerX, playerY, if (god) sharkSpec.accentColor else power.accent, if (god) 32 else 18, if (god) 360f else 240f, "SPARK")
+                if (god) {
+                    spawnRing(playerX, playerY, sharkSpec.accentColor, 340f)
+                    spawnRing(playerX, playerY, Color.White, 220f)
+                    applyAreaDamage(360f, damageStat * 2.4f, knockback = 520f)
+                }
+            }
+            SpecialPower.SUPER_BITE -> {
+                biteTimer = if (god) 0.72f else 0.55f
+                dashTimer = if (god) 0.65f else 0.4f
+                vx += cos(playerAngle) * (if (god) 540f else 320f)
+                vy += sin(playerAngle) * (if (god) 540f else 320f)
+                applyBiteDamage(range = (if (god) 360f else 200f) * sharkSpec.scale, mult = if (god) 4.4f else 2.6f, venom = god)
+                spawnRing(playerX + cos(playerAngle) * 60f, playerY + sin(playerAngle) * 60f, if (god) sharkSpec.accentColor else power.accent, if (god) 250f else 110f)
+                spawnBurst(playerX + cos(playerAngle) * 65f, playerY + sin(playerAngle) * 65f, if (god) Color.White else power.accent, if (god) 22 else 14, 300f, "BOLT")
+                if (god) {
+                    hp = min(maxHp, hp + maxHp * 0.16f)
+                    applyAreaDamage(380f, damageStat * 2.2f, knockback = 420f)
+                }
+            }
+            SpecialPower.TAIL_SLAM -> {
+                val r = if (god) 540f else 260f
+                spawnRing(playerX, playerY, if (god) sharkSpec.accentColor else power.accent, if (god) 460f else 240f)
+                spawnRing(playerX, playerY, Color.White, if (god) 340f else 155f)
+                spawnBurst(playerX, playerY, power.accent, if (god) 30 else 18, 340f, "SPARK")
+                applyAreaDamage(r, damageStat * (if (god) 3.8f else 2.1f), knockback = if (god) 640f else 360f)
+            }
+            SpecialPower.SONIC_ROAR -> {
+                val r = if (god) 680f else 340f
+                spawnRing(playerX, playerY, if (god) sharkSpec.accentColor else power.accent, if (god) 560f else 320f)
+                spawnRing(playerX, playerY, Color.White, if (god) 400f else 220f)
+                spawnBurst(playerX, playerY, power.accent, 22, 320f, "BOLT")
+                applyAreaDamage(r, damageStat * (if (god) 3.5f else 1.9f), knockback = if (god) 680f else 420f, freeze = god)
+            }
+            SpecialPower.ICE_FREEZE -> {
+                val r = if (god) 700f else 340f
+                spawnRing(playerX, playerY, if (god) sharkSpec.accentColor else power.accent, if (god) 580f else 340f)
+                spawnRing(playerX, playerY, Color(0xFFE0FFFF), if (god) 390f else 210f)
+                spawnBurst(playerX, playerY, Color(0xFFE0FFFF), if (god) 42 else 26, if (god) 420f else 300f, "BOLT")
+                applyAreaDamage(r, damageStat * (if (god) 3.1f else 1.5f), freeze = true)
+            }
+            SpecialPower.FIRE_BREATH -> {
+                val spread = if (god) -4..4 else -2..2
+                for (i in spread) {
+                    val a = playerAngle + i * (if (god) 0.12f else 0.14f)
+                    projectiles.add(
+                        Projectile(
+                            x = playerX + cos(a) * 75f,
+                            y = playerY + sin(a) * 75f,
+                            vx = cos(a) * (if (god) 820f else 640f),
+                            vy = sin(a) * (if (god) 820f else 640f),
+                            damage = damageStat * (if (god) 2.5f else 1.35f),
+                            fromPlayer = true,
+                            color = if (god) sharkSpec.accentColor else Color(0xFFFF6D00),
+                            life = if (god) 1.6f else 1.1f,
+                            radius = if (god) 13f else 10f
+                        )
+                    )
+                }
+                spawnBurst(playerX + cos(playerAngle) * 55f, playerY + sin(playerAngle) * 55f, if (god) sharkSpec.accentColor else Color(0xFFFFAB00), if (god) 28 else 16, if (god) 310f else 210f, "SPARK")
+            }
+            SpecialPower.VENOM_BITE -> {
+                venomBuffTimer = if (god) 12f else 6f
+                biteTimer = 0.55f
+                applyBiteDamage(range = (if (god) 340f else 175f) * sharkSpec.scale, mult = if (god) 3.6f else 1.9f, venom = true)
+                spawnRing(playerX, playerY, power.accent, if (god) 420f else 190f)
+                if (god) {
+                    applyAreaDamage(480f, damageStat * 2.4f, knockback = 360f)
+                }
+                spawnBurst(playerX, playerY, power.accent, if (god) 30 else 18, if (god) 290f else 210f, "BOLT")
+            }
+            SpecialPower.SHIELD -> {
+                shieldTimer = if (god) 12.5f else 6.5f
+                hp = min(maxHp, hp + maxHp * (if (god) 0.55f else 0.2f))
+                spawnRing(playerX, playerY, if (god) sharkSpec.accentColor else power.accent, if (god) 320f else 170f)
+                spawnBurst(playerX, playerY, Color(0xFFB3FFFF), 16, 220f, "BOLT")
+                if (god) {
+                    applyAreaDamage(420f, damageStat * 2.2f, knockback = 480f)
+                }
+            }
+        }
+    }
+
+    private fun applyBiteDamage(range: Float, mult: Float, venom: Boolean = false) {
+        val dmg = damageStat * mult
+        val biteX = playerX + cos(playerAngle) * 65f
+        val biteY = playerY + sin(playerAngle) * 65f
+        val iter = fauna.iterator()
+        while (iter.hasNext()) {
+            val f = iter.next()
+            if (wrapDist(biteX, biteY, f.x, f.y) < range + f.size) {
+                f.hp -= dmg
+                spawnFloatText(f.x, f.y - 20f, "-${dmg.toInt()}", Color(0xFFFFE082))
+                if (f.hp <= 0f) {
+                    onKillFauna(f)
+                    iter.remove()
+                }
+            }
+        }
+        flushFaunaRespawns()
+        rivals.forEach { r ->
+            if (wrapDist(biteX, biteY, r.x, r.y) < range + 55f) {
+                r.hp -= dmg
+                if (venom || venomBuffTimer > 0f) r.venomTimer = 4f
+                spawnFloatText(r.x, r.y - 34f, "-${dmg.toInt()}", Color(0xFFFF5252))
+                if (r.hp <= 0f) onKillRival(r)
+            }
+        }
+        bosses.forEach { b ->
+            if (b.alive && wrapDist(biteX, biteY, b.x, b.y) < range + 125f) {
+                b.hp -= dmg
+                spawnFloatText(b.x, b.y - 60f, "-${dmg.toInt()}", Color(0xFFFFC933))
+                if (b.hp <= 0f) onKillBoss(b)
+            }
+        }
+    }
+
+    private fun applyAreaDamage(radius: Float, dmg: Float, knockback: Float = 0f, freeze: Boolean = false) {
+        val iter = fauna.iterator()
+        while (iter.hasNext()) {
+            val f = iter.next()
+            if (wrapDist(playerX, playerY, f.x, f.y) < radius) {
+                f.hp -= dmg
+                if (f.hp <= 0f) {
+                    onKillFauna(f)
+                    iter.remove()
+                }
+            }
+        }
+        flushFaunaRespawns()
+        rivals.forEach { r ->
+            val d = wrapDist(playerX, playerY, r.x, r.y)
+            if (d < radius) {
+                r.hp -= dmg
+                if (freeze) r.freezeTimer = if (sharkSpec.isGod) 8.0f else 4.0f
+                if (knockback > 0f && d > 1f) {
+                    val ang = atan2(r.y - playerY, signedWrapDx(playerX, r.x))
+                    r.vx += cos(ang) * knockback
+                    r.vy += sin(ang) * knockback
+                }
+                spawnFloatText(r.x, r.y - 30f, "-${dmg.toInt()}", Color(0xFF80E5FF))
+                if (r.hp <= 0f) onKillRival(r)
+            }
+        }
+        bosses.forEach { b ->
+            if (b.alive && wrapDist(playerX, playerY, b.x, b.y) < radius + 80f) {
+                b.hp -= dmg
+                spawnFloatText(b.x, b.y - 70f, "-${dmg.toInt()}", Color(0xFFFFC933))
+                if (b.hp <= 0f) onKillBoss(b)
+            }
+        }
+    }
+
+    private fun onKillFauna(f: FaunaEntity) {
+        val bonus = when {
+            sharkSpec.isGod -> 1.85f
+            sharkSpec.id == "golden" -> 1.35f
+            else -> 1f
+        }
+        val gain = (f.coinValue * bonus).toInt()
+        coinsEarned += gain
+        xpEarned += f.xpValue
+        hp = min(maxHp, hp + f.maxHp * 0.25f + 6f)
+        sound.playEat()
+        spawnBurst(f.x, f.y, f.color, 10, 170f)
+        spawnFloatText(f.x, f.y - 10f, "+$gain", Color(0xFFFFD54F))
+        // Queue respawn so we NEVER mutate fauna list while iterating it!
+        pendingFaunaRespawns.add(
+            f.copy(
+                id = nextId++,
+                x = wrapX(playerX + GameCatalog.WORLD_WIDTH * 0.35f + Random.nextFloat() * 4000f),
+                hp = f.maxHp
+            )
+        )
+    }
+
+    private fun flushFaunaRespawns() {
+        if (pendingFaunaRespawns.isNotEmpty()) {
+            fauna.addAll(pendingFaunaRespawns)
+            pendingFaunaRespawns.clear()
+        }
+    }
+
+    private fun onKillRival(r: RivalShark) {
+        kills++
+        coinsEarned += 450
+        gemsEarned += 1
+        xpEarned += 220
+        hp = min(maxHp, hp + maxHp * 0.3f)
+        screenShake = max(screenShake, 12f)
+        sound.playCoin()
+        spawnBurst(r.x, r.y, Color(0xFFFF5252), 20, 260f)
+        spawnFloatText(r.x, r.y - 40f, "KO! +450", Color(0xFFFFC933))
+        // Respawn rival
+        r.x = wrapX(playerX + 1800f + Random.nextFloat() * 3500f)
+        r.y = 280f + Random.nextFloat() * 900f
+        r.hp = r.maxHp
+        r.freezeTimer = 0f
+        r.venomTimer = 0f
+    }
+
+    private fun onKillBoss(b: LiveBoss) {
+        b.alive = false
+        b.respawnTimer = 45f
+        val spec = GameCatalog.bossById(b.bossId)
+        bossKills++
+        coinsEarned += spec.rewardCoins
+        gemsEarned += spec.rewardGems
+        xpEarned += spec.rewardXp
+        screenShake = 18f
+        sound.playLevelUp()
+        spawnRing(b.x, b.y, spec.secondaryColor, 340f)
+        spawnBurst(b.x, b.y, spec.secondaryColor, 34, 340f)
+        spawnFloatText(b.x, b.y - 60f, "BOSS +${spec.rewardCoins}!", Color(0xFFFFD600))
+    }
+
+    fun step(rawDt: Float) {
+        if (isGameOver) return
+        val dt = rawDt.coerceIn(0f, 0.045f)
+        worldTime += dt
+
+        // Cooldowns
+        power1Cd = (power1Cd - dt).coerceAtLeast(0f)
+        power2Cd = (power2Cd - dt).coerceAtLeast(0f)
+        biteTimer = (biteTimer - dt).coerceAtLeast(0f)
+        shieldTimer = (shieldTimer - dt).coerceAtLeast(0f)
+        dashTimer = (dashTimer - dt).coerceAtLeast(0f)
+        venomBuffTimer = (venomBuffTimer - dt).coerceAtLeast(0f)
+        attackHitCd = (attackHitCd - dt).coerceAtLeast(0f)
+        screenShake = (screenShake - dt * 28f).coerceAtLeast(0f)
+
+        // Ranked / Multi timer
+        if (gameMode != GameMode.SINGLE_PLAYER) {
+            timeLeft -= dt
+            if (timeLeft <= 0f) {
+                finishMatch(victory = kills >= 2 || coinsEarned >= 1200)
+                return
+            }
+        }
+
+        // Player movement physics (water vs air breach!)
+        val inWater = playerY >= GameCatalog.SURFACE_Y
+        if (inWater != wasInWater) {
+            sound.playSplash()
+            spawnBurst(playerX, 0f, Color(0xFFE0F7FA), 14, 210f)
+            wasInWater = inWater
+        }
+
+        val speedMult = (if (dashTimer > 0f) 1.75f else 1f) * sensitivity.coerceIn(0.6f, 1.8f)
+        if (inWater) {
+            val mag = hypot(joyX, joyY)
+            if (mag > 0.08f) {
+                val tx = (joyX / max(1f, mag)) * maxSpeed * speedMult
+                val ty = (joyY / max(1f, mag)) * maxSpeed * speedMult
+                vx += (tx - vx) * min(1f, dt * 6.5f)
+                vy += (ty - vy) * min(1f, dt * 6.5f)
+            } else {
+                // Smooth ocean drift
+                vx *= (1f - dt * 2.2f).coerceAtLeast(0f)
+                vy *= (1f - dt * 2.6f).coerceAtLeast(0f)
+            }
+            // Auto gentle forward cruise if velocity tiny
+            if (hypot(vx, vy) > 25f) {
+                val targetAngle = atan2(vy, vx)
+                playerAngle = lerpAngle(playerAngle, targetAngle, dt * 9f)
+            }
+        } else {
+            // Above water gravity & majestic breach arc
+            vy += 1280f * dt
+            playerAngle = lerpAngle(playerAngle, atan2(vy, vx), dt * 6f)
+        }
+
+        playerX = wrapX(playerX + vx * dt)
+        playerY = (playerY + vy * dt).coerceIn(GameCatalog.SKY_MIN_Y, GameCatalog.WORLD_HEIGHT - 70f)
+
+        val currentSpeed = hypot(vx, vy)
+        swimPhase += dt * (4.5f + currentSpeed * 0.022f)
+
+        // Update biome ambient audio
+        val biome = GameCatalog.biomeAt(playerX)
+        sound.setBiome(biome.id)
+
+        // Trail particles
+        val spawnChance = if (dashTimer > 0f) 0.9f else 0.42f
+        if (inWater && Random.nextFloat() < spawnChance) {
+            val trailColor = when (account.selectedTrailId) {
+                "fire_trail" -> if (Random.nextBoolean()) Color(0xFFFF5722) else Color(0xFFFFD600)
+                "ice_trail" -> Color(0xFFB3FFFF)
+                "gold_trail" -> Color(0xFFFFD54F)
+                "cyber_trail" -> if (Random.nextBoolean()) Color(0xFF00E5FF) else Color(0xFFFF2BD6)
+                else -> Color(0xAAE0F7FA)
+            }
+            val tailX = playerX - cos(playerAngle) * 70f * sharkSpec.scale
+            val tailY = playerY - sin(playerAngle) * 70f * sharkSpec.scale
+            addParticle(
+                Particle(
+                    x = tailX + Random.nextFloat() * 14f - 7f,
+                    y = tailY + Random.nextFloat() * 14f - 7f,
+                    vx = Random.nextFloat() * 30f - 15f,
+                    vy = -40f - Random.nextFloat() * 45f,
+                    radius = if (dashTimer > 0f) 6f else 4f,
+                    color = trailColor,
+                    life = 0.7f,
+                    maxLife = 0.7f
+                )
+            )
+        }
+
+        // Bite contact eating while swimming
+        val iter = fauna.iterator()
+        while (iter.hasNext()) {
+            val f = iter.next()
+            f.phase += dt * 4f
+            // Prey magnet booster
+            if (hasMagnet && f.kind == FaunaKind.FISH) {
+                val dx = signedWrapDx(f.x, playerX)
+                val dy = playerY - f.y
+                val d = hypot(dx, dy)
+                if (d < 340f && d > 10f) {
+                    f.x = wrapX(f.x + dx / d * 240f * dt)
+                    f.y += dy / d * 240f * dt
+                }
+            }
+            f.x = wrapX(f.x + f.vx * dt)
+            if (f.kind == FaunaKind.DOLPHIN) {
+                f.y += sin(f.phase * 0.6f) * 35f * dt
+            }
+            // Hostile NPCs attack player
+            if ((f.kind == FaunaKind.DIVER || f.kind == FaunaKind.FISHERMAN_BOAT) &&
+                wrapDist(playerX, playerY, f.x, f.y) < 520f
+            ) {
+                f.attackCooldown -= dt
+                if (f.attackCooldown <= 0f) {
+                    f.attackCooldown = if (f.kind == FaunaKind.DIVER) 3.0f else 3.4f
+                    val dx = signedWrapDx(f.x, playerX)
+                    val dy = playerY - f.y
+                    val ang = atan2(dy, dx)
+                    projectiles.add(
+                        Projectile(
+                            x = f.x, y = f.y + if (f.kind == FaunaKind.FISHERMAN_BOAT) 12f else 0f,
+                            vx = cos(ang) * 380f, vy = sin(ang) * 380f,
+                            damage = if (f.kind == FaunaKind.DIVER) 11f else 15f,
+                            fromPlayer = false,
+                            color = if (f.kind == FaunaKind.DIVER) Color(0xFF00E5FF) else Color(0xFFFFD54F),
+                            life = 2.0f
+                        )
+                    )
+                }
+            }
+            // Direct collision bite
+            if (wrapDist(playerX, playerY, f.x, f.y) < 62f * sharkSpec.scale + f.size * 0.6f) {
+                if (f.hp <= damageStat * 1.1f) {
+                    biteTimer = 0.25f
+                    onKillFauna(f)
+                    iter.remove()
+                } else if (attackHitCd <= 0f) {
+                    attackHitCd = 0.3f
+                    biteTimer = 0.28f
+                    f.hp -= damageStat
+                    sound.playBite()
+                    spawnFloatText(f.x, f.y - 20f, "-${damageStat.toInt()}", Color(0xFFFFE082))
+                    if (f.hp <= 0f) {
+                        onKillFauna(f)
+                        iter.remove()
+                    }
+                }
+            }
+        }
+        flushFaunaRespawns()
+
+        // Rival AI Sharks — autonomous free-roaming, prey hunting, duels, breaches & animated powers!
+        rivals.forEach { r ->
+            val rSpec = GameCatalog.sharkById(r.sharkId)
+            r.phase += dt * (4.6f + if (r.dashTimer > 0f) 4.2f else 0f)
+            r.biteTimer = (r.biteTimer - dt).coerceAtLeast(0f)
+            r.dashTimer = (r.dashTimer - dt).coerceAtLeast(0f)
+            r.shieldTimer = (r.shieldTimer - dt).coerceAtLeast(0f)
+            r.activePowerTimer = (r.activePowerTimer - dt).coerceAtLeast(0f)
+            r.powerCooldown = (r.powerCooldown - dt).coerceAtLeast(0f)
+            r.aiTimer -= dt
+
+            if (r.venomTimer > 0f) {
+                r.venomTimer -= dt
+                r.hp -= (if (sharkSpec.isGod) 48f else 12f) * dt
+                if (Random.nextFloat() < 0.22f) {
+                    addParticle(Particle(r.x + (Random.nextFloat() - 0.5f) * 40f, r.y + (Random.nextFloat() - 0.5f) * 26f, 0f, -45f, 5f, Color(0xFF76FF03), 0.5f, 0.5f, effectType = "DOT"))
+                }
+                if (r.hp <= 0f) {
+                    onKillRival(r)
+                    return@forEach
+                }
+            }
+            if (r.freezeTimer > 0f) {
+                r.freezeTimer -= dt
+                return@forEach
+            }
+
+            // Pick a fresh autonomous behavior every few seconds so bots move freely across the whole ocean!
+            val distToPlayer = wrapDist(r.x, r.y, playerX, playerY)
+            if (r.aiTimer <= 0f) {
+                val roll = Random.nextFloat()
+                r.aiTimer = 3.2f + Random.nextFloat() * 4.8f
+                r.speedMult = 0.78f + Random.nextFloat() * 0.62f
+                r.aiMode = when {
+                    r.hp < r.maxHp * 0.30f && distToPlayer < 750f && roll < 0.65f -> "FLEE"
+                    distToPlayer < 560f && roll < 0.42f -> "CHASE_PLAYER"
+                    roll < 0.72f -> "HUNT_PREY"
+                    roll < 0.88f -> "FIGHT_RIVAL"
+                    else -> "WANDER"
+                }
+                if (r.aiMode == "WANDER" || r.aiMode == "FLEE") {
+                    val awayDir = if (r.aiMode == "FLEE") -kotlin.math.sign(signedWrapDx(playerX, r.x).takeIf { it != 0f } ?: 1f) else (if (Random.nextBoolean()) 1f else -1f)
+                    r.wanderX = wrapX(r.x + awayDir * (650f + Random.nextFloat() * 1900f))
+                    r.wanderY = 90f + Random.nextFloat() * 1350f
+                }
+            }
+
+            // Determine steering target based on autonomous AI mode
+            var targetX = r.wanderX
+            var targetY = r.wanderY
+            when (r.aiMode) {
+                "CHASE_PLAYER" -> {
+                    if (distToPlayer > 880f) {
+                        r.aiMode = "WANDER"
+                    } else {
+                        targetX = playerX
+                        targetY = playerY
+                    }
+                }
+                "HUNT_PREY" -> {
+                    val prey = fauna.firstOrNull { it.kind != FaunaKind.BIRD && wrapDist(r.x, r.y, it.x, it.y) < 520f }
+                    if (prey != null) {
+                        targetX = prey.x
+                        targetY = prey.y
+                    } else if (wrapDist(r.x, r.y, r.wanderX, r.wanderY) < 160f) {
+                        r.wanderX = wrapX(r.x + (if (Random.nextBoolean()) 1f else -1f) * (700f + Random.nextFloat() * 1600f))
+                        r.wanderY = 120f + Random.nextFloat() * 1280f
+                    }
+                }
+                "FIGHT_RIVAL" -> {
+                    val other = rivals.firstOrNull { it.id != r.id && wrapDist(r.x, r.y, it.x, it.y) < 620f }
+                    if (other != null) {
+                        targetX = other.x
+                        targetY = other.y
+                    } else {
+                        r.aiMode = "WANDER"
+                    }
+                }
+                else -> {
+                    if (wrapDist(r.x, r.y, r.wanderX, r.wanderY) < 180f) {
+                        r.wanderX = wrapX(r.x + (if (Random.nextBoolean()) 1f else -1f) * (700f + Random.nextFloat() * 2000f))
+                        r.wanderY = 80f + Random.nextFloat() * 1400f
+                    }
+                }
+            }
+
+            // Swim physics (supports surface breaches / jumping out of water!)
+            val rInWater = r.y >= GameCatalog.SURFACE_Y
+            if (rInWater != r.wasInWater) {
+                spawnBurst(r.x, 0f, Color(0xFFE0F7FA), 10, 175f, "DOT")
+                r.wasInWater = rInWater
+            }
+
+            if (rInWater) {
+                val dx = signedWrapDx(r.x, targetX)
+                val dy = targetY - r.y
+                val wobble = sin(r.phase * 0.45f) * 0.22f
+                val targetAng = atan2(dy, dx) + wobble
+                val baseSpeed = (120f + rSpec.baseSpeed * 1.4f) * r.speedMult * (if (r.dashTimer > 0f) 1.9f else 1f)
+                r.angle = lerpAngle(r.angle, targetAng, dt * 3.8f)
+                val tvx = cos(r.angle) * baseSpeed
+                val tvy = sin(r.angle) * baseSpeed
+                r.vx += (tvx - r.vx) * min(1f, dt * 5f)
+                r.vy += (tvy - r.vy) * min(1f, dt * 5f)
+                // Occasional playful breach jump when near surface!
+                if (r.y < 140f && Random.nextFloat() < 0.008f) {
+                    r.vy = -520f - Random.nextFloat() * 120f
+                    r.dashTimer = 0.4f
+                }
+            } else {
+                r.vy += 1180f * dt
+                r.angle = lerpAngle(r.angle, atan2(r.vy, r.vx), dt * 5.5f)
+            }
+
+            r.x = wrapX(r.x + r.vx * dt)
+            r.y = (r.y + r.vy * dt).coerceIn(GameCatalog.SKY_MIN_Y + 40f, GameCatalog.WORLD_HEIGHT - 120f)
+
+            // Emit dynamic speed/power trail particles behind active bots!
+            if (r.dashTimer > 0f || r.activePowerTimer > 0f) {
+                if (Random.nextFloat() < 0.65f) {
+                    val tx = r.x - cos(r.angle) * 62f * rSpec.scale
+                    val ty = r.y - sin(r.angle) * 62f * rSpec.scale
+                    addParticle(
+                        Particle(
+                            x = tx + (Random.nextFloat() - 0.5f) * 18f,
+                            y = ty + (Random.nextFloat() - 0.5f) * 18f,
+                            vx = -cos(r.angle) * 140f + (Random.nextFloat() - 0.5f) * 40f,
+                            vy = -sin(r.angle) * 140f + (Random.nextFloat() - 0.5f) * 40f,
+                            radius = if (r.dashTimer > 0f) 9f else 6f,
+                            color = r.activePowerColor,
+                            life = 0.42f,
+                            maxLife = 0.42f,
+                            effectType = "SPARK",
+                            angle = r.angle
+                        )
+                    )
+                }
+            }
+
+            // Bot autonomously triggers its shark's SPECIAL POWER with full animated effects!
+            if (r.powerCooldown <= 0f && rInWater) {
+                val shouldCast = distToPlayer < 880f || r.aiMode == "FIGHT_RIVAL" || (r.hp < r.maxHp * 0.55f) || Random.nextFloat() < 0.35f
+                if (shouldCast) {
+                    triggerRivalPower(r, rSpec, distToPlayer)
+                } else {
+                    r.powerCooldown = 2.0f
+                }
+            }
+
+            // Bots can hunt and eat nearby fish autonomously!
+            if (r.aiMode == "HUNT_PREY" && r.biteTimer <= 0f) {
+                val fIter = fauna.iterator()
+                var ate = false
+                while (fIter.hasNext() && !ate) {
+                    val f = fIter.next()
+                    if (f.kind == FaunaKind.FISH && wrapDist(r.x, r.y, f.x, f.y) < 58f * rSpec.scale + f.size * 0.5f) {
+                        r.biteTimer = 0.32f
+                        r.hp = min(r.maxHp, r.hp + f.maxHp * 0.5f)
+                        spawnBurst(f.x, f.y, f.color, 7, 140f, "DOT")
+                        pendingFaunaRespawns.add(
+                            f.copy(
+                                id = nextId++,
+                                x = wrapX(r.x + GameCatalog.WORLD_WIDTH * 0.35f + Random.nextFloat() * 3500f),
+                                hp = f.maxHp
+                            )
+                        )
+                        fIter.remove()
+                        ate = true
+                    }
+                }
+                flushFaunaRespawns()
+            }
+
+            // Player vs Rival collision bite exchange
+            if (distToPlayer < 92f && attackHitCd <= 0f) {
+                attackHitCd = 0.45f
+                r.biteTimer = 0.3f
+                val rDmg = if (dashTimer > 0f || biteTimer > 0f) damageStat * 1.15f else damageStat * 0.65f
+                if (r.shieldTimer <= 0f) {
+                    r.hp -= rDmg
+                    spawnFloatText(r.x, r.y - 30f, "-${rDmg.toInt()}", Color(0xFFFF8A80))
+                } else {
+                    spawnBurst(r.x, r.y, Color(0xFF00E5FF), 8, 160f, "BOLT")
+                }
+                if (r.hp <= 0f) {
+                    onKillRival(r)
+                } else {
+                    damagePlayer(14f + r.level * 0.6f)
+                }
+            }
+        }
+
+        // Bosses
+        bosses.forEach { b ->
+            if (!b.alive) {
+                b.respawnTimer -= dt
+                if (b.respawnTimer <= 0f) {
+                    b.hp = b.maxHp
+                    b.alive = true
+                }
+                return@forEach
+            }
+            b.phase += dt * 1.4f
+            val spec = GameCatalog.bossById(b.bossId)
+            val dx = signedWrapDx(b.x, playerX)
+            val dy = playerY - b.y
+            val dist = hypot(dx, dy)
+            if (dist < 900f) {
+                val ang = atan2(dy, dx)
+                b.x = wrapX(b.x + cos(ang) * 95f * dt)
+                b.y = (b.y + sin(ang) * 75f * dt).coerceIn(180f, GameCatalog.WORLD_HEIGHT - 180f)
+                b.attackTimer -= dt
+                if (b.attackTimer <= 0f) {
+                    b.attackTimer = 2.6f
+                    for (k in -1..1) {
+                        val a = ang + k * 0.25f
+                        projectiles.add(
+                            Projectile(
+                                x = b.x, y = b.y,
+                                vx = cos(a) * 420f, vy = sin(a) * 420f,
+                                damage = spec.damage * 0.7f,
+                                fromPlayer = false,
+                                color = spec.secondaryColor,
+                                life = 2.4f
+                            )
+                        )
+                    }
+                    sound.playRoar()
+                }
+            } else {
+                // Gentle patrol around home
+                b.x = wrapX(spec.homeX + sin(b.phase * 0.35f) * 280f)
+                b.y = spec.homeY + cos(b.phase * 0.5f) * 90f
+            }
+        }
+
+        // Projectiles
+        val pIter = projectiles.iterator()
+        while (pIter.hasNext()) {
+            val p = pIter.next()
+            p.x = wrapX(p.x + p.vx * dt)
+            p.y += p.vy * dt
+            p.life -= dt
+            if (p.life <= 0f) {
+                pIter.remove()
+                continue
+            }
+            if (p.fromPlayer) {
+                var hit = false
+                rivals.forEach { r ->
+                    if (!hit && wrapDist(p.x, p.y, r.x, r.y) < 62f) {
+                        r.hp -= p.damage
+                        spawnBurst(p.x, p.y, p.color, 8, 150f)
+                        if (r.hp <= 0f) onKillRival(r)
+                        hit = true
+                    }
+                }
+                bosses.forEach { b ->
+                    if (!hit && b.alive && wrapDist(p.x, p.y, b.x, b.y) < 110f) {
+                        b.hp -= p.damage
+                        spawnBurst(p.x, p.y, p.color, 10, 180f)
+                        if (b.hp <= 0f) onKillBoss(b)
+                        hit = true
+                    }
+                }
+                if (hit) pIter.remove()
+            } else {
+                var hit = false
+                if (wrapDist(p.x, p.y, playerX, playerY) < 46f * sharkSpec.scale) {
+                    damagePlayer(p.damage)
+                    spawnBurst(p.x, p.y, p.color, 10, 190f, "SPARK")
+                    hit = true
+                }
+                if (!hit && p.ownerRivalId != null) {
+                    rivals.forEach { other ->
+                        if (!hit && other.id != p.ownerRivalId && wrapDist(p.x, p.y, other.x, other.y) < 58f) {
+                            if (other.shieldTimer <= 0f) {
+                                other.hp -= p.damage * 0.7f
+                                if (other.hp <= 0f) {
+                                    other.hp = other.maxHp
+                                    other.x = wrapX(playerX + 1600f + Random.nextFloat() * 3200f)
+                                    other.y = 220f + Random.nextFloat() * 1100f
+                                }
+                            }
+                            spawnBurst(p.x, p.y, p.color, 8, 170f, "SPARK")
+                            hit = true
+                        }
+                    }
+                }
+                if (hit) pIter.remove()
+            }
+        }
+
+        // Particles & Floating Texts
+        val partIter = particles.iterator()
+        while (partIter.hasNext()) {
+            val pt = partIter.next()
+            pt.x = wrapX(pt.x + pt.vx * dt)
+            pt.y += pt.vy * dt
+            pt.life -= dt
+            if (pt.life <= 0f) partIter.remove()
+        }
+        val ftIter = floatTexts.iterator()
+        while (ftIter.hasNext()) {
+            val ft = ftIter.next()
+            ft.y -= 58f * dt
+            ft.life -= dt
+            if (ft.life <= 0f) ftIter.remove()
+        }
+    }
+
+    private fun damagePlayer(amount: Float) {
+        if (shieldTimer > 0f) {
+            spawnBurst(playerX, playerY, Color(0xFF00E5FF), 8, 130f)
+            return
+        }
+        hp -= amount
+        screenShake = max(screenShake, 10f)
+        sound.playHit()
+        spawnFloatText(playerX, playerY - 40f, "-${amount.toInt()}", Color(0xFFFF3B47))
+        if (hp <= 0f) {
+            hp = 0f
+            finishMatch(victory = false)
+        }
+    }
+
+    fun finishMatch(victory: Boolean) {
+        if (isGameOver) return
+        isGameOver = true
+        isVictory = victory
+        mmrDelta = when (gameMode) {
+            GameMode.RANKED -> if (victory) (28 + kills * 4 + bossKills * 12) else -14
+            GameMode.MULTIPLAYER -> if (victory) 12 else 0
+            GameMode.SINGLE_PLAYER -> 0
+        }
+        if (victory) {
+            coinsEarned += if (gameMode == GameMode.RANKED) 1800 else 1000
+            gemsEarned += if (gameMode == GameMode.RANKED) 12 else 5
+            xpEarned += 350
+        }
+        sound.playLevelUp()
+    }
+
+    fun consumedBoosters(): List<String> = buildList {
+        if (hasDoubleCoins) add("double_coins")
+        if (hasDoubleXp) add("double_xp")
+        if (startShieldUsed) add("start_shield")
+        if (hasMagnet) add("prey_magnet")
+    }
+
+    fun toHudSnapshot(): HudSnapshot {
+        val biome = GameCatalog.biomeAt(playerX)
+        val nearBoss = bosses.firstOrNull { it.alive && wrapDist(playerX, playerY, it.x, it.y) < 1200f }
+        val nearBossSpec = nearBoss?.let { GameCatalog.bossById(it.bossId) }
+        val board = (rivals.map { it.name to it.kills } + (account.username to kills))
+            .sortedByDescending { it.second }
+            .take(4)
+
+        return HudSnapshot(
+            hp = hp,
+            maxHp = maxHp,
+            coinsEarned = coinsEarned,
+            gemsEarned = gemsEarned,
+            xpEarned = xpEarned,
+            kills = kills,
+            bossKills = bossKills,
+            biomeNameEs = biome.nameEs,
+            biomeNameEn = biome.nameEn,
+            biomeId = biome.id,
+            power1Cooldown = power1Cd,
+            power1Max = effectiveCooldown(sharkSpec.primaryPower),
+            power2Cooldown = power2Cd,
+            power2Max = effectiveCooldown(sharkSpec.secondaryPower),
+            activeBossNameEs = nearBossSpec?.nameEs,
+            activeBossNameEn = nearBossSpec?.nameEn,
+            activeBossHpRatio = if (nearBoss != null) (nearBoss.hp / nearBoss.maxHp).coerceIn(0f, 1f) else 0f,
+            timeLeftSec = timeLeft.coerceAtLeast(0f),
+            gameMode = gameMode,
+            leaderboard = board,
+            isGameOver = isGameOver,
+            isVictory = isVictory,
+            mmrDelta = mmrDelta,
+            playerXRatio = playerX / GameCatalog.WORLD_WIDTH,
+            playerYRatio = ((playerY - GameCatalog.SKY_MIN_Y) / (GameCatalog.WORLD_HEIGHT - GameCatalog.SKY_MIN_Y)).coerceIn(0f, 1f)
+        )
+    }
+
+    fun wrapX(x: Float): Float = ((x % GameCatalog.WORLD_WIDTH) + GameCatalog.WORLD_WIDTH) % GameCatalog.WORLD_WIDTH
+
+    fun signedWrapDx(fromX: Float, toX: Float): Float {
+        var dx = toX - fromX
+        if (dx > GameCatalog.WORLD_WIDTH / 2f) dx -= GameCatalog.WORLD_WIDTH
+        if (dx < -GameCatalog.WORLD_WIDTH / 2f) dx += GameCatalog.WORLD_WIDTH
+        return dx
+    }
+
+    private fun wrapDist(ax: Float, ay: Float, bx: Float, by: Float): Float {
+        val dx = signedWrapDx(ax, bx)
+        val dy = by - ay
+        return hypot(dx, dy)
+    }
+
+    private fun lerpAngle(a: Float, b: Float, t: Float): Float {
+        var diff = b - a
+        while (diff > PI) diff -= (2 * PI).toFloat()
+        while (diff < -PI) diff += (2 * PI).toFloat()
+        return a + diff * t.coerceIn(0f, 1f)
+    }
+
+    private fun triggerRivalPower(r: RivalShark, spec: SharkSpec, distToPlayer: Float) {
+        val power = if (Random.nextBoolean()) spec.primaryPower else spec.secondaryPower
+        r.powerCooldown = 4.2f + Random.nextFloat() * 4.2f
+        r.activePowerTimer = 1.4f
+        r.activePowerColor = power.accent
+
+        val visible = distToPlayer < 1200f
+        if (visible) {
+            sound.playPower(power.id)
+        }
+        val dxToPlayer = signedWrapDx(r.x, playerX)
+        val dyToPlayer = playerY - r.y
+        val aimAngle = if (distToPlayer < 750f) atan2(dyToPlayer, dxToPlayer) else r.angle
+
+        when (power) {
+            SpecialPower.DASH -> {
+                r.dashTimer = 0.85f
+                r.vx += cos(r.angle) * 440f
+                r.vy += sin(r.angle) * 440f
+                if (visible) {
+                    spawnRing(r.x, r.y, power.accent, 145f)
+                    spawnBurst(r.x, r.y, power.accent, 16, 260f, "SPARK")
+                    spawnFloatText(r.x, r.y - 54f, "⚡ DASH", power.accent)
+                }
+            }
+            SpecialPower.SUPER_BITE -> {
+                r.biteTimer = 0.55f
+                r.dashTimer = 0.4f
+                r.vx += cos(aimAngle) * 320f
+                r.vy += sin(aimAngle) * 320f
+                if (visible) {
+                    spawnRing(r.x + cos(aimAngle) * 52f, r.y + sin(aimAngle) * 52f, power.accent, 130f)
+                    spawnBurst(r.x + cos(aimAngle) * 52f, r.y + sin(aimAngle) * 52f, Color.White, 14, 240f, "BOLT")
+                }
+                if (distToPlayer < 165f) damagePlayer(18f + r.level * 0.5f)
+            }
+            SpecialPower.TAIL_SLAM -> {
+                if (visible) {
+                    spawnRing(r.x, r.y, power.accent, 230f)
+                    spawnRing(r.x, r.y, Color.White, 140f)
+                    spawnBurst(r.x, r.y, power.accent, 20, 290f, "SPARK")
+                }
+                if (distToPlayer < 220f) damagePlayer(16f + r.level * 0.5f)
+            }
+            SpecialPower.SONIC_ROAR -> {
+                if (visible) {
+                    spawnRing(r.x, r.y, power.accent, 290f)
+                    spawnRing(r.x, r.y, Color.White, 190f)
+                    spawnBurst(r.x, r.y, power.accent, 18, 280f, "BOLT")
+                    spawnFloatText(r.x, r.y - 54f, "🔊 ROAR", power.accent)
+                }
+                if (distToPlayer < 260f) {
+                    damagePlayer(14f)
+                    vx += cos(aimAngle) * 260f
+                    vy += sin(aimAngle) * 260f
+                }
+            }
+            SpecialPower.ICE_FREEZE -> {
+                if (visible) {
+                    spawnRing(r.x, r.y, Color(0xFF80E5FF), 270f)
+                    spawnRing(r.x, r.y, Color.White, 175f)
+                    spawnBurst(r.x, r.y, Color(0xFFE0FFFF), 24, 300f, "BOLT")
+                    spawnFloatText(r.x, r.y - 54f, "❄ ICE", Color(0xFF80E5FF))
+                }
+                if (distToPlayer < 250f) damagePlayer(12f)
+            }
+            SpecialPower.FIRE_BREATH -> {
+                for (i in -1..1) {
+                    val a = aimAngle + i * 0.16f
+                    projectiles.add(
+                        Projectile(
+                            x = r.x + cos(a) * 65f,
+                            y = r.y + sin(a) * 65f,
+                            vx = cos(a) * 520f,
+                            vy = sin(a) * 520f,
+                            damage = 14f + r.level * 0.4f,
+                            fromPlayer = false,
+                            color = Color(0xFFFF6D00),
+                            life = 1.45f,
+                            radius = 11f,
+                            ownerRivalId = r.id
+                        )
+                    )
+                }
+                if (visible) {
+                    spawnBurst(r.x + cos(aimAngle) * 55f, r.y + sin(aimAngle) * 55f, Color(0xFFFFAB00), 16, 220f, "SPARK")
+                }
+            }
+            SpecialPower.VENOM_BITE -> {
+                r.biteTimer = 0.48f
+                if (visible) {
+                    spawnRing(r.x, r.y, Color(0xFF76FF03), 185f)
+                    spawnBurst(r.x, r.y, Color(0xFF76FF03), 18, 240f, "BOLT")
+                }
+                if (distToPlayer < 175f) damagePlayer(15f)
+            }
+            SpecialPower.SHIELD -> {
+                r.shieldTimer = 4.6f
+                r.hp = min(r.maxHp, r.hp + r.maxHp * 0.22f)
+                if (visible) {
+                    spawnRing(r.x, r.y, Color(0xFF00E5FF), 155f)
+                    spawnBurst(r.x, r.y, Color(0xFFB3FFFF), 14, 190f, "BOLT")
+                    spawnFloatText(r.x, r.y - 54f, "🛡 SHIELD", Color(0xFF00E5FF))
+                }
+            }
+        }
+    }
+
+    private fun spawnBurst(x: Float, y: Float, color: Color, count: Int, speed: Float, effectType: String = "DOT") {
+        repeat(count) {
+            val a = Random.nextFloat() * (2 * PI).toFloat()
+            val s = speed * (0.35f + Random.nextFloat() * 0.65f)
+            addParticle(
+                Particle(
+                    x = x, y = y,
+                    vx = cos(a) * s, vy = sin(a) * s,
+                    radius = (if (effectType == "SPARK") 7f else 5f) + Random.nextFloat() * 4.5f,
+                    color = color,
+                    life = if (effectType == "SPARK") 0.48f else 0.58f,
+                    maxLife = if (effectType == "SPARK") 0.48f else 0.58f,
+                    effectType = effectType,
+                    angle = a
+                )
+            )
+        }
+    }
+
+    private fun spawnRing(x: Float, y: Float, color: Color, radius: Float) {
+        addParticle(Particle(x, y, 0f, 0f, radius, color, 0.52f, 0.52f, isRing = true, effectType = "RING"))
+    }
+
+    private fun spawnFloatText(x: Float, y: Float, text: String, color: Color) {
+        if (floatTexts.size > 24) floatTexts.removeAt(0)
+        floatTexts.add(FloatingText(x, y, text, color, 0.95f))
+    }
+
+    private fun addParticle(p: Particle) {
+        if (particles.size >= maxParticles) particles.removeAt(0)
+        particles.add(p)
+    }
+}
