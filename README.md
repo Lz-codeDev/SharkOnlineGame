@@ -45,5 +45,5 @@
 5. Descomprímelo y abre
 
 **Solo cambia esto:**
-1. Donde dice `Lz-codeDev` pon tu usuario de GitHub
-2. Sube tu `<img width="2048" height="1152" alt="WhatsApp Image 2026-12-27 at 9 52 46 PM" src="https://github.com/user-attachments/assets/f4e0b2b2-bb58-4b62-bbb4-45b912d12014" />` (el que te hice) a la raíz del repo para que salga arriba
+1. Donde dice `Lz-codeDev` pon tu usuario de GitHub<img width="2048" height="1152" alt="WhatsApp Image 2026-12-27 at 9 52 46 PM" src="https://github.com/user-attachments/assets/c0e358e4-0bc0-4e12-a735-847d96515aaf" />
+
