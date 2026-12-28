@@ -1,6 +1,3 @@
-<p align="center">
-  <img src="logo.png" width="180" alt="Shark Online Logo">
-</p>
 
 <p align="center">
   <span style="color:#00BFFF; font-size:40px; font-weight:bold;">🦈 SHARK ONLINE</span><br>
@@ -46,5 +43,3 @@
 
 **Solo cambia esto:**
 1. Donde dice `Lz-codeDev` pon tu usuario de GitHub<img width="2048" height="1152" alt="WhatsApp Image 2026-12-27 at 9 52 46 PM" src="https://github.com/user-attachments/assets/c0e358e4-0bc0-4e12-a735-847d96515aaf" />
-<img width="2048" height="1152" alt="WhatsApp Image 2026-12-27 at 9 52 46 PM" src="https://github.com/user-attachments/assets/55bae526-aa36-4212-bddc-0c741f177ee9" />
-
