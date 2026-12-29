@@ -81,6 +81,7 @@ import com.example.ui.components.BackPillButton
 import com.example.ui.components.CurrencyPill
 import com.example.ui.components.GlossyMenuButton
 import com.example.ui.components.formatNumber
+import com.example.ui.components.isPrivilegedRole
 import com.example.ui.theme.GlassPanelBg
 import com.example.ui.theme.GlassPanelBorder
 import com.example.ui.theme.SharkCyan
@@ -136,12 +137,20 @@ fun ShopScreen(
         label = "phase"
     )
 
-    val selectedShark = GameCatalog.sharkById(selectedSharkId)
-    val isUnlocked = unlockedSharks.contains(selectedSharkId)
-    val isEquipped = account.selectedSharkId == selectedSharkId
+    val isStaff = isPrivilegedRole(account.role)
+    val visibleSharks = remember(isStaff) {
+        GameCatalog.sharks.filter { !it.staffOnly || isStaff }
+    }
+    val selectedShark = GameCatalog.sharkById(selectedSharkId).let { s ->
+        if (s.staffOnly && !isStaff) GameCatalog.sharks.first() else s
+    }
+    val isUnlocked = unlockedSharks.contains(selectedShark.id)
+    val isEquipped = account.selectedSharkId == selectedShark.id
     val isOmega = selectedShark.isOmega
     val isGod = selectedShark.isGod
-    val (dmgLv, hpLv, spdLv) = upgradesMap[selectedSharkId] ?: Triple(1, 1, 1)
+    val isMegaGod = selectedShark.isMegaGod
+    val isCreatorBoss = selectedShark.isCreatorBoss
+    val (dmgLv, hpLv, spdLv) = upgradesMap[selectedShark.id] ?: Triple(1, 1, 1)
 
     Box(modifier = Modifier.fillMaxSize()) {
         Image(
@@ -181,7 +190,7 @@ fun ShopScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     listOf(
-                        "SHARKS" to (if (lang == "EN") "SHARKS (${GameCatalog.sharks.size})" else "TIBURONES (${GameCatalog.sharks.size})"),
+                        "SHARKS" to (if (lang == "EN") "SHARKS (${visibleSharks.size})" else "TIBURONES (${visibleSharks.size})"),
                         "SKIN" to "SKINS",
                         "TRAIL" to (if (lang == "EN") "TRAILS" else "ESTELAS"),
                         "DECOR" to "DECORS",
@@ -252,11 +261,13 @@ fun ShopScreen(
                                 contentPadding = PaddingValues(bottom = 14.dp, end = 4.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                items(GameCatalog.sharks, key = { it.id }) { shark ->
-                                    val selected = shark.id == selectedSharkId
+                                items(visibleSharks, key = { it.id }) { shark ->
+                                    val selected = shark.id == selectedShark.id
                                     val owned = unlockedSharks.contains(shark.id)
                                     val omega = shark.isOmega
                                     val god = shark.isGod
+                                    val megaGod = shark.isMegaGod
+                                    val bossOnly = shark.isCreatorBoss
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -264,13 +275,15 @@ fun ShopScreen(
                                             .clip(RoundedCornerShape(14.dp))
                                             .background(
                                                 if (selected) Brush.verticalGradient(listOf(Color(0xFF0A4F7A), Color(0xFF042744)))
+                                                else if (bossOnly) Brush.verticalGradient(listOf(Color(0xEE660018), Color(0xEE1A0006)))
+                                                else if (megaGod) Brush.verticalGradient(listOf(Color(0xEE36095E), Color(0xEE0D052E)))
                                                 else if (god) Brush.verticalGradient(listOf(Color(0xDD4A0E6B), Color(0xDD1A0526)))
                                                 else if (omega) Brush.verticalGradient(listOf(Color(0xCC2E1042), Color(0xCC0A192E)))
                                                 else Brush.verticalGradient(listOf(GlassPanelBg, Color(0xCC031426)))
                                             )
                                             .border(
-                                                width = if (selected) 2.5.dp else if (god) 1.8.dp else 1.2.dp,
-                                                color = if (selected) SharkCyan else if (god) Color(0xFFFFEA00) else if (omega) SharkGold else GlassPanelBorder,
+                                                width = if (selected) 2.5.dp else if (bossOnly || megaGod || god) 1.9.dp else 1.2.dp,
+                                                color = if (selected) SharkCyan else if (bossOnly) Color(0xFFFF1744) else if (megaGod) Color(0xFF00FFFF) else if (god) Color(0xFFFFEA00) else if (omega) SharkGold else GlassPanelBorder,
                                                 shape = RoundedCornerShape(14.dp)
                                             )
                                             .clickable { selectedSharkId = shark.id }
@@ -286,29 +299,31 @@ fun ShopScreen(
                                                     spec = shark,
                                                     sprites = sharkSprites,
                                                     center = Offset(size.width * 0.5f, size.height * 0.52f),
-                                                    scale = if (god) 0.22f else 0.27f,
-                                                    swimPhase = if (selected) phase else 0f
+                                                    scale = if (bossOnly || megaGod) 0.19f else if (god) 0.22f else 0.27f,
+                                                    swimPhase = if (selected || bossOnly || megaGod) phase else 0f
                                                 )
                                             }
                                             Spacer(Modifier.width(4.dp))
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
-                                                    (if (god) "⚡ " else if (omega) "★ " else "") + (if (lang == "EN") shark.nameEn else shark.nameEs),
-                                                    color = if (god) Color(0xFFFFEA00) else if (omega) SharkGold else Color.White,
+                                                    (if (bossOnly) "☠ " else if (megaGod) "👑 " else if (god) "⚡ " else if (omega) "★ " else "") +
+                                                        (if (lang == "EN") shark.nameEn else shark.nameEs),
+                                                    color = if (bossOnly) Color(0xFFFF8A80) else if (megaGod) Color(0xFF84FFFF) else if (god) Color(0xFFFFEA00) else if (omega) SharkGold else Color.White,
                                                     fontFamily = SharkHeadingFont,
-                                                    fontSize = 10.5.sp,
+                                                    fontSize = 10.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     maxLines = 2
                                                 )
                                                 Text(
                                                     if (owned) (if (lang == "EN") "OWNED" else "TUYO")
+                                                    else if (bossOnly) "SOLO STAFF/GM"
                                                     else "🪙 ${formatNumber(shark.priceCoins)}",
-                                                    color = if (owned) SharkEmerald else SharkGold,
-                                                    fontSize = 9.5.sp,
+                                                    color = if (owned) SharkEmerald else if (bossOnly) Color(0xFFFFD600) else SharkGold,
+                                                    fontSize = 9.sp,
                                                     fontWeight = FontWeight.Bold
                                                 )
-                                                if (!owned && (omega || god)) {
-                                                    Text("💎 ${formatNumber(shark.priceGems)}", color = SharkCyan, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                                if (!owned && !bossOnly && (omega || god)) {
+                                                    Text("💎 ${formatNumber(shark.priceGems)}", color = SharkCyan, fontSize = 8.5.sp, fontWeight = FontWeight.Bold)
                                                 }
                                             }
                                             if (owned) {
@@ -320,7 +335,7 @@ fun ShopScreen(
                             }
 
                             // Crisp Visible Vertical Scrollbar Track & Thumb!
-                            val totalItems = GameCatalog.sharks.size.coerceAtLeast(1)
+                            val totalItems = visibleSharks.size.coerceAtLeast(1)
                             val firstIdx = listState.firstVisibleItemIndex.toFloat()
                             val thumbFraction = (firstIdx / (totalItems - 3).coerceAtLeast(1)).coerceIn(0f, 1f)
                             Canvas(
@@ -377,7 +392,7 @@ fun ShopScreen(
                                     .border(1.dp, SharkCyan, RoundedCornerShape(8.dp))
                                     .clickable {
                                         scope.launch {
-                                            val target = (listState.firstVisibleItemIndex + 3).coerceAtMost(GameCatalog.sharks.lastIndex)
+                                            val target = (listState.firstVisibleItemIndex + 3).coerceAtMost(visibleSharks.lastIndex)
                                             listState.animateScrollToItem(target)
                                         }
                                     }
@@ -399,17 +414,49 @@ fun ShopScreen(
                                 .fillMaxHeight()
                                 .clip(RoundedCornerShape(18.dp))
                                 .background(
-                                    if (isGod) Brush.verticalGradient(listOf(Color(0x994F0D73), Color(0xBB091224)))
+                                    if (isCreatorBoss) Brush.verticalGradient(listOf(Color(0xAA6B0018), Color(0xCC120006)))
+                                    else if (isMegaGod) Brush.verticalGradient(listOf(Color(0xAA3A0968), Color(0xCC060D28)))
+                                    else if (isGod) Brush.verticalGradient(listOf(Color(0x994F0D73), Color(0xBB091224)))
                                     else if (isOmega) Brush.verticalGradient(listOf(Color(0x88361152), Color(0xAA021526)))
                                     else Brush.verticalGradient(listOf(Color(0x66063459), Color(0x99021526)))
                                 )
-                                .border(if (isGod) 2.2.dp else 1.8.dp, if (isGod) Color(0xFFFFEA00) else if (isOmega) SharkGold else GlassPanelBorder, RoundedCornerShape(18.dp))
+                                .border(
+                                    if (isCreatorBoss || isMegaGod || isGod) 2.2.dp else 1.8.dp,
+                                    if (isCreatorBoss) Color(0xFFFF1744) else if (isMegaGod) Color(0xFF00FFFF) else if (isGod) Color(0xFFFFEA00) else if (isOmega) SharkGold else GlassPanelBorder,
+                                    RoundedCornerShape(18.dp)
+                                )
                                 .verticalScroll(centerScroll)
                                 .padding(14.dp)
                                 .testTag("shop_center_scroll"),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            if (isGod) {
+                            if (isCreatorBoss) {
+                                Text(
+                                    if (lang == "EN") "☠ EXCLUSIVE BOSS • CREATOR / GM / STAFF ☠" else "☠ BOSS EXCLUSIVO • CREADOR / GM / STAFF ☠",
+                                    color = Color(0xFFFFEA00),
+                                    fontFamily = SharkDisplayFont,
+                                    fontSize = 10.sp,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color(0xCC7F0000))
+                                        .border(1.2.dp, Color(0xFFFFEA00), RoundedCornerShape(10.dp))
+                                        .padding(horizontal = 10.dp, vertical = 2.dp)
+                                )
+                                Spacer(Modifier.height(2.dp))
+                            } else if (isMegaGod) {
+                                Text(
+                                    if (lang == "EN") "👑 MEGA GOD • EXTREME POWER 👑" else "👑 MEGA DIOS • PODER EXTREMO 👑",
+                                    color = Color(0xFF84FFFF),
+                                    fontFamily = SharkDisplayFont,
+                                    fontSize = 10.5.sp,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color(0xCC2A006B))
+                                        .border(1.2.dp, Color(0xFF00FFFF), RoundedCornerShape(10.dp))
+                                        .padding(horizontal = 10.dp, vertical = 2.dp)
+                                )
+                                Spacer(Modifier.height(2.dp))
+                            } else if (isGod) {
                                 Text(
                                     if (lang == "EN") "⚡ SUPREME GOD • OP POWERS ⚡" else "⚡ DIOS SUPREMO • PODERES ROTOS ⚡",
                                     color = Color(0xFFFFEA00),
@@ -455,12 +502,12 @@ fun ShopScreen(
                                 )
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(vertical = 4.dp)) {
-                                val totalStars = if (isGod) 6 else 5
+                                val totalStars = if (isCreatorBoss) 8 else if (isMegaGod) 7 else if (isGod) 6 else 5
                                 repeat(totalStars) { idx ->
                                     Text(
-                                        if (isGod) "⚡" else "▲",
-                                        color = if (idx < selectedShark.tier) (if (isGod) Color(0xFFFFEA00) else SharkGold) else Color(0x55FFFFFF),
-                                        fontSize = 13.sp
+                                        if (isCreatorBoss) "☠" else if (isMegaGod) "👑" else if (isGod) "⚡" else "▲",
+                                        color = if (idx < selectedShark.tier) (if (isCreatorBoss) Color(0xFFFF1744) else if (isMegaGod) Color(0xFF00FFFF) else if (isGod) Color(0xFFFFEA00) else SharkGold) else Color(0x55FFFFFF),
+                                        fontSize = 12.sp
                                     )
                                 }
                             }
@@ -488,10 +535,10 @@ fun ShopScreen(
                                 icon = Icons.Rounded.Whatshot,
                                 level = dmgLv,
                                 value = (selectedShark.baseDamage * (1f + (dmgLv - 1) * 0.16f)).toInt(),
-                                maxVal = if (isGod) 2600 else 720,
+                                maxVal = if (isCreatorBoss) 18500 else if (isMegaGod) 10500 else if (isGod) 3200 else 900,
                                 barColor = SharkRuby,
                                 canUpgrade = isUnlocked && dmgLv < GameCatalog.MAX_UPGRADE_LEVEL,
-                                onUpgrade = { onUpgradeShark(selectedSharkId, "DMG") }
+                                onUpgrade = { onUpgradeShark(selectedShark.id, "DMG") }
                             )
                             Spacer(Modifier.height(5.dp))
                             StatBarRow(
@@ -499,10 +546,10 @@ fun ShopScreen(
                                 icon = Icons.Rounded.Speed,
                                 level = spdLv,
                                 value = (selectedShark.baseSpeed * (1f + (spdLv - 1) * 0.08f)).toInt(),
-                                maxVal = if (isGod) 340 else 220,
+                                maxVal = if (isCreatorBoss) 580 else if (isMegaGod) 480 else if (isGod) 380 else 260,
                                 barColor = SharkCyan,
                                 canUpgrade = isUnlocked && spdLv < GameCatalog.MAX_UPGRADE_LEVEL,
-                                onUpgrade = { onUpgradeShark(selectedSharkId, "SPD") }
+                                onUpgrade = { onUpgradeShark(selectedShark.id, "SPD") }
                             )
                             Spacer(Modifier.height(5.dp))
                             StatBarRow(
@@ -510,10 +557,10 @@ fun ShopScreen(
                                 icon = Icons.Rounded.Favorite,
                                 level = hpLv,
                                 value = (selectedShark.baseHealth * (1f + (hpLv - 1) * 0.18f)).toInt(),
-                                maxVal = if (isGod) 10500 else 2400,
+                                maxVal = if (isCreatorBoss) 98000 else if (isMegaGod) 48000 else if (isGod) 14000 else 3200,
                                 barColor = SharkEmerald,
                                 canUpgrade = isUnlocked && hpLv < GameCatalog.MAX_UPGRADE_LEVEL,
-                                onUpgrade = { onUpgradeShark(selectedSharkId, "HP") }
+                                onUpgrade = { onUpgradeShark(selectedShark.id, "HP") }
                             )
                             Spacer(Modifier.height(8.dp))
                             Row(
@@ -568,27 +615,41 @@ fun ShopScreen(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         if (!isUnlocked) {
-                            GlossyMenuButton(
-                                text = "🪙 ${formatNumber(selectedShark.priceCoins)}",
-                                icon = Icons.Rounded.ShoppingCart,
-                                topColor = SharkGold,
-                                bottomColor = SharkGoldDark,
-                                height = 56.dp,
-                                fontSize = 14.sp,
-                                modifier = Modifier.fillMaxWidth(),
-                                testTag = "btn_buy_shark_coins",
-                                onClick = { onBuyShark(selectedSharkId, false) }
-                            )
-                            GlossyMenuButton(
-                                text = "💎 ${formatNumber(selectedShark.priceGems)}",
-                                topColor = Color(0xFF29B6F6),
-                                bottomColor = Color(0xFF01579B),
-                                height = 48.dp,
-                                fontSize = 14.sp,
-                                modifier = Modifier.fillMaxWidth(),
-                                testTag = "btn_buy_shark_gems",
-                                onClick = { onBuyShark(selectedSharkId, true) }
-                            )
+                            if (isCreatorBoss) {
+                                GlossyMenuButton(
+                                    text = if (lang == "EN") "UNLOCK BOSS (FREE)" else "OBTENER BOSS GRATIS",
+                                    icon = Icons.Rounded.Pets,
+                                    topColor = Color(0xFFFF1744),
+                                    bottomColor = Color(0xFF7F0000),
+                                    height = 56.dp,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    testTag = "btn_buy_shark_coins",
+                                    onClick = { onBuyShark(selectedShark.id, false) }
+                                )
+                            } else {
+                                GlossyMenuButton(
+                                    text = "🪙 ${formatNumber(selectedShark.priceCoins)}",
+                                    icon = Icons.Rounded.ShoppingCart,
+                                    topColor = SharkGold,
+                                    bottomColor = SharkGoldDark,
+                                    height = 56.dp,
+                                    fontSize = 14.sp,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    testTag = "btn_buy_shark_coins",
+                                    onClick = { onBuyShark(selectedShark.id, false) }
+                                )
+                                GlossyMenuButton(
+                                    text = "💎 ${formatNumber(selectedShark.priceGems)}",
+                                    topColor = Color(0xFF29B6F6),
+                                    bottomColor = Color(0xFF01579B),
+                                    height = 48.dp,
+                                    fontSize = 14.sp,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    testTag = "btn_buy_shark_gems",
+                                    onClick = { onBuyShark(selectedShark.id, true) }
+                                )
+                            }
                         } else {
                             GlossyMenuButton(
                                 text = if (lang == "EN") "UPGRADE DMG" else "MEJORAR DAÑO",
@@ -597,10 +658,10 @@ fun ShopScreen(
                                 bottomColor = SharkCyanDark,
                                 height = 48.dp,
                                 fontSize = 12.sp,
-                                subtitle = if (dmgLv >= 10) "MAX" else "Nv.$dmgLv",
+                                subtitle = if (dmgLv >= GameCatalog.MAX_UPGRADE_LEVEL) "MAX" else "Nv.$dmgLv/${GameCatalog.MAX_UPGRADE_LEVEL}",
                                 modifier = Modifier.fillMaxWidth(),
                                 testTag = "btn_upg_dmg",
-                                onClick = { onUpgradeShark(selectedSharkId, "DMG") }
+                                onClick = { onUpgradeShark(selectedShark.id, "DMG") }
                             )
                             GlossyMenuButton(
                                 text = if (lang == "EN") "UPGRADE HP" else "MEJORAR VIDA",
@@ -609,10 +670,10 @@ fun ShopScreen(
                                 bottomColor = SharkCyanDark,
                                 height = 48.dp,
                                 fontSize = 12.sp,
-                                subtitle = if (hpLv >= 10) "MAX" else "Nv.$hpLv",
+                                subtitle = if (hpLv >= GameCatalog.MAX_UPGRADE_LEVEL) "MAX" else "Nv.$hpLv/${GameCatalog.MAX_UPGRADE_LEVEL}",
                                 modifier = Modifier.fillMaxWidth(),
                                 testTag = "btn_upg_hp",
-                                onClick = { onUpgradeShark(selectedSharkId, "HP") }
+                                onClick = { onUpgradeShark(selectedShark.id, "HP") }
                             )
                             GlossyMenuButton(
                                 text = if (lang == "EN") "UPGRADE SPD" else "MEJORAR VEL.",
@@ -621,10 +682,10 @@ fun ShopScreen(
                                 bottomColor = SharkCyanDark,
                                 height = 48.dp,
                                 fontSize = 12.sp,
-                                subtitle = if (spdLv >= 10) "MAX" else "Nv.$spdLv",
+                                subtitle = if (spdLv >= GameCatalog.MAX_UPGRADE_LEVEL) "MAX" else "Nv.$spdLv/${GameCatalog.MAX_UPGRADE_LEVEL}",
                                 modifier = Modifier.fillMaxWidth(),
                                 testTag = "btn_upg_spd",
-                                onClick = { onUpgradeShark(selectedSharkId, "SPD") }
+                                onClick = { onUpgradeShark(selectedShark.id, "SPD") }
                             )
                         }
 
@@ -638,7 +699,7 @@ fun ShopScreen(
                             fontSize = 15.sp,
                             modifier = Modifier.fillMaxWidth(),
                             testTag = "btn_equip_shark",
-                            onClick = { if (isUnlocked) onEquipShark(selectedSharkId) }
+                            onClick = { if (isUnlocked) onEquipShark(selectedShark.id) }
                         )
                     }
                 }

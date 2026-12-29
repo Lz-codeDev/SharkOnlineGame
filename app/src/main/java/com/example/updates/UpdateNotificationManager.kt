@@ -60,15 +60,17 @@ object UpdateNotificationManager {
             (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
         val pending = PendingIntent.getActivity(context, 0, intent, flags)
 
+        val bodyText = if (notes.isNotBlank()) {
+            "Nueva Actualizacion Disponible Ve y Descargalo · v$versionName: $notes"
+        } else {
+            "Nueva Actualizacion Disponible Ve y Descargalo"
+        }
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("¡Nueva actualización v$versionName!")
-            .setContentText(notes.ifBlank { "Toca para descargar la nueva versión de Shark Online." })
-            .setStyle(
-                NotificationCompat.BigTextStyle()
-                    .bigText(notes.ifBlank { "Toca para descargar la nueva versión de Shark Online." })
-            )
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setContentTitle("Nueva Actualizacion Disponible")
+            .setContentText("Nueva Actualizacion Disponible Ve y Descargalo")
+            .setStyle(NotificationCompat.BigTextStyle().bigText(bodyText))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(pending)
             .build()

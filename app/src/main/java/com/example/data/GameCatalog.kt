@@ -39,9 +39,12 @@ data class SharkSpec(
     val bodyBottom: Color,
     val finColor: Color,
     val accentColor: Color,
-    val stripeStyle: String // none, hammer, tiger, scars, ghost, lava, ice, gold, cyber, omega_*, god_*
+    val stripeStyle: String, // none, hammer, tiger, scars, ghost, lava, ice, gold, cyber, omega_*, god_*, megagod_*, boss_creator_*
+    val staffOnly: Boolean = false
 ) {
-    val isGod: Boolean get() = stripeStyle.startsWith("god_")
+    val isGod: Boolean get() = stripeStyle.startsWith("god_") || stripeStyle.startsWith("megagod_") || stripeStyle.startsWith("boss_creator_")
+    val isMegaGod: Boolean get() = stripeStyle.startsWith("megagod_")
+    val isCreatorBoss: Boolean get() = staffOnly || stripeStyle.startsWith("boss_creator_")
     val isOmega: Boolean get() = stripeStyle.startsWith("omega_")
 }
 
@@ -118,7 +121,7 @@ object GameCatalog {
     const val WORLD_HEIGHT = 2200f
     const val SURFACE_Y = 0f
     const val SKY_MIN_Y = -560f
-    const val MAX_UPGRADE_LEVEL = 10
+    const val MAX_UPGRADE_LEVEL = 15
 
     val sharks: List<SharkSpec> = listOf(
         SharkSpec(
@@ -129,12 +132,12 @@ object GameCatalog {
             descEn = "Agile coastal hunter, perfect to begin your legend.",
             priceCoins = 0,
             priceGems = 0,
-            baseDamage = 28,
-            baseHealth = 120,
-            baseSpeed = 58,
-            baseBitePower = 35,
+            baseDamage = 36,
+            baseHealth = 150,
+            baseSpeed = 62,
+            baseBitePower = 44,
             tier = 1,
-            scale = 0.92f,
+            scale = 0.94f,
             primaryPower = SpecialPower.DASH,
             secondaryPower = SpecialPower.SUPER_BITE,
             bodyTop = Color(0xFF1D628B),
@@ -151,12 +154,12 @@ object GameCatalog {
             descEn = "T-shaped head with natural radar and devastating tail slam.",
             priceCoins = 7500,
             priceGems = 40,
-            baseDamage = 40,
-            baseHealth = 155,
-            baseSpeed = 64,
-            baseBitePower = 48,
+            baseDamage = 52,
+            baseHealth = 195,
+            baseSpeed = 68,
+            baseBitePower = 58,
             tier = 2,
-            scale = 1.02f,
+            scale = 1.04f,
             primaryPower = SpecialPower.TAIL_SLAM,
             secondaryPower = SpecialPower.DASH,
             bodyTop = Color(0xFF536878),
@@ -693,6 +696,141 @@ object GameCatalog {
             finColor = Color(0xFFFF00E5),
             accentColor = Color(0xFFFFEA00),
             stripeStyle = "god_cronos"
+        ),
+        // ===== 5 MEGA DIOSES (DAÑO Y VIDA COLOSALES • AURAS Y ANIMACIONES SUPREMAS) =====
+        SharkSpec(
+            id = "megagod_leviathan",
+            nameEs = "Leviatán Cósmico",
+            nameEn = "Cosmic Leviathan",
+            descEs = "Mega Dios del cosmos profundo: desintegra jefes con ondas estelares.",
+            descEn = "Mega God of the deep cosmos: shatters bosses with starlight waves.",
+            priceCoins = 6800000,
+            priceGems = 16500,
+            baseDamage = 1450,
+            baseHealth = 5800,
+            baseSpeed = 198,
+            baseBitePower = 820,
+            tier = 7,
+            scale = 2.12f,
+            primaryPower = SpecialPower.SONIC_ROAR,
+            secondaryPower = SpecialPower.SHIELD,
+            bodyTop = Color(0xFF0A1438),
+            bodyBottom = Color(0xFF66FFF9),
+            finColor = Color(0xFF7C4DFF),
+            accentColor = Color(0xFF00FFFF),
+            stripeStyle = "megagod_leviathan"
+        ),
+        SharkSpec(
+            id = "megagod_apocalypse",
+            nameEs = "Apocalipsis Solar",
+            nameEn = "Solar Apocalypse",
+            descEs = "Mega Dios de fuego estelar capaz de incinerar océanos enteros.",
+            descEn = "Mega God of stellar fire capable of scorching entire oceans.",
+            priceCoins = 8600000,
+            priceGems = 21000,
+            baseDamage = 1780,
+            baseHealth = 7200,
+            baseSpeed = 208,
+            baseBitePower = 940,
+            tier = 7,
+            scale = 2.16f,
+            primaryPower = SpecialPower.FIRE_BREATH,
+            secondaryPower = SpecialPower.SUPER_BITE,
+            bodyTop = Color(0xFF4A0000),
+            bodyBottom = Color(0xFFFFE57F),
+            finColor = Color(0xFFFF3D00),
+            accentColor = Color(0xFFFFD600),
+            stripeStyle = "megagod_apocalypse"
+        ),
+        SharkSpec(
+            id = "megagod_void_emperor",
+            nameEs = "Emperador del Vacío",
+            nameEn = "Void Emperor",
+            descEs = "Mega Dios dimensional que absorbe toda la vida a su alrededor.",
+            descEn = "Dimensional Mega God that absorbs all life around it.",
+            priceCoins = 11000000,
+            priceGems = 26000,
+            baseDamage = 2150,
+            baseHealth = 8800,
+            baseSpeed = 216,
+            baseBitePower = 1080,
+            tier = 7,
+            scale = 2.20f,
+            primaryPower = SpecialPower.VENOM_BITE,
+            secondaryPower = SpecialPower.SONIC_ROAR,
+            bodyTop = Color(0xFF120024),
+            bodyBottom = Color(0xFFFF80AB),
+            finColor = Color(0xFFD500F9),
+            accentColor = Color(0xFFEA80FC),
+            stripeStyle = "megagod_void"
+        ),
+        SharkSpec(
+            id = "megagod_phoenix",
+            nameEs = "Fénix Abisal Supremo",
+            nameEn = "Supreme Abyss Phoenix",
+            descEs = "Mega Dios inmortal que renace con llamas esmeralda y oro puro.",
+            descEn = "Immortal Mega God reborn in emerald flames and pure gold.",
+            priceCoins = 14000000,
+            priceGems = 32000,
+            baseDamage = 2600,
+            baseHealth = 10500,
+            baseSpeed = 228,
+            baseBitePower = 1220,
+            tier = 7,
+            scale = 2.26f,
+            primaryPower = SpecialPower.FIRE_BREATH,
+            secondaryPower = SpecialPower.DASH,
+            bodyTop = Color(0xFF003B30),
+            bodyBottom = Color(0xFFFFF59D),
+            finColor = Color(0xFF00E676),
+            accentColor = Color(0xFFFFD700),
+            stripeStyle = "megagod_phoenix"
+        ),
+        SharkSpec(
+            id = "megagod_galaxy_titan",
+            nameEs = "Titán Galáctico",
+            nameEn = "Galactic Titan",
+            descEs = "El Mega Dios definitivo de la tienda: fuerza gravitacional absoluta.",
+            descEn = "The ultimate shop Mega God: absolute gravitational strength.",
+            priceCoins = 18000000,
+            priceGems = 40000,
+            baseDamage = 3200,
+            baseHealth = 13500,
+            baseSpeed = 240,
+            baseBitePower = 1450,
+            tier = 7,
+            scale = 2.34f,
+            primaryPower = SpecialPower.ICE_FREEZE,
+            secondaryPower = SpecialPower.SUPER_BITE,
+            bodyTop = Color(0xFF09001F),
+            bodyBottom = Color(0xFF84FFFF),
+            finColor = Color(0xFFFF00C8),
+            accentColor = Color(0xFFFFEA00),
+            stripeStyle = "megagod_galaxy"
+        ),
+        // ===== BOSS EXCLUSIVO PARA CREADOR / STAFF / GM (OCULTO PARA JUGADORES) =====
+        SharkSpec(
+            id = "creator_boss_sovereign",
+            nameEs = "Soberano del Abismo BOSS",
+            nameEn = "Abyss Sovereign BOSS",
+            descEs = "Boss supremo exclusivo de Creador, GM y Staff. Invisible para jugadores.",
+            descEn = "Supreme Boss exclusive to Creator, GM and Staff. Hidden from players.",
+            priceCoins = 0,
+            priceGems = 0,
+            baseDamage = 5800,
+            baseHealth = 28000,
+            baseSpeed = 265,
+            baseBitePower = 2400,
+            tier = 8,
+            scale = 2.48f,
+            primaryPower = SpecialPower.SUPER_BITE,
+            secondaryPower = SpecialPower.SONIC_ROAR,
+            bodyTop = Color(0xFF220008),
+            bodyBottom = Color(0xFFFFD54F),
+            finColor = Color(0xFFFF1744),
+            accentColor = Color(0xFFFFEA00),
+            stripeStyle = "boss_creator_sovereign",
+            staffOnly = true
         )
     )
 
@@ -750,7 +888,8 @@ object GameCatalog {
         BossSpec("boss_kraken", "Kraken Gigante", "Giant Kraken", 1200f, 24f, 4500, 18, 850, Color(0xFF7B1FA2), Color(0xFFE040FB), 5600f, 1150f),
         BossSpec("boss_megalodon", "Megalodón Jefe Gigante", "Giant Boss Megalodon", 1600f, 30f, 6000, 24, 1100, Color(0xFF2A2430), Color(0xFFFF3B47), 2400f, 950f),
         BossSpec("boss_lava_leviathan", "Leviatán de Lava", "Lava Leviathan", 2000f, 36f, 8000, 32, 1500, Color(0xFFBF360C), Color(0xFFFFD600), 10400f, 1100f),
-        BossSpec("boss_ice_dragon", "Dragón Tiburón de Hielo", "Ice Shark Dragon", 1850f, 32f, 7500, 28, 1350, Color(0xFF0288D1), Color(0xFFB3FFFF), 8800f, 850f)
+        BossSpec("boss_ice_dragon", "Dragón Tiburón de Hielo", "Ice Shark Dragon", 1850f, 32f, 7500, 28, 1350, Color(0xFF0288D1), Color(0xFFB3FFFF), 8800f, 850f),
+        BossSpec("boss_sovereign", "Soberano del Abismo BOSS", "Abyss Sovereign BOSS", 8500f, 78f, 25000, 120, 5000, Color(0xFF4A0010), Color(0xFFFFD600), 6800f, 1000f)
     )
 
     const val BANNER_PRICE_GEMS = 1000

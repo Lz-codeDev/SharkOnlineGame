@@ -44,6 +44,10 @@ data class RoleTagStyle(
     val darkBg: Color
 )
 
+fun isPrivilegedRole(role: String): Boolean {
+    return role.uppercase() in setOf("CREADOR", "GM", "STAFF", "MOD")
+}
+
 fun roleTagStyle(role: String, customTag: String = ""): RoleTagStyle {
     val cleanTag = customTag.trim().removePrefix("@")
     return when (role.uppercase()) {
@@ -53,6 +57,13 @@ fun roleTagStyle(role: String, customTag: String = ""): RoleTagStyle {
             secondary = Color(0xFFFF8F00),
             highlight = Color(0xFFFFFFB3),
             darkBg = Color(0xEE361E00)
+        )
+        "GM" -> RoleTagStyle(
+            label = cleanTag.ifBlank { "GM" },
+            primary = Color(0xFF00FFB7),
+            secondary = Color(0xFF009688),
+            highlight = Color(0xFFB9FFF0),
+            darkBg = Color(0xEE002A26)
         )
         "STAFF" -> RoleTagStyle(
             label = cleanTag.ifBlank { "Staff" },
@@ -133,6 +144,7 @@ fun AnimatedRoleTagBadge(
     )
     val icon = when (role.uppercase()) {
         "CREADOR" -> Icons.Rounded.AutoAwesome
+        "GM" -> Icons.Rounded.Verified
         "STAFF" -> Icons.Rounded.Security
         "MOD" -> Icons.Rounded.Shield
         "VIP" -> Icons.Rounded.Verified

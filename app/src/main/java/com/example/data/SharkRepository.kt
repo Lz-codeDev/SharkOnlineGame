@@ -513,10 +513,27 @@ class SharkRepository(private val db: SharkDatabase) {
     suspend fun buyShark(accountId: Int, sharkId: String, useGems: Boolean): ActionResult {
         val acc = accountDao.findById(accountId) ?: return ActionResult.Error("Cuenta no encontrada.")
         val shark = GameCatalog.sharkById(sharkId)
+        val isPrivileged = acc.role.uppercase() in setOf("CREADOR", "GM", "STAFF", "MOD")
+        if (shark.staffOnly && !isPrivileged) {
+            return ActionResult.Error("Este BOSS es exclusivo para Creador, GM y Staff.")
+        }
         val unlocked = acc.unlockedSharksCsv.split(",").filter { it.isNotBlank() }.toMutableSet()
         if (unlocked.contains(sharkId)) {
             accountDao.update(acc.copy(selectedSharkId = sharkId))
             return ActionResult.Success("${shark.nameEs} equipado.")
+        }
+        if (shark.staffOnly && isPrivileged) {
+            unlocked.add(sharkId)
+            val upgrades = GameCatalog.parseUpgrades(acc.sharkUpgradesCsv).toMutableMap()
+            if (!upgrades.containsKey(sharkId)) upgrades[sharkId] = Triple(1, 1, 1)
+            accountDao.update(
+                acc.copy(
+                    selectedSharkId = sharkId,
+                    unlockedSharksCsv = unlocked.joinToString(","),
+                    sharkUpgradesCsv = GameCatalog.serializeUpgrades(upgrades)
+                )
+            )
+            return ActionResult.Success("☠ ¡${shark.nameEs} desbloqueado para Staff!")
         }
         val updated = if (useGems) {
             if (acc.gems < shark.priceGems) return ActionResult.Error("Gemas insuficientes.")
@@ -540,10 +557,15 @@ class SharkRepository(private val db: SharkDatabase) {
 
     suspend fun equipShark(accountId: Int, sharkId: String): ActionResult {
         val acc = accountDao.findById(accountId) ?: return ActionResult.Error("Cuenta no encontrada.")
+        val shark = GameCatalog.sharkById(sharkId)
+        val isPrivileged = acc.role.uppercase() in setOf("CREADOR", "GM", "STAFF", "MOD")
+        if (shark.staffOnly && !isPrivileged) {
+            return ActionResult.Error("Este BOSS es exclusivo para Creador, GM y Staff.")
+        }
         val unlocked = acc.unlockedSharksCsv.split(",").toSet()
         if (!unlocked.contains(sharkId)) return ActionResult.Error("Compra este tiburón primero.")
         accountDao.update(acc.copy(selectedSharkId = sharkId))
-        return ActionResult.Success("Equipado: ${GameCatalog.sharkById(sharkId).nameEs}")
+        return ActionResult.Success("Equipado: ${shark.nameEs}")
     }
 
     suspend fun upgradeSharkStat(accountId: Int, sharkId: String, stat: String): ActionResult {
@@ -800,9 +822,12 @@ class SharkRepository(private val db: SharkDatabase) {
         val target = accountDao.findById(targetId) ?: return ActionResult.Error("Jugador no encontrado.")
         val updated = when (action) {
             "GIVE_ADMIN" -> target.copy(role = if (target.role == "CREADOR") "CREADOR" else "STAFF")
+            "GIVE_GM" -> target.copy(role = if (target.role == "CREADOR") "CREADOR" else "GM")
             "GIVE_MOD" -> target.copy(role = if (target.role == "CREADOR") "CREADOR" else "MOD")
             "GIVE_VIP" -> target.copy(role = if (target.role == "CREADOR") "CREADOR" else "VIP")
-            "REMOVE_ADMIN" -> if (target.role == "CREADOR") return ActionResult.Error("No puedes quitar el rango al Creador.") else target.copy(role = "JUGADOR")
+            "REMOVE_ADMIN", "REMOVE_STAFF", "REMOVE_GM", "REMOVE_VIP" ->
+                if (target.role == "CREADOR") return ActionResult.Error("No puedes quitar el rango al Creador.")
+                else target.copy(role = "JUGADOR")
             "SET_TAG" -> {
                 val tag = reason.trim().removePrefix("@").take(16)
                 if (tag.isBlank()) return ActionResult.Error("Escribe un tag en el campo Motivo/Tag.")
@@ -810,16 +835,20 @@ class SharkRepository(private val db: SharkDatabase) {
             }
             "GIVE_MONEY" -> target.copy(coins = target.coins + amount.coerceAtLeast(0))
             "TAKE_MONEY" -> target.copy(coins = (target.coins - amount.coerceAtLeast(0)).coerceAtLeast(0))
+            "GIVE_GEMS" -> target.copy(gems = target.gems + amount.coerceAtLeast(0))
+            "TAKE_GEMS" -> target.copy(gems = (target.gems - amount.coerceAtLeast(0)).coerceAtLeast(0))
             "GIVE_LEVEL" -> target.copy(level = (target.level + amount.coerceAtLeast(1)).coerceAtMost(500))
             "TAKE_LEVEL" -> target.copy(level = (target.level - amount.coerceAtLeast(1)).coerceAtLeast(1))
             "KICK" -> target.copy(isKicked = true, status = "OFFLINE")
+            "SUSPEND" -> target.copy(isKicked = true, banReason = reason.ifBlank { "Suspendido temporalmente" }, status = "OFFLINE")
+            "MUTE" -> target.copy(banReason = reason.ifBlank { "Silenciado por Staff" })
             "BAN" -> target.copy(isBanned = true, banReason = reason.ifBlank { "Sanción de Staff" }, status = "OFFLINE")
             "UNBAN" -> target.copy(isBanned = false, banReason = "", status = "ONLINE")
             else -> return ActionResult.Error("Acción desconocida.")
         }
         accountDao.update(updated)
         modLogDao.insert(ModLogEntity(actorName = actorName, action = action, targetName = target.username, reason = reason.ifBlank { "Sin motivo" }))
-        return ActionResult.Success("Acción aplicada a ${target.username}.")
+        return ActionResult.Success("Acción '$action' aplicada a ${target.displayName.ifBlank { target.username }}.")
     }
 
     suspend fun createRoom(

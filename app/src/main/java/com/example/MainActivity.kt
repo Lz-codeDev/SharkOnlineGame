@@ -109,6 +109,8 @@ private fun SharkOnlineApp(vm: SharkViewModel) {
     val activeRoom by vm.activeRoom.collectAsStateWithLifecycle()
     val mode by vm.selectedMode.collectAsStateWithLifecycle()
     val biomeId by vm.selectedBiomeId.collectAsStateWithLifecycle()
+    val staffConfig by vm.staffConfig.collectAsStateWithLifecycle()
+    val roomPlayers by vm.activeRoomPlayers.collectAsStateWithLifecycle()
     val statusMsg by vm.statusMsg.collectAsStateWithLifecycle()
     val statusIsError by vm.statusIsError.collectAsStateWithLifecycle()
 
@@ -183,7 +185,9 @@ private fun SharkOnlineApp(vm: SharkViewModel) {
                     )
                 },
                 availableUpdate = availableUpdate,
-                onDismissUpdate = vm::dismissUpdateModal
+                onDismissUpdate = vm::dismissUpdateModal,
+                staffConfig = staffConfig,
+                onSaveStaffConfig = vm::saveStaffConfig
             )
             AppScreen.GAME -> GameScreen(
                 account = activeAccount,
@@ -192,6 +196,12 @@ private fun SharkOnlineApp(vm: SharkViewModel) {
                 startBiomeId = biomeId,
                 activeRoom = activeRoom,
                 soundManager = vm.soundManager,
+                staffConfig = staffConfig,
+                onSaveStaffConfig = vm::saveStaffConfig,
+                remotePlayers = roomPlayers,
+                selfUid = firebaseUid,
+                onSyncPresence = vm::syncRoomPresence,
+                onLeavePresence = vm::leaveOnlineRoomPresence,
                 onMatchFinished = { coins, gems, xp, kills, bossKills, mmrDelta, won, consumed ->
                     vm.finishMatch(coins, gems, xp, kills, bossKills, mmrDelta, won, consumed)
                 },
@@ -226,6 +236,8 @@ private fun SharkOnlineApp(vm: SharkViewModel) {
                 rooms = mergedRooms,
                 statusMessage = statusMsg,
                 isCloudConnected = isCloudConnected,
+                staffConfig = staffConfig,
+                onSaveStaffConfig = vm::saveStaffConfig,
                 onCreateRoom = vm::createRoom,
                 onJoinRoom = vm::joinRoomAndPlay,
                 onDeleteRoom = vm::deleteRoom,

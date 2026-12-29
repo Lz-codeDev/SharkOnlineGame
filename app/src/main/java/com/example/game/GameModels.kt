@@ -51,8 +51,22 @@ data class RivalShark(
     var shieldTimer: Float = 0f,
     var activePowerTimer: Float = 0f,
     var activePowerColor: Color = Color(0xFF00E5FF),
-    var wasInWater: Boolean = true
+    var wasInWater: Boolean = true,
+    val isRemotePlayer: Boolean = false,
+    val remoteUid: String = "",
+    var role: String = "JUGADOR",
+    var customTag: String = ""
 )
+
+data class StaffModeConfig(
+    val noDamage: Boolean = false,
+    val godMode: Boolean = false,
+    val seeInvisible: Boolean = false,
+    val flyMode: Boolean = false,
+    val scope: String = "SOLO_YO" // SOLO_YO, STAFF, SERVIDOR
+) {
+    val isAnyActive: Boolean get() = noDamage || godMode || seeInvisible || flyMode
+}
 
 data class Projectile(
     var x: Float,
@@ -103,6 +117,24 @@ data class LiveBoss(
     var respawnTimer: Float = 0f
 )
 
+data class KillFeedEntry(
+    val id: Int,
+    val killer: String,
+    val victim: String,
+    val isPlayerKiller: Boolean,
+    val isPlayerVictim: Boolean,
+    val isBoss: Boolean = false,
+    val coinBonus: Int = 0,
+    var life: Float = 4.5f,
+    val maxLife: Float = 4.5f
+)
+
+data class RadarBlip(
+    val dxRatio: Float,
+    val dyRatio: Float,
+    val kind: String // "PREY", "ENEMY", "BOSS"
+)
+
 data class HudSnapshot(
     val hp: Float = 100f,
     val maxHp: Float = 100f,
@@ -128,5 +160,10 @@ data class HudSnapshot(
     val isVictory: Boolean = false,
     val mmrDelta: Int = 0,
     val playerXRatio: Float = 0.5f,
-    val playerYRatio: Float = 0.3f
+    val playerYRatio: Float = 0.3f,
+    val playerAngleRad: Float = 0f,
+    val killFeed: List<KillFeedEntry> = emptyList(),
+    val radarBlips: List<RadarBlip> = emptyList(),
+    val isOnlineMode: Boolean = false,
+    val realPlayerCount: Int = 1
 )

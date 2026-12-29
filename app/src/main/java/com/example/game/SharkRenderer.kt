@@ -34,12 +34,13 @@ fun sharkDrawableRes(sharkId: String): Int = when (sharkId) {
     "hammerhead", "hammer_storm", "god_zeus" -> R.drawable.spr_shark_hammerhead
     "tiger", "tiger_omega", "god_sobek" -> R.drawable.spr_shark_tiger
     "white", "white_alpha", "god_ares" -> R.drawable.spr_shark_white
-    "megalodon", "megalodon_abyss", "god_poseidon", "god_anubis" -> R.drawable.spr_shark_megalodon
-    "ghost", "god_hades" -> R.drawable.spr_shark_ghost
-    "lava", "lava_emperor", "god_kukulkan" -> R.drawable.spr_shark_lava
+    "megalodon", "megalodon_abyss", "god_poseidon", "god_anubis", "megagod_leviathan" -> R.drawable.spr_shark_megalodon
+    "ghost", "god_hades", "megagod_void_emperor" -> R.drawable.spr_shark_ghost
+    "lava", "lava_emperor", "god_kukulkan", "megagod_apocalypse" -> R.drawable.spr_shark_lava
     "ice", "god_odin" -> R.drawable.spr_shark_ice
-    "golden", "god_ra" -> R.drawable.spr_shark_golden
-    "cyber", "cyber_god", "god_cronos" -> R.drawable.spr_shark_cyber
+    "golden", "god_ra", "megagod_phoenix" -> R.drawable.spr_shark_golden
+    "cyber", "cyber_god", "god_cronos", "megagod_galaxy_titan" -> R.drawable.spr_shark_cyber
+    "creator_boss_sovereign" -> R.drawable.spr_shark_megalodon
     else -> R.drawable.spr_shark_white
 }
 
@@ -63,7 +64,9 @@ object SharkSpriteCache {
             "white_alpha", "hammer_storm", "tiger_omega",
             "megalodon_abyss", "lava_emperor", "cyber_god",
             "god_poseidon", "god_zeus", "god_hades", "god_ares", "god_anubis",
-            "god_sobek", "god_kukulkan", "god_ra", "god_odin", "god_cronos"
+            "god_sobek", "god_kukulkan", "god_ra", "god_odin", "god_cronos",
+            "megagod_leviathan", "megagod_apocalypse", "megagod_void_emperor",
+            "megagod_phoenix", "megagod_galaxy_titan", "creator_boss_sovereign"
         )
         return ids.mapNotNull { id -> get(context, id)?.let { id to it } }.toMap()
     }
@@ -238,6 +241,66 @@ object SharkRenderer {
                 )
             )
         )
+        "megagod_leviathan" -> ColorFilter.colorMatrix(
+            ColorMatrix(
+                floatArrayOf(
+                    0.55f, 0.08f, 0.35f, 0f, 16f,
+                    0.08f, 1.48f, 0.28f, 0f, 38f,
+                    0.22f, 0.22f, 1.88f, 0f, 70f,
+                    0f, 0f, 0f, 1f, 0f
+                )
+            )
+        )
+        "megagod_apocalypse" -> ColorFilter.colorMatrix(
+            ColorMatrix(
+                floatArrayOf(
+                    1.85f, 0.25f, 0f, 0f, 62f,
+                    0.12f, 1.08f, 0f, 0f, 22f,
+                    0f, 0f, 0.35f, 0f, 0f,
+                    0f, 0f, 0f, 1f, 0f
+                )
+            )
+        )
+        "megagod_void" -> ColorFilter.colorMatrix(
+            ColorMatrix(
+                floatArrayOf(
+                    1.42f, 0f, 0.45f, 0f, 38f,
+                    0f, 0.48f, 0.28f, 0f, 0f,
+                    0.38f, 0f, 1.82f, 0f, 68f,
+                    0f, 0f, 0f, 1f, 0f
+                )
+            )
+        )
+        "megagod_phoenix" -> ColorFilter.colorMatrix(
+            ColorMatrix(
+                floatArrayOf(
+                    1.28f, 0.32f, 0f, 0f, 32f,
+                    0.15f, 1.68f, 0.1f, 0f, 44f,
+                    0f, 0.1f, 0.72f, 0f, 10f,
+                    0f, 0f, 0f, 1f, 0f
+                )
+            )
+        )
+        "megagod_galaxy" -> ColorFilter.colorMatrix(
+            ColorMatrix(
+                floatArrayOf(
+                    1.65f, 0.08f, 0.55f, 0f, 48f,
+                    0.1f, 1.18f, 0.38f, 0f, 28f,
+                    0.42f, 0.24f, 1.92f, 0f, 74f,
+                    0f, 0f, 0f, 1f, 0f
+                )
+            )
+        )
+        "boss_creator_sovereign" -> ColorFilter.colorMatrix(
+            ColorMatrix(
+                floatArrayOf(
+                    1.92f, 0.2f, 0.1f, 0f, 68f,
+                    0.1f, 0.65f, 0f, 0f, 14f,
+                    0.15f, 0f, 0.45f, 0f, 6f,
+                    0f, 0f, 0f, 1f, 0f
+                )
+            )
+        )
         else -> null
     }
 
@@ -329,63 +392,96 @@ object SharkRenderer {
                 pivot = Offset.Zero
             )
         }) {
-            // Celestial God Aura + Rotating Rays + Wings behind mythological God sharks!
+            // Celestial God / Mega God / Sovereign Boss Aura + Rotating Rays + Animated Wings!
             if (spec.isGod) {
-                // Radiant back halo ring
-                val pulse = 0.88f + sin(swimPhase * 1.4f) * 0.12f
+                val pulse = 0.88f + sin(swimPhase * 1.6f) * 0.14f
+                val auraRadius = when {
+                    spec.isCreatorBoss -> 196f * pulse
+                    spec.isMegaGod -> 178f * pulse
+                    else -> 152f * pulse
+                }
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            spec.accentColor.copy(alpha = 0.48f * baseAlpha),
-                            spec.finColor.copy(alpha = 0.24f * baseAlpha),
+                            spec.accentColor.copy(alpha = (if (spec.isCreatorBoss) 0.62f else 0.50f) * baseAlpha),
+                            spec.finColor.copy(alpha = 0.30f * baseAlpha),
                             Color.Transparent
                         ),
                         center = Offset(0f, 0f),
-                        radius = 152f * pulse
+                        radius = auraRadius
                     ),
-                    radius = 152f * pulse,
+                    radius = auraRadius,
                     center = Offset.Zero
                 )
+                // Counter-rotating divine rings for Mega Dioses and Creator Boss
+                if (spec.isMegaGod || spec.isCreatorBoss) {
+                    val ringCount = if (spec.isCreatorBoss) 3 else 2
+                    for (ri in 0 until ringCount) {
+                        val rW = 128f + ri * 28f
+                        val rH = 52f + ri * 14f + sin(swimPhase * 2f + ri) * 6f
+                        val col = if (ri % 2 == 0) spec.accentColor else spec.finColor
+                        drawOval(
+                            color = col.copy(alpha = 0.65f * baseAlpha),
+                            topLeft = Offset(-rW, -rH),
+                            size = Size(rW * 2f, rH * 2f),
+                            style = Stroke(width = if (spec.isCreatorBoss) 4.2f else 3f)
+                        )
+                    }
+                }
                 // Rotating divine rays behind shark body
-                for (r in 0 until 8) {
-                    val ang = swimPhase * 0.35f + r * (PI.toFloat() / 4f)
-                    val len = if (r % 2 == 0) 144f else 112f
+                val rayTotal = if (spec.isCreatorBoss) 12 else if (spec.isMegaGod) 10 else 8
+                for (r in 0 until rayTotal) {
+                    val ang = swimPhase * (if (spec.isCreatorBoss) 0.6f else 0.4f) + r * (2f * PI.toFloat() / rayTotal)
+                    val len = if (r % 2 == 0) auraRadius * 0.96f else auraRadius * 0.72f
                     drawLine(
-                        color = spec.accentColor.copy(alpha = 0.42f * baseAlpha),
-                        start = Offset(cos(ang) * 28f, sin(ang) * 22f),
+                        color = (if (r % 2 == 0) spec.accentColor else spec.finColor).copy(alpha = 0.48f * baseAlpha),
+                        start = Offset(cos(ang) * 26f, sin(ang) * 20f),
                         end = Offset(cos(ang) * len, sin(ang) * (len * 0.68f)),
-                        strokeWidth = if (r % 2 == 0) 4.2f else 2.2f,
+                        strokeWidth = if (r % 2 == 0) 4.6f else 2.5f,
                         cap = StrokeCap.Round
                     )
                 }
-                // Stylized mythological dorsal/celestial wings
-                val wingFlap = sin(swimPhase * 1.8f) * 14f
+                // Stylized animated mythological wings (bigger & dual-tone on Mega Gods / Sovereign Boss!)
+                val wingFlap = sin(swimPhase * 2.1f) * (if (spec.isCreatorBoss) 20f else 15f)
+                val wingStretch = if (spec.isCreatorBoss) 1.28f else if (spec.isMegaGod) 1.15f else 1f
                 val wingPath = Path().apply {
-                    moveTo(12f, -18f)
-                    lineTo(-56f, -86f + wingFlap)
-                    lineTo(-28f, -54f + wingFlap * 0.6f)
-                    lineTo(-74f, -68f + wingFlap)
-                    lineTo(-22f, -20f)
+                    moveTo(14f, -16f)
+                    lineTo(-56f * wingStretch, (-88f + wingFlap) * wingStretch)
+                    lineTo(-28f * wingStretch, (-54f + wingFlap * 0.6f) * wingStretch)
+                    lineTo(-76f * wingStretch, (-68f + wingFlap) * wingStretch)
+                    lineTo(-24f, -20f)
                     close()
                 }
-                drawPath(wingPath, color = spec.finColor.copy(alpha = 0.72f * baseAlpha))
-                drawPath(wingPath, color = spec.accentColor.copy(alpha = 0.9f * baseAlpha), style = Stroke(width = 2.4f, join = StrokeJoin.Round))
+                drawPath(wingPath, color = spec.finColor.copy(alpha = 0.78f * baseAlpha))
+                drawPath(wingPath, color = spec.accentColor.copy(alpha = 0.95f * baseAlpha), style = Stroke(width = 2.6f, join = StrokeJoin.Round))
+                if (spec.isCreatorBoss || spec.isMegaGod) {
+                    val lowWing = Path().apply {
+                        moveTo(8f, 16f)
+                        lineTo(-52f * wingStretch, (70f - wingFlap * 0.8f) * wingStretch)
+                        lineTo(-28f * wingStretch, (42f - wingFlap * 0.5f) * wingStretch)
+                        lineTo(-20f, 18f)
+                        close()
+                    }
+                    drawPath(lowWing, color = spec.finColor.copy(alpha = 0.62f * baseAlpha))
+                    drawPath(lowWing, color = spec.accentColor.copy(alpha = 0.85f * baseAlpha), style = Stroke(width = 2f, join = StrokeJoin.Round))
+                }
             } else if (spec.tier >= 4 || skinId != "default") {
-                // Soft elemental underwater aura behind legendary sharks or skins
+                // Soft pulsing elemental underwater aura behind legendary sharks or skins
+                val auraPulse = 0.94f + sin(swimPhase * 1.6f) * 0.08f
                 drawOval(
                     brush = Brush.radialGradient(
-                        colors = listOf(spec.accentColor.copy(alpha = 0.28f * baseAlpha), Color.Transparent),
+                        colors = listOf(spec.accentColor.copy(alpha = 0.34f * baseAlpha), Color.Transparent),
                         center = Offset(0f, 0f),
-                        radius = 122f
+                        radius = 128f * auraPulse
                     ),
-                    topLeft = Offset(-126f, -72f),
-                    size = Size(252f, 144f)
+                    topLeft = Offset(-130f * auraPulse, -74f * auraPulse),
+                    size = Size(260f * auraPulse, 148f * auraPulse)
                 )
             }
 
             if (bitmap != null) {
                 // Draw photorealistic 640x320 PNG sliced into 8 articulated horizontal segments
-                // so the tail & rear torso genuinely undulate as the shark swims!
+                // so the tail & rear torso genuinely undulate smoothly as the shark swims!
                 val drawW = 248f
                 val drawH = 124f
                 val halfW = drawW / 2f
@@ -393,11 +489,12 @@ object SharkRenderer {
                 val strips = 8
                 val srcStripW = bitmap.width / strips
                 val dstStripW = drawW / strips
+                val waveAmp = if (spec.isCreatorBoss) 14f else if (spec.isMegaGod) 13f else 12.2f
 
                 for (i in 0 until strips) {
                     // i = 0 is tail tip (most flexible), i = 7 is snout (stable)
                     val flex = ((strips - 1 - i).toFloat() / (strips - 1))
-                    val waveY = sin(swimPhase - i * 0.65f) * (flex * flex) * 11f
+                    val waveY = sin(swimPhase - i * 0.68f) * (flex * flex) * waveAmp
                     val srcX = i * srcStripW
                     val actualSrcW = if (i == strips - 1) bitmap.width - srcX else srcStripW
                     // +1.2f overlap eliminates hairline gaps between segments
@@ -684,6 +781,18 @@ object SharkRenderer {
                         scale = 1.55f,
                         swimPhase = phase * 3.8f,
                         biteAmount = if (hpRatio < 0.5f) 0.7f else 0.25f
+                    )
+                }
+                "boss_sovereign" -> {
+                    val sovSpec = com.example.data.GameCatalog.sharkById("creator_boss_sovereign")
+                    drawShark(
+                        spec = sovSpec,
+                        sprites = sprites,
+                        decorId = "crown",
+                        center = Offset.Zero,
+                        scale = 1.92f,
+                        swimPhase = phase * 3.4f,
+                        biteAmount = 0.55f + sin(phase * 4.5f) * 0.30f
                     )
                 }
                 else -> {

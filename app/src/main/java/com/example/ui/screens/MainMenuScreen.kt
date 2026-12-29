@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -117,7 +118,9 @@ fun MainMenuScreen(
     connectedEmail: String? = null,
     onSignOut: () -> Unit = {},
     availableUpdate: com.example.firebase.CloudAppUpdate? = null,
-    onDismissUpdate: () -> Unit = {}
+    onDismissUpdate: () -> Unit = {},
+    staffConfig: com.example.game.StaffModeConfig = com.example.game.StaffModeConfig(),
+    onSaveStaffConfig: (com.example.game.StaffModeConfig) -> Unit = {}
 ) {
     val lang = settings.language
     val context = LocalContext.current
@@ -132,6 +135,7 @@ fun MainMenuScreen(
     var showModeDialog by remember { mutableStateOf(false) }
     var showProfileDialog by remember { mutableStateOf(false) }
     var showStreakDialog by remember { mutableStateOf(false) }
+    var showStaffModal by remember { mutableStateOf(false) }
     val streakReady = (account.lastStreakClaimAt == 0L) ||
         (System.currentTimeMillis() >= account.lastStreakClaimAt + GameCatalog.STREAK_COOLDOWN_MS)
 
@@ -140,7 +144,20 @@ fun MainMenuScreen(
     val league = GameCatalog.leagueForMmr(account.rankedMmr)
     val xpNeeded = GameCatalog.xpForLevel(account.level)
     val xpProgress = (account.xp.toFloat() / xpNeeded).coerceIn(0f, 1f)
-    val isStaff = account.role == "CREADOR" || account.role == "STAFF" || account.role == "MOD"
+    val isStaff = com.example.ui.components.isPrivilegedRole(account.role)
+
+    val notifPermissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { _ -> }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
+            !com.example.updates.UpdateNotificationManager.hasPermission(context)
+        ) {
+            runCatching {
+                notifPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         // User's Shark Online Menu Background Artwork
@@ -432,12 +449,86 @@ fun MainMenuScreen(
                         icon = Icons.Rounded.EmojiEvents,
                         topColor = SharkGold,
                         bottomColor = SharkGoldDark,
-                        height = 44.dp,
+                        height = 42.dp,
                         fontSize = 14.sp,
                         modifier = Modifier.fillMaxWidth(),
                         testTag = "menu_ranked",
                         onClick = onOpenRanked
                     )
+                    // Visible STRICTLY for Creador / GM / Staff / Mod (matching Boton_Staff_Creador_GM_7dfe9cd5.jpg!)
+                    if (isStaff) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(46.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(Color(0xEE4A0B14), Color(0xEE26050B), Color(0xEE4A0B14))
+                                    )
+                                )
+                                .border(
+                                    1.8.dp,
+                                    Brush.horizontalGradient(listOf(Color(0xFFFF4D5E), Color(0xFFFF9AA2), Color(0xFFFF4D5E))),
+                                    RoundedCornerShape(14.dp)
+                                )
+                                .clickable { showStaffModal = true }
+                                .padding(horizontal = 12.dp)
+                                .testTag("menu_staff_mode")
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(
+                                    Icons.Rounded.Shield,
+                                    contentDescription = "Staff Mode",
+                                    tint = Color(0xFFFF8A80),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Column {
+                                    Text(
+                                        if (lang == "EN") "STAFF MODE" else "MODO STAFF",
+                                        color = Color.White,
+                                        fontFamily = SharkDisplayFont,
+                                        fontSize = 12.sp,
+                                        lineHeight = 12.sp
+                                    )
+                                    Text(
+                                        "Solo GM / Staff / Creador",
+                                        color = Color(0xFFFFCDD2),
+                                        fontSize = 7.5.sp,
+                                        lineHeight = 9.sp
+                                    )
+                                }
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color(0x99021222))
+                                    .border(
+                                        1.dp,
+                                        if (staffConfig.isAnyActive) SharkEmerald else Color(0x8878909C),
+                                        RoundedCornerShape(8.dp)
+                                    )
+                                    .padding(horizontal = 6.dp, vertical = 3.dp)
+                            ) {
+                                Box(
+                                    Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(if (staffConfig.isAnyActive) SharkEmerald else Color(0xFF90A4AE))
+                                )
+                                Text(
+                                    if (staffConfig.isAnyActive) "ON" else "OFF",
+                                    color = if (staffConfig.isAnyActive) SharkEmerald else Color(0xFFCFD8DC),
+                                    fontSize = 8.5.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -491,8 +582,12 @@ fun MainMenuScreen(
                     }
                 }
 
-                // Bottom-Right: Creator/Mod Panel (staff only) + RACHA 7D + CANJEAR (always visible!)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                // Bottom-Right: Creator Panel (staff only) + Wide CANJEAR button (replaces RACHA 7D!)
+                Row(
+                    modifier = Modifier.weight(1f).padding(start = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     if (isStaff) {
                         GlossyMenuButton(
                             text = if (account.role == "MOD") "MOD" else if (lang == "EN") "CREATOR" else "CREADOR",
@@ -501,42 +596,20 @@ fun MainMenuScreen(
                             bottomColor = if (account.role == "MOD") Color(0xFF00642A) else Color(0xFF8C0D18),
                             borderColor = SharkGold,
                             height = 44.dp,
-                            fontSize = 11.sp,
+                            fontSize = 11.5.sp,
                             testTag = "menu_creator",
                             onClick = onOpenCreatorPanel
                         )
                     }
-                    Box {
-                        GlossyMenuButton(
-                            text = if (lang == "EN") "STREAK" else "RACHA 7D",
-                            icon = Icons.Rounded.CardGiftcard,
-                            topColor = if (streakReady) SharkEmerald else SharkCyan,
-                            bottomColor = if (streakReady) SharkEmeraldDark else SharkCyanDark,
-                            borderColor = if (streakReady) SharkGold else Color(0xFF90E0EF),
-                            height = 44.dp,
-                            fontSize = 11.sp,
-                            testTag = "menu_streak",
-                            onClick = { showStreakDialog = true }
-                        )
-                        if (streakReady) {
-                            Box(
-                                modifier = Modifier
-                                    .size(12.dp)
-                                    .align(Alignment.TopEnd)
-                                    .clip(CircleShape)
-                                    .background(SharkRuby)
-                                    .border(1.5.dp, Color.White, CircleShape)
-                            )
-                        }
-                    }
                     GlossyMenuButton(
                         text = if (lang == "EN") "REDEEM" else "CANJEAR",
                         icon = Icons.Rounded.CardGiftcard,
-                        topColor = SharkAmber,
-                        bottomColor = Color(0xFFB34700),
-                        borderColor = SharkGold,
+                        topColor = Color(0xFF21C8FF),
+                        bottomColor = Color(0xFF0085C7),
+                        borderColor = Color(0xFFA8F1FF),
                         height = 44.dp,
-                        fontSize = 11.sp,
+                        fontSize = 14.sp,
+                        modifier = Modifier.weight(1f),
                         testTag = "menu_codes",
                         onClick = onOpenCodes
                     )
@@ -569,21 +642,21 @@ fun MainMenuScreen(
                     )
                     Spacer(Modifier.height(14.dp))
                     GlossyMenuButton(
-                        text = if (lang == "EN") "SINGLE PLAYER (VS BOTS)" else "UN JUGADOR (VS BOTS)",
+                        text = if (lang == "EN") "OFFLINE (VS BOTS)" else "OFFLINE (VS BOTS)",
                         topColor = SharkEmerald, bottomColor = SharkEmeraldDark,
                         modifier = Modifier.fillMaxWidth(), height = 50.dp, testTag = "mode_single",
                         onClick = { showModeDialog = false; onPlay(GameMode.SINGLE_PLAYER) }
                     )
                     Spacer(Modifier.height(10.dp))
                     GlossyMenuButton(
-                        text = if (lang == "EN") "MULTIPLAYER (${server.name})" else "MULTIJUGADOR (${server.name})",
+                        text = if (lang == "EN") "ONLINE • ${server.name} (REAL PLAYERS)" else "ONLINE • ${server.name} (SOLO REALES)",
                         topColor = SharkCyan, bottomColor = SharkCyanDark,
                         modifier = Modifier.fillMaxWidth(), height = 50.dp, testTag = "mode_multi",
                         onClick = { showModeDialog = false; onPlay(GameMode.MULTIPLAYER) }
                     )
                     Spacer(Modifier.height(10.dp))
                     GlossyMenuButton(
-                        text = if (lang == "EN") "RANKED MODE • ${league.nameEn.uppercase()}" else "MODO RANKED • ${league.nameEs.uppercase()}",
+                        text = if (lang == "EN") "RANKED ONLINE • ${league.nameEn.uppercase()}" else "RANKED ONLINE • ${league.nameEs.uppercase()}",
                         topColor = SharkGold, bottomColor = SharkGoldDark,
                         modifier = Modifier.fillMaxWidth(), height = 50.dp, testTag = "mode_ranked",
                         onClick = { showModeDialog = false; onPlay(GameMode.RANKED) }
@@ -627,6 +700,16 @@ fun MainMenuScreen(
                 update = availableUpdate,
                 lang = lang,
                 onDismiss = onDismissUpdate
+            )
+        }
+        // STAFF / GM / CREATOR MODE MODAL
+        if (showStaffModal && isStaff) {
+            com.example.ui.components.StaffModeModal(
+                config = staffConfig,
+                lang = lang,
+                inGame = false,
+                onSaveConfig = onSaveStaffConfig,
+                onDismiss = { showStaffModal = false }
             )
         }
     }

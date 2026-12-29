@@ -122,7 +122,7 @@ fun CreatorPanelScreen(
 ) {
     BackHandler { onBack() }
     val lang = settings.language
-    val isStaff = currentAccount.role == "CREADOR" || currentAccount.role == "STAFF" || currentAccount.role == "MOD"
+    val isStaff = com.example.ui.components.isPrivilegedRole(currentAccount.role)
     val server = GameCatalog.serverById(settings.activeServerId)
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -194,6 +194,8 @@ fun CreatorPanelScreen(
         val selectedPlayer = accounts.find { it.id == selectedPlayerId } ?: accounts.firstOrNull()
 
         var selectedAction by remember { mutableStateOf("GIVE_MONEY") }
+        var isGiveMode by remember { mutableStateOf(true) }
+        var targetType by remember { mutableStateOf("MONEY") } // MONEY, GEMS, STAFF, GM, VIP, LEVEL, TAG
         var moneyAmount by remember { mutableStateOf("10000") }
         var levelAmount by remember { mutableStateOf("5") }
         var reasonText by remember { mutableStateOf("") }
@@ -576,32 +578,53 @@ fun CreatorPanelScreen(
                                     }
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        horizontalArrangement = Arrangement.spacedBy(7.dp),
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clip(RoundedCornerShape(9.dp))
+                                            .clip(RoundedCornerShape(10.dp))
                                             .background(if (sel) Color(0xFF0A4B75) else Color(0xFF062138))
-                                            .border(1.2.dp, if (sel) SharkCyan else Color(0x3338C8FF), RoundedCornerShape(9.dp))
+                                            .border(if (sel) 1.6.dp else 1.dp, if (sel) SharkCyan else Color(0x3338C8FF), RoundedCornerShape(10.dp))
                                             .clickable { selectedPlayerId = p.id }
                                             .padding(horizontal = 8.dp, vertical = 6.dp)
                                     ) {
+                                        // Circular glowing avatar
+                                        Box(
+                                            modifier = Modifier
+                                                .size(30.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    Brush.verticalGradient(
+                                                        listOf(com.example.ui.components.roleTagStyle(p.role).primary.copy(alpha = 0.55f), Color(0xFF03192D))
+                                                    )
+                                                )
+                                                .border(1.2.dp, com.example.ui.components.roleTagStyle(p.role).primary, CircleShape),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                p.displayName.ifBlank { p.username }.take(1).uppercase(),
+                                                color = Color.White,
+                                                fontFamily = SharkDisplayFont,
+                                                fontSize = 12.sp
+                                            )
+                                        }
                                         Column(Modifier.weight(1f)) {
-                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                                 Text(
                                                     p.displayName.ifBlank { p.username },
-                                                    color = Color.White, fontFamily = SharkHeadingFont, fontSize = 11.sp, fontWeight = FontWeight.Bold
+                                                    color = Color.White, fontFamily = SharkHeadingFont, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                                                    maxLines = 1
                                                 )
                                                 AnimatedRoleTagBadge(role = p.role, customTag = p.customTag, compact = true)
                                             }
                                             Text(
                                                 "Nv.${p.level} • 🪙${formatNumber(p.coins)} • ID:${p.username}",
-                                                color = TextSecondary, fontSize = 9.sp
+                                                color = TextSecondary, fontSize = 8.5.sp, maxLines = 1
                                             )
                                         }
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Box(Modifier.size(8.dp).clip(CircleShape).background(dotColor))
                                             Spacer(Modifier.width(4.dp))
-                                            Text(if (p.isBanned) "BAN" else p.status, color = dotColor, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                            Text(if (p.isBanned) "BAN" else p.status, color = dotColor, fontSize = 8.5.sp, fontWeight = FontWeight.Bold)
                                         }
                                     }
                                 }
@@ -766,69 +789,179 @@ fun CreatorPanelScreen(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(Color(0xFF082E4C))
+                                .border(1.dp, SharkCyan.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
                                 .padding(horizontal = 8.dp, vertical = 6.dp)
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(selectedPlayer.displayName.ifBlank { selectedPlayer.username }, color = SharkGold, fontFamily = SharkDisplayFont, fontSize = 13.sp)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    selectedPlayer.displayName.ifBlank { selectedPlayer.username },
+                                    color = SharkGold, fontFamily = SharkDisplayFont, fontSize = 13.sp, maxLines = 1
+                                )
                                 AnimatedRoleTagBadge(role = selectedPlayer.role, customTag = selectedPlayer.customTag, compact = true)
                             }
-                            Text("Nv.${selectedPlayer.level} • ID:#${selectedPlayer.id} (${selectedPlayer.username})", color = TextSecondary, fontSize = 9.sp)
+                            Text("Nv.${selectedPlayer.level} • ID:#${selectedPlayer.id} (${selectedPlayer.username})", color = TextSecondary, fontSize = 8.5.sp)
                         }
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Box(Modifier.weight(1f)) { StaffActionRow("STAFF", SharkCyan, selectedAction == "GIVE_ADMIN") { selectedAction = "GIVE_ADMIN" } }
-                            Box(Modifier.weight(1f)) { StaffActionRow("MOD", Color(0xFF00E676), selectedAction == "GIVE_MOD") { selectedAction = "GIVE_MOD" } }
-                            Box(Modifier.weight(1f)) { StaffActionRow("VIP", Color(0xFFE040FB), selectedAction == "GIVE_VIP") { selectedAction = "GIVE_VIP" } }
-                            Box(Modifier.weight(1f)) { StaffActionRow("JUG", Color(0xFF90CAF9), selectedAction == "REMOVE_ADMIN") { selectedAction = "REMOVE_ADMIN" } }
+                        // Quick role pills matching Menu_Creador_718c9ee2.jpg
+                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.fillMaxWidth()) {
+                            Box(Modifier.weight(1f)) { StaffActionRow("Staff", SharkCyan, selectedAction == "GIVE_ADMIN") { selectedAction = "GIVE_ADMIN"; targetType = "STAFF"; isGiveMode = true } }
+                            Box(Modifier.weight(1f)) { StaffActionRow("GM", Color(0xFF00FFB7), selectedAction == "GIVE_GM") { selectedAction = "GIVE_GM"; targetType = "GM"; isGiveMode = true } }
+                            Box(Modifier.weight(1f)) { StaffActionRow("VIP", Color(0xFFE040FB), selectedAction == "GIVE_VIP") { selectedAction = "GIVE_VIP"; targetType = "VIP"; isGiveMode = true } }
+                            Box(Modifier.weight(1f)) { StaffActionRow("Jugador", Color(0xFF90CAF9), selectedAction == "REMOVE_ADMIN") { selectedAction = "REMOVE_ADMIN"; isGiveMode = false } }
                         }
+
+                        // Big glowing + DAR / - QUITAR toggle buttons
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(34.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(
+                                        if (isGiveMode) Brush.verticalGradient(listOf(Color(0xFF2CE36A), Color(0xFF009B3E)))
+                                        else Brush.verticalGradient(listOf(Color(0xFF0A3321), Color(0xFF051C12)))
+                                    )
+                                    .border(1.4.dp, if (isGiveMode) Color(0xFFA7FFD0) else Color(0x552CE36A), RoundedCornerShape(9.dp))
+                                    .clickable {
+                                        isGiveMode = true
+                                        selectedAction = when (targetType) {
+                                            "GEMS" -> "GIVE_GEMS"
+                                            "LEVEL" -> "GIVE_LEVEL"
+                                            "STAFF" -> "GIVE_ADMIN"
+                                            "GM" -> "GIVE_GM"
+                                            "VIP" -> "GIVE_VIP"
+                                            "TAG" -> "SET_TAG"
+                                            else -> "GIVE_MONEY"
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("+ DAR", color = Color.White, fontFamily = SharkDisplayFont, fontSize = 11.5.sp)
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(34.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(
+                                        if (!isGiveMode) Brush.verticalGradient(listOf(Color(0xFFFF4052), Color(0xFFA80D1B)))
+                                        else Brush.verticalGradient(listOf(Color(0xFF3A0C12), Color(0xFF1F060A)))
+                                    )
+                                    .border(1.4.dp, if (!isGiveMode) Color(0xFFFF9EAA) else Color(0x55FF4052), RoundedCornerShape(9.dp))
+                                    .clickable {
+                                        isGiveMode = false
+                                        selectedAction = when (targetType) {
+                                            "GEMS" -> "TAKE_GEMS"
+                                            "LEVEL" -> "TAKE_LEVEL"
+                                            "STAFF", "GM", "VIP" -> "REMOVE_ADMIN"
+                                            else -> "TAKE_MONEY"
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("- QUITAR", color = Color.White, fontFamily = SharkDisplayFont, fontSize = 11.5.sp)
+                            }
+                        }
+
+                        // Target Type chips
+                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.fillMaxWidth()) {
+                            listOf(
+                                "MONEY" to "Dinero",
+                                "GEMS" to "Gemas",
+                                "STAFF" to "Staff",
+                                "GM" to "GM",
+                                "VIP" to "VIP",
+                                "LEVEL" to "Nivel"
+                            ).forEach { (id, lbl) ->
+                                val act = targetType == id
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(if (act) SharkGold.copy(alpha = 0.3f) else Color(0xFF062138))
+                                        .border(1.dp, if (act) SharkGold else Color(0x4438C8FF), RoundedCornerShape(6.dp))
+                                        .clickable {
+                                            targetType = id
+                                            selectedAction = when (id) {
+                                                "MONEY" -> if (isGiveMode) "GIVE_MONEY" else "TAKE_MONEY"
+                                                "GEMS" -> if (isGiveMode) "GIVE_GEMS" else "TAKE_GEMS"
+                                                "LEVEL" -> if (isGiveMode) "GIVE_LEVEL" else "TAKE_LEVEL"
+                                                "STAFF" -> if (isGiveMode) "GIVE_ADMIN" else "REMOVE_ADMIN"
+                                                "GM" -> if (isGiveMode) "GIVE_GM" else "REMOVE_ADMIN"
+                                                "VIP" -> if (isGiveMode) "GIVE_VIP" else "REMOVE_ADMIN"
+                                                else -> "SET_TAG"
+                                            }
+                                        }
+                                        .padding(vertical = 3.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(lbl, color = if (act) SharkGold else TextPrimary, fontSize = 7.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                }
+                            }
+                        }
+
+                        // Amount field + TAG shortcut
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.weight(1f)) {
-                                StaffActionRow(if (lang == "EN") "GIVE $" else "DAR DINERO", SharkEmerald, selectedAction == "GIVE_MONEY") { selectedAction = "GIVE_MONEY" }
+                            val amountState = if (targetType == "LEVEL") levelAmount else moneyAmount
+                            CompactField(
+                                value = amountState,
+                                onValueChange = {
+                                    val digits = it.filter { c -> c.isDigit() }
+                                    if (targetType == "LEVEL") levelAmount = digits else moneyAmount = digits
+                                },
+                                placeholder = if (targetType == "LEVEL") "5" else "10000",
+                                modifier = Modifier.weight(1f),
+                                numericOnly = true
+                            )
+                            Box(Modifier.width(66.dp)) {
+                                StaffActionRow("TAG @", SharkGold, selectedAction == "SET_TAG") {
+                                    selectedAction = "SET_TAG"
+                                    targetType = "TAG"
+                                }
                             }
-                            CompactField(moneyAmount, { moneyAmount = it.filter { c -> c.isDigit() } }, "10000", Modifier.width(82.dp))
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.weight(1f)) {
-                                StaffActionRow(if (lang == "EN") "TAKE $" else "QUITAR $", SharkAmber, selectedAction == "TAKE_MONEY") { selectedAction = "TAKE_MONEY" }
-                            }
-                            Box(Modifier.width(82.dp)) {
-                                StaffActionRow(if (lang == "EN") "+LVL" else "+NIVEL", SharkCyan, selectedAction == "GIVE_LEVEL") { selectedAction = "GIVE_LEVEL" }
-                            }
+
+                        // SANCTIONS 2x2 COLORFUL GRID
+                        Text(
+                            if (lang == "EN") "Sanctions" else "Sanciones",
+                            color = TextSecondary, fontSize = 8.5.sp, fontWeight = FontWeight.Bold
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                            Box(Modifier.weight(1f)) { StaffActionRow("Kickear", Color(0xFFFFB300), selectedAction == "KICK") { selectedAction = "KICK" } }
+                            Box(Modifier.weight(1f)) { StaffActionRow("Suspender", Color(0xFFFF7043), selectedAction == "SUSPEND") { selectedAction = "SUSPEND" } }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Box(Modifier.weight(1f)) {
-                                StaffActionRow("TAG @", SharkGold, selectedAction == "SET_TAG") { selectedAction = "SET_TAG" }
-                            }
-                            Box(Modifier.weight(1f)) {
-                                StaffActionRow("KICK", Color(0xFFFF7043), selectedAction == "KICK") { selectedAction = "KICK" }
-                            }
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
                             Box(Modifier.weight(1f)) {
                                 StaffActionRow(
-                                    if (selectedPlayer.isBanned) "UNBAN" else "BAN",
+                                    if (selectedPlayer.isBanned) "Desbanear" else "Bannear",
                                     SharkRuby,
                                     selectedAction == "BAN" || selectedAction == "UNBAN"
                                 ) { selectedAction = if (selectedPlayer.isBanned) "UNBAN" else "BAN" }
                             }
+                            Box(Modifier.weight(1f)) { StaffActionRow("Silenciar", Color(0xFFBA68C8), selectedAction == "MUTE") { selectedAction = "MUTE" } }
                         }
 
                         CompactField(
                             reasonText, { reasonText = it },
-                            if (selectedAction == "SET_TAG") "Nuevo @tag (ej: Creador)"
+                            if (selectedAction == "SET_TAG") "Nuevo @tag (ej: GM)"
                             else if (lang == "EN") "Reason / Tag (optional)" else "Motivo / Tag (opcional)"
                         )
-
-                        Spacer(Modifier.height(8.dp))
 
                         GlossyMenuButton(
                             text = if (lang == "EN") "CONFIRM ACTION" else "CONFIRMAR ACCIÓN",
                             icon = Icons.Rounded.CheckCircle,
                             topColor = SharkEmerald, bottomColor = SharkEmeraldDark,
-                            height = 42.dp, fontSize = 12.sp,
+                            borderColor = Color(0xFFA8FFD0),
+                            height = 40.dp, fontSize = 11.5.sp,
                             modifier = Modifier.fillMaxWidth(),
                             testTag = "creator_confirm_action",
                             onClick = {
                                 val amt = when (selectedAction) {
-                                    "GIVE_MONEY", "TAKE_MONEY" -> moneyAmount.toIntOrNull() ?: 10000
+                                    "GIVE_MONEY", "TAKE_MONEY", "GIVE_GEMS", "TAKE_GEMS" -> moneyAmount.toIntOrNull() ?: 10000
                                     "GIVE_LEVEL", "TAKE_LEVEL" -> levelAmount.toIntOrNull() ?: 1
                                     else -> 0
                                 }

@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.ExitToApp
 import androidx.compose.material.icons.rounded.FlashOn
 import androidx.compose.material.icons.rounded.North
 import androidx.compose.material.icons.rounded.Pets
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -66,13 +67,17 @@ import com.example.data.GameCatalog
 import com.example.data.GameMode
 import com.example.data.GameRoomEntity
 import com.example.data.SettingsEntity
+import com.example.firebase.CloudRoomPlayer
 import com.example.game.FaunaRenderer.drawFauna
 import com.example.game.GameWorldState
 import com.example.game.HudSnapshot
 import com.example.game.SharkRenderer.drawBoss
 import com.example.game.SharkRenderer.drawShark
+import com.example.game.StaffModeConfig
 import com.example.game.rememberSharkSprites
+import com.example.ui.components.StaffModeModal
 import com.example.ui.components.formatRoleTagText
+import com.example.ui.components.isPrivilegedRole
 import com.example.ui.components.roleTagStyle
 import com.example.ui.theme.AbyssVoid
 import com.example.ui.theme.GlassPanelBg
@@ -100,6 +105,12 @@ fun GameScreen(
     startBiomeId: String,
     activeRoom: GameRoomEntity? = null,
     soundManager: SoundManager,
+    staffConfig: StaffModeConfig = StaffModeConfig(),
+    onSaveStaffConfig: (StaffModeConfig) -> Unit = {},
+    remotePlayers: List<CloudRoomPlayer> = emptyList(),
+    selfUid: String? = null,
+    onSyncPresence: (Float, Float, Float, Int, Int, Int) -> Unit = { _, _, _, _, _, _ -> },
+    onLeavePresence: () -> Unit = {},
     onMatchFinished: (coins: Int, gems: Int, xp: Int, kills: Int, bossKills: Int, mmrDelta: Int, won: Boolean, consumed: List<String>) -> Unit,
     onExit: () -> Unit
 ) {
@@ -114,6 +125,16 @@ fun GameScreen(
             roomMaxPlayers = activeRoom?.maxPlayers ?: 8
         )
     }
+    val isStaff = isPrivilegedRole(account.role)
+    var showStaffModal by remember { mutableStateOf(false) }
+
+    LaunchedEffect(staffConfig, world) {
+        world.staffConfig = staffConfig
+    }
+    LaunchedEffect(remotePlayers, selfUid, world) {
+        world.syncRemotePlayers(remotePlayers, selfUid)
+    }
+
     val sharkSprites = rememberSharkSprites()
     var tick by remember { mutableIntStateOf(0) }
     var hud by remember { mutableStateOf(world.toHudSnapshot()) }
@@ -129,12 +150,14 @@ fun GameScreen(
                 world.kills, world.bossKills, world.mmrDelta, world.isVictory, world.consumedBoosters()
             )
         }
+        onLeavePresence()
         onExit()
     }
 
     LaunchedEffect(world) {
         var lastNanos = 0L
         var hudAccum = 0f
+        var syncAccum = 0f
         while (true) {
             withFrameNanos { nanos ->
                 val dt = if (lastNanos == 0L) 0.016f else ((nanos - lastNanos) / 1_000_000_000f).coerceAtMost(0.05f)
@@ -145,6 +168,18 @@ fun GameScreen(
                 if (hudAccum >= 0.08f || world.isGameOver) {
                     hudAccum = 0f
                     hud = world.toHudSnapshot()
+                }
+                syncAccum += dt
+                if (syncAccum >= 0.35f && world.isOnlineMode && !world.isGameOver) {
+                    syncAccum = 0f
+                    onSyncPresence(
+                        world.playerX,
+                        world.playerY,
+                        world.playerAngle,
+                        world.hp.toInt(),
+                        world.maxHp.toInt(),
+                        world.kills * 100 + world.coinsEarned
+                    )
                 }
             }
         }
@@ -582,6 +617,29 @@ fun GameScreen(
                         drawPath(diamond, color = pt.color.copy(alpha = alpha * 0.9f))
                         drawCircle(Color.White.copy(alpha = alpha * 0.85f), r * 0.35f, Offset(sx, sy))
                     }
+                    "NEON_DROP" -> {
+                        val r = (pt.radius * (0.45f + alpha * 0.75f)).coerceAtLeast(2f)
+                        val tailLen = r * 2.2f
+                        val ex = sx - cos(pt.angle) * tailLen
+                        val ey = sy - sin(pt.angle) * tailLen
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(pt.color.copy(alpha = alpha * 0.65f), Color.Transparent),
+                                center = Offset(sx, sy),
+                                radius = r * 2.4f
+                            ),
+                            radius = r * 2.4f,
+                            center = Offset(sx, sy)
+                        )
+                        drawLine(
+                            color = pt.color.copy(alpha = alpha * 0.85f),
+                            start = Offset(sx, sy),
+                            end = Offset(ex, ey),
+                            strokeWidth = r * 1.1f
+                        )
+                        drawCircle(pt.color.copy(alpha = alpha), r, Offset(sx, sy))
+                        drawCircle(Color.White.copy(alpha = alpha * 0.7f), r * 0.36f, Offset(sx, sy))
+                    }
                     else -> {
                         drawCircle(pt.color.copy(alpha = alpha), pt.radius * alpha, Offset(sx, sy))
                     }
@@ -637,7 +695,7 @@ fun GameScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.Top
         ) {
-            // Left: Exit + HP + Biome
+            // Left: Exit + Staff (if privileged) + HP + Biome
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(
                     onClick = {
@@ -648,6 +706,7 @@ fun GameScreen(
                                 world.kills, world.bossKills, world.mmrDelta, world.isVictory, world.consumedBoosters()
                             )
                         }
+                        onLeavePresence()
                         onExit()
                     },
                     modifier = Modifier
@@ -659,6 +718,35 @@ fun GameScreen(
                 ) {
                     Icon(Icons.Rounded.ExitToApp, contentDescription = "Exit", tint = TextPrimary)
                 }
+                if (isStaff) {
+                    Spacer(Modifier.width(8.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Brush.horizontalGradient(listOf(Color(0xDD4B0A18), Color(0xDD8C152B))))
+                            .border(1.5.dp, if (staffConfig.isAnyActive) Color(0xFF00FFB7) else Color(0xFFFF4064), RoundedCornerShape(14.dp))
+                            .clickable { showStaffModal = true }
+                            .padding(horizontal = 11.dp)
+                            .testTag("game_staff_button")
+                    ) {
+                        Icon(Icons.Rounded.Shield, contentDescription = "Staff Menu", tint = Color(0xFFFFD54F), modifier = Modifier.size(18.dp))
+                        Text(
+                            "STAFF",
+                            color = Color.White,
+                            fontFamily = SharkDisplayFont,
+                            fontSize = 11.sp
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(if (staffConfig.isAnyActive) SharkEmerald else Color(0xFF78909C))
+                        )
+                    }
+                }
                 Spacer(Modifier.width(10.dp))
                 Column(
                     modifier = Modifier
@@ -669,7 +757,9 @@ fun GameScreen(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            (if (world.sharkSpec.isGod) "⚡ " else "") + (if (lang == "EN") world.sharkSpec.nameEn else world.sharkSpec.nameEs),
+                            (if (isStaff && staffConfig.isAnyActive) "🛡 " else "") +
+                                (if (world.sharkSpec.isGod) "⚡ " else "") +
+                                (if (lang == "EN") world.sharkSpec.nameEn else world.sharkSpec.nameEs),
                             color = if (world.sharkSpec.isGod) SharkGold else TextPrimary,
                             fontFamily = SharkDisplayFont,
                             fontSize = 13.sp
@@ -720,7 +810,7 @@ fun GameScreen(
                         val roomLabel = activeRoom?.let { "${it.name} (${it.maxPlayers}J) • " } ?: ""
                         val modeLabel = if (gameMode == GameMode.RANKED) "RANKED" else "ONLINE"
                         Text(
-                            if (gameMode != GameMode.SINGLE_PLAYER) "$roomLabel$modeLabel  %d:%02d".format(mins, secs)
+                            if (hud.isOnlineMode) "$roomLabel$modeLabel • ${hud.realPlayerCount} REALES  %d:%02d".format(mins, secs)
                             else "$roomLabel BOTS",
                             color = SharkGold, fontFamily = SharkDisplayFont, fontSize = 12.sp
                         )
@@ -759,41 +849,202 @@ fun GameScreen(
                 }
             }
 
-            // Right: Coins, Kills & Mini-Map
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(
-                    horizontalAlignment = Alignment.End,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(GlassPanelBg)
-                        .border(1.dp, GlassPanelBorder, RoundedCornerShape(12.dp))
-                        .padding(horizontal = 10.dp, vertical = 5.dp)
-                ) {
-                    Text("🪙 +${hud.coinsEarned}", color = SharkGold, fontFamily = SharkDisplayFont, fontSize = 13.sp)
-                    Text("⚔ ${hud.kills} KO  •  +${hud.xpEarned} XP", color = TextSecondary, fontSize = 10.sp)
-                }
-                Spacer(Modifier.width(8.dp))
-                // Mini World Map showing player position across the 8 biomes
-                Box(
-                    modifier = Modifier
-                        .width(104.dp)
-                        .height(36.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xCC021222))
-                        .border(1.dp, SharkCyan, RoundedCornerShape(8.dp))
-                ) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        GameCatalog.biomes.forEachIndexed { idx, b ->
-                            val segW = size.width / GameCatalog.biomes.size
-                            drawRect(b.waterTop.copy(alpha = 0.5f), Offset(idx * segW, 0f), Size(segW, size.height))
+            // Right: Coins, Kills & Animated Kill Feed
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(
+                        horizontalAlignment = Alignment.End,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(GlassPanelBg)
+                            .border(1.dp, GlassPanelBorder, RoundedCornerShape(12.dp))
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    ) {
+                        Text("🪙 +${hud.coinsEarned}", color = SharkGold, fontFamily = SharkDisplayFont, fontSize = 13.sp)
+                        Text("⚔ ${hud.kills} KO  •  +${hud.xpEarned} XP", color = TextSecondary, fontSize = 10.sp)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    // Compact biome bar across the 8 biomes
+                    Box(
+                        modifier = Modifier
+                            .width(92.dp)
+                            .height(34.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xCC021222))
+                            .border(1.dp, SharkCyan, RoundedCornerShape(8.dp))
+                    ) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            GameCatalog.biomes.forEachIndexed { idx, b ->
+                                val segW = size.width / GameCatalog.biomes.size
+                                drawRect(b.waterTop.copy(alpha = 0.55f), Offset(idx * segW, 0f), Size(segW, size.height))
+                            }
+                            drawCircle(
+                                SharkGold,
+                                4.5f,
+                                Offset(hud.playerXRatio * size.width, hud.playerYRatio * size.height)
+                            )
                         }
-                        drawCircle(
-                            SharkGold,
-                            4.5f,
-                            Offset(hud.playerXRatio * size.width, hud.playerYRatio * size.height)
-                        )
                     }
                 }
+
+                // Kill Feed (Top-right animated battle log)
+                if (hud.killFeed.isNotEmpty()) {
+                    Column(
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.testTag("kill_feed_container")
+                    ) {
+                        hud.killFeed.takeLast(3).forEach { entry ->
+                            val fade = (entry.life / 0.7f).coerceIn(0f, 1f)
+                            val borderColor = when {
+                                entry.isPlayerKiller && entry.isBoss -> SharkGold
+                                entry.isPlayerKiller -> SharkEmerald
+                                entry.isPlayerVictim -> SharkRuby
+                                else -> Color(0x88FF2BD6)
+                            }
+                            val bgColor = when {
+                                entry.isPlayerKiller -> Color(0xDD06261E)
+                                entry.isPlayerVictim -> Color(0xDD320814)
+                                else -> Color(0xCC07182B)
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(bgColor.copy(alpha = bgColor.alpha * fade))
+                                    .border(1.2.dp, borderColor.copy(alpha = fade), RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 9.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    entry.killer,
+                                    color = (if (entry.isPlayerKiller) SharkGold else SharkCyan).copy(alpha = fade),
+                                    fontFamily = SharkHeadingFont,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    if (lang == "EN") "KO'd" else "mató a",
+                                    color = Color(0xFFD6E4F0).copy(alpha = fade),
+                                    fontSize = 9.5.sp
+                                )
+                                Text(
+                                    entry.victim,
+                                    color = (if (entry.isPlayerVictim) SharkRuby else Color(0xFFFF8A80)).copy(alpha = fade),
+                                    fontFamily = SharkHeadingFont,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    if (entry.isBoss) "👑" else "⚔️",
+                                    fontSize = 10.sp
+                                )
+                                if (entry.coinBonus > 0 && entry.isPlayerKiller) {
+                                    Text(
+                                        "+${entry.coinBonus}",
+                                        color = SharkGold.copy(alpha = fade),
+                                        fontFamily = SharkDisplayFont,
+                                        fontSize = 9.5.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // CIRCULAR RADAR MINIMAP (bottom-right above action buttons)
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(end = 18.dp, bottom = 106.dp)
+                .testTag("radar_minimap")
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(92.dp)
+                    .clip(CircleShape)
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(Color(0xDD042842), Color(0xEE010E1B))
+                        )
+                    )
+                    .border(2.dp, SharkCyan.copy(alpha = 0.85f), CircleShape)
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val c = center
+                    val maxR = size.minDimension / 2f - 3.dp.toPx()
+
+                    // Concentric sonar rings
+                    drawCircle(Color(0x3329D4FF), maxR * 0.35f, c, style = Stroke(width = 1.dp.toPx()))
+                    drawCircle(Color(0x3329D4FF), maxR * 0.68f, c, style = Stroke(width = 1.dp.toPx()))
+                    drawLine(Color(0x2829D4FF), Offset(c.x - maxR, c.y), Offset(c.x + maxR, c.y), strokeWidth = 1.dp.toPx())
+                    drawLine(Color(0x2829D4FF), Offset(c.x, c.y - maxR), Offset(c.x, c.y + maxR), strokeWidth = 1.dp.toPx())
+
+                    // Rotating radar sweep line
+                    val sweepAngle = (world.worldTime * 2.2f) % (2f * PI.toFloat())
+                    val sx = c.x + cos(sweepAngle) * maxR
+                    val sy = c.y + sin(sweepAngle) * maxR
+                    drawLine(
+                        brush = Brush.linearGradient(
+                            colors = listOf(Color(0x0029D4FF), Color(0xAA29D4FF)),
+                            start = c,
+                            end = Offset(sx, sy)
+                        ),
+                        start = c,
+                        end = Offset(sx, sy),
+                        strokeWidth = 2.dp.toPx()
+                    )
+
+                    // Blips: food/prey = green, enemies = red, bosses = pulsing big red/gold
+                    val pulse = 0.8f + sin(world.worldTime * 7f) * 0.2f
+                    hud.radarBlips.forEach { blip ->
+                        val bx = c.x + (blip.dxRatio.coerceIn(-0.92f, 0.92f)) * maxR
+                        val by = c.y + (blip.dyRatio.coerceIn(-0.92f, 0.92f)) * maxR
+                        when (blip.kind) {
+                            "PREY" -> drawCircle(Color(0xFF22E58B), 2.3.dp.toPx(), Offset(bx, by))
+                            "BOSS" -> {
+                                drawCircle(Color(0x66FF9100), 6.dp.toPx() * pulse, Offset(bx, by))
+                                drawCircle(Color(0xFFFF1744), 3.8.dp.toPx(), Offset(bx, by))
+                            }
+                            else -> {
+                                drawCircle(Color(0x44FF3B5C), 4.6.dp.toPx(), Offset(bx, by))
+                                drawCircle(Color(0xFFFF3B5C), 2.9.dp.toPx(), Offset(bx, by))
+                            }
+                        }
+                    }
+
+                    // Player dot in bright blue/cyan with heading triangle at center
+                    val heading = hud.playerAngleRad
+                    val tip = Offset(c.x + cos(heading) * 7.dp.toPx(), c.y + sin(heading) * 7.dp.toPx())
+                    val left = Offset(c.x + cos(heading + 2.4f) * 4.2.dp.toPx(), c.y + sin(heading + 2.4f) * 4.2.dp.toPx())
+                    val right = Offset(c.x + cos(heading - 2.4f) * 4.2.dp.toPx(), c.y + sin(heading - 2.4f) * 4.2.dp.toPx())
+                    val arrow = Path().apply {
+                        moveTo(tip.x, tip.y)
+                        lineTo(left.x, left.y)
+                        lineTo(right.x, right.y)
+                        close()
+                    }
+                    drawCircle(Color(0x5529D4FF), 6.5.dp.toPx() * pulse, c)
+                    drawPath(arrow, color = Color(0xFF29D4FF))
+                    drawCircle(Color(0xFF1A73E8), 3.2.dp.toPx(), c)
+                }
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .padding(top = 2.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color(0xAA021222))
+                    .padding(horizontal = 5.dp, vertical = 1.dp)
+            ) {
+                Box(Modifier.size(5.dp).clip(CircleShape).background(Color(0xFF1A73E8)))
+                Box(Modifier.size(5.dp).clip(CircleShape).background(Color(0xFFFF3B5C)))
+                Box(Modifier.size(5.dp).clip(CircleShape).background(Color(0xFF22E58B)))
             }
         }
 
@@ -935,7 +1186,10 @@ fun GameScreen(
                     }
                     Spacer(Modifier.height(18.dp))
                     Button(
-                        onClick = onExit,
+                        onClick = {
+                            onLeavePresence()
+                            onExit()
+                        },
                         colors = ButtonDefaults.buttonColors(containerColor = SharkEmerald),
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth().height(50.dp).testTag("btn_back_menu")
@@ -946,6 +1200,35 @@ fun GameScreen(
                     }
                 }
             }
+        }
+
+        // STAFF / GM / CREADOR LIVE MENU OVERLAY (strictly privileged roles)
+        if (showStaffModal && isStaff) {
+            StaffModeModal(
+                config = staffConfig,
+                lang = lang,
+                inGame = true,
+                onSaveConfig = { updated ->
+                    onSaveStaffConfig(updated)
+                    world.staffConfig = updated
+                },
+                onSpawnBoss = { label, count ->
+                    world.spawnBossNow(label, count)
+                },
+                onToolAction = { tool ->
+                    when (tool) {
+                        "SPAWN_ENEMIES" -> world.spawnEnemiesNow()
+                        "SPAWN_ITEMS" -> world.spawnItemsNow()
+                        "TP_RANDOM" -> world.teleportRandom()
+                        "TP_PLAYER" -> world.teleportToPlayer()
+                        "BRING_PLAYER" -> world.bringPlayerHere()
+                        "HEAL_ALL" -> world.healAll()
+                        "REVIVE" -> world.revivePlayer()
+                        "CLEAR_MAP" -> world.clearMap()
+                    }
+                },
+                onDismiss = { showStaffModal = false }
+            )
         }
     }
 }

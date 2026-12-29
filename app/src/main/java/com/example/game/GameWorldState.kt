@@ -81,6 +81,13 @@ class GameWorldState(
     val projectiles = mutableListOf<Projectile>()
     val particles = mutableListOf<Particle>()
     val floatTexts = mutableListOf<FloatingText>()
+    val killFeed = mutableListOf<KillFeedEntry>()
+    var nextKillFeedId = 1
+    private var lastAttackerName: String = "Tiburón Rival"
+
+    var staffConfig: StaffModeConfig = StaffModeConfig()
+    val isOnlineMode: Boolean get() = gameMode != GameMode.SINGLE_PLAYER
+    private val spawnedBossIdBase = 100
 
     private var nextId = 1
     private val maxParticles = when (graphicsQuality) {
@@ -221,23 +228,23 @@ class GameWorldState(
     }
 
     private fun populateRivals() {
-        val baseNames = if (gameMode == GameMode.SINGLE_PLAYER) {
-            listOf("Bot_Marea", "Bot_Colmillo", "Bot_Abismo", "Bot_Coral", "Bot_Hielo", "Bot_Fuego", "Bot_Titan", "Bot_Onda", "Bot_Sombra", "Bot_Rayo", "Bot_Krak", "Bot_Levi", "Bot_Neptuno", "Bot_Oro", "Bot_Vortex", "Bot_Alpha", "Bot_Apex", "Bot_Furia")
-        } else {
-            listOf("TiburonKing", "LaReinaDelMar", "ShadowJaws", "AlexShark", "xX_Destructor_Xx", "Marina_22", "ElPaco", "Nautilus", "DarkFin", "IceBite", "LavaKing", "OceanPro", "SharkZ", "MareaRoja", "CoralX", "Tigre99", "AbyssOne", "KrakenJr")
+        // ONLINE / RANKED rooms must show ONLY real synced players — zero AI bots!
+        if (gameMode != GameMode.SINGLE_PLAYER) {
+            return
         }
+        val baseNames = listOf(
+            "Bot_Marea", "Bot_Colmillo", "Bot_Abismo", "Bot_Coral", "Bot_Hielo",
+            "Bot_Fuego", "Bot_Titan", "Bot_Onda", "Bot_Sombra", "Bot_Rayo",
+            "Bot_Krak", "Bot_Levi", "Bot_Neptuno", "Bot_Oro", "Bot_Vortex",
+            "Bot_Alpha", "Bot_Apex", "Bot_Furia"
+        )
         val rivalCount = (roomMaxPlayers - 1).coerceIn(1, baseNames.size)
         val names = baseNames.take(rivalCount)
-        val pool = GameCatalog.sharks.filterNot { it.isGod }.map { it.id }
+        val pool = GameCatalog.sharks.filterNot { it.isGod || it.staffOnly }.map { it.id }
         names.forEachIndexed { idx, name ->
             val sid = pool[(idx + 1) % pool.size]
             val spec = GameCatalog.sharkById(sid)
-            val spawnX = if (gameMode == GameMode.SINGLE_PLAYER) {
-                wrapX(playerX + (idx + 1) * 1450f)
-            } else {
-                wrapX(playerX + (idx - 3) * 480f + Random.nextFloat() * 200f)
-            }
-            val hpScale = if (gameMode == GameMode.RANKED) 1.05f else 0.85f
+            val spawnX = wrapX(playerX + (idx + 1) * 1450f)
             val spawnY = 220f + Random.nextFloat() * 1050f
             rivals.add(
                 RivalShark(
@@ -250,17 +257,216 @@ class GameWorldState(
                     vx = (if (Random.nextBoolean()) 1f else -1f) * 110f,
                     vy = 0f,
                     angle = if (Random.nextBoolean()) 0f else PI.toFloat(),
-                    hp = spec.baseHealth * hpScale,
-                    maxHp = spec.baseHealth * hpScale,
+                    hp = spec.baseHealth * 0.85f,
+                    maxHp = spec.baseHealth * 0.85f,
                     phase = Random.nextFloat() * 6f,
                     wanderX = wrapX(spawnX + (Random.nextFloat() - 0.5f) * 2600f),
                     wanderY = 120f + Random.nextFloat() * 1250f,
                     aiTimer = 1.5f + Random.nextFloat() * 4f,
                     aiMode = if (idx % 3 == 0) "HUNT_PREY" else "WANDER",
-                    powerCooldown = 2.5f + Random.nextFloat() * 4.5f
+                    powerCooldown = 2.5f + Random.nextFloat() * 4.5f,
+                    isRemotePlayer = false
                 )
             )
         }
+    }
+
+    fun syncRemotePlayers(remotePlayers: List<com.example.firebase.CloudRoomPlayer>, selfUid: String?) {
+        if (!isOnlineMode) return
+        val others = remotePlayers.filter { it.playerUid.isNotBlank() && it.playerUid != selfUid }
+        val activeUids = others.map { it.playerUid }.toSet()
+        // Remove real players who left the room (keep any Staff-spawned enemies if manually spawned)
+        rivals.removeAll { it.isRemotePlayer && it.remoteUid !in activeUids }
+        others.forEach { rp ->
+            val existing = rivals.find { it.isRemotePlayer && it.remoteUid == rp.playerUid }
+            val rx = wrapX(rp.posX.toFloat())
+            val ry = rp.posY.toFloat().coerceIn(GameCatalog.SKY_MIN_Y + 20f, GameCatalog.WORLD_HEIGHT - 80f)
+            if (existing != null) {
+                existing.x = rx
+                existing.y = ry
+                existing.angle = rp.angleRad.toFloat()
+                existing.hp = rp.hp.toFloat().coerceAtLeast(1f)
+                existing.role = rp.role
+                existing.customTag = rp.customTag
+            } else {
+                val safeMaxHp = rp.maxHp.toFloat().coerceAtLeast(100f)
+                rivals.add(
+                    RivalShark(
+                        id = 5000 + rp.playerUid.hashCode().and(0x7FFF),
+                        name = rp.displayName.ifBlank { "Jugador" },
+                        sharkId = rp.sharkId.ifBlank { "normal" },
+                        level = 1,
+                        x = rx,
+                        y = ry,
+                        vx = 0f,
+                        vy = 0f,
+                        angle = rp.angleRad.toFloat(),
+                        hp = rp.hp.toFloat().coerceIn(1f, safeMaxHp),
+                        maxHp = safeMaxHp,
+                        isRemotePlayer = true,
+                        remoteUid = rp.playerUid,
+                        role = rp.role,
+                        customTag = rp.customTag
+                    )
+                )
+            }
+        }
+    }
+
+    // --- STAFF / GM / CREADOR LIVE TOOLS ---
+    fun spawnBossNow(bossLabel: String, count: Int) {
+        val bossId = when {
+            bossLabel.contains("Soberano", ignoreCase = true) || bossLabel.contains("Sovereign", ignoreCase = true) -> "boss_sovereign"
+            bossLabel.contains("Kraken", ignoreCase = true) -> "boss_kraken"
+            bossLabel.contains("Megalod", ignoreCase = true) -> "boss_megalodon"
+            else -> "boss_lava_leviathan" // Tiburón Rey
+        }
+        val spec = GameCatalog.bossById(bossId)
+        val clamped = count.coerceIn(1, 5)
+        repeat(clamped) { i ->
+            val ox = cos(playerAngle) * (260f + i * 110f)
+            val oy = (Random.nextFloat() - 0.5f) * 140f
+            bosses.add(
+                LiveBoss(
+                    bossId = bossId,
+                    x = wrapX(playerX + ox),
+                    y = (playerY + oy).coerceIn(180f, GameCatalog.WORLD_HEIGHT - 220f),
+                    vx = 60f,
+                    vy = 0f,
+                    hp = spec.maxHp,
+                    maxHp = spec.maxHp,
+                    alive = true
+                )
+            )
+        }
+        sound.playRoar()
+        screenShake = max(screenShake, 16f)
+        spawnRing(playerX, playerY, Color(0xFFFF1744), 280f)
+        spawnFloatText(playerX, playerY - 70f, "☠ ${clamped}× $bossLabel!", Color(0xFFFF5252))
+    }
+
+    fun spawnEnemiesNow(count: Int = 3) {
+        val pool = GameCatalog.sharks.filterNot { it.isGod || it.staffOnly }.map { it.id }
+        repeat(count.coerceIn(1, 8)) { idx ->
+            val sid = pool.random()
+            val spec = GameCatalog.sharkById(sid)
+            val spawnX = wrapX(playerX + cos(playerAngle) * 280f + (Random.nextFloat() - 0.5f) * 320f)
+            val spawnY = (playerY + (Random.nextFloat() - 0.5f) * 220f).coerceIn(140f, GameCatalog.WORLD_HEIGHT - 160f)
+            rivals.add(
+                RivalShark(
+                    id = 8000 + nextId++,
+                    name = "Enemigo_${idx + 1}",
+                    sharkId = sid,
+                    level = (account.level + idx).coerceAtLeast(1),
+                    x = spawnX,
+                    y = spawnY,
+                    vx = -cos(playerAngle) * 90f,
+                    vy = 0f,
+                    angle = playerAngle + PI.toFloat(),
+                    hp = spec.baseHealth * 0.9f,
+                    maxHp = spec.baseHealth * 0.9f,
+                    isRemotePlayer = false
+                )
+            )
+        }
+        spawnFloatText(playerX, playerY - 60f, "⚔ +$count ENEMIGOS", Color(0xFFFF9100))
+        sound.playRoar()
+    }
+
+    fun spawnItemsNow(count: Int = 10) {
+        val palette = listOf(Color(0xFFFFD54F), Color(0xFF00E676), Color(0xFF40C4FF), Color(0xFFFF80AB))
+        repeat(count.coerceIn(1, 20)) {
+            fauna.add(
+                FaunaEntity(
+                    id = nextId++,
+                    kind = FaunaKind.FISH,
+                    x = wrapX(playerX + cos(playerAngle) * 160f + (Random.nextFloat() - 0.5f) * 280f),
+                    y = (playerY + (Random.nextFloat() - 0.5f) * 200f).coerceIn(80f, GameCatalog.WORLD_HEIGHT - 140f),
+                    vx = (Random.nextFloat() - 0.5f) * 60f,
+                    vy = 0f,
+                    hp = 10f,
+                    maxHp = 10f,
+                    coinValue = 120,
+                    xpValue = 60,
+                    size = 22f,
+                    color = palette.random(),
+                    phase = Random.nextFloat() * 6f
+                )
+            )
+        }
+        spawnBurst(playerX + cos(playerAngle) * 120f, playerY, Color(0xFF00E676), 18, 220f, "SPARK")
+        spawnFloatText(playerX, playerY - 60f, "🎁 +$count ITEMS", Color(0xFF69F0AE))
+        sound.playCoin()
+    }
+
+    fun teleportRandom() {
+        val biome = GameCatalog.biomes.random()
+        playerX = wrapX((biome.startX + biome.endX) / 2f)
+        playerY = 420f
+        vx = 0f
+        vy = 0f
+        spawnRing(playerX, playerY, Color(0xFF00E5FF), 220f)
+        spawnFloatText(playerX, playerY - 60f, "✦ ${biome.nameEs}", Color(0xFF40C4FF))
+        sound.playSplash()
+    }
+
+    fun teleportToPlayer() {
+        val target = rivals.firstOrNull { it.isRemotePlayer } ?: rivals.firstOrNull()
+        if (target != null) {
+            playerX = wrapX(target.x - 140f)
+            playerY = target.y
+            vx = 0f
+            vy = 0f
+            spawnRing(playerX, playerY, Color(0xFF00E5FF), 190f)
+            spawnFloatText(playerX, playerY - 60f, "➔ ${target.name}", Color(0xFF00E5FF))
+            sound.playSplash()
+        } else {
+            spawnFloatText(playerX, playerY - 60f, "Sin jugadores cerca", Color(0xFFFFD54F))
+        }
+    }
+
+    fun bringPlayerHere() {
+        val target = rivals.firstOrNull { it.isRemotePlayer } ?: rivals.firstOrNull()
+        if (target != null) {
+            target.x = wrapX(playerX + cos(playerAngle) * 160f)
+            target.y = playerY
+            spawnRing(target.x, target.y, Color(0xFFE040FB), 160f)
+            spawnFloatText(playerX, playerY - 60f, "🧲 ${target.name} traído", Color(0xFFE040FB))
+            sound.playPower("sonic_roar")
+        } else {
+            spawnFloatText(playerX, playerY - 60f, "Sin jugadores cerca", Color(0xFFFFD54F))
+        }
+    }
+
+    fun healAll() {
+        hp = maxHp
+        rivals.forEach { it.hp = it.maxHp }
+        spawnRing(playerX, playerY, Color(0xFF00E676), 240f)
+        spawnFloatText(playerX, playerY - 60f, "💚 CURACIÓN TOTAL", Color(0xFF69F0AE))
+        sound.playLevelUp()
+    }
+
+    fun revivePlayer() {
+        isGameOver = false
+        isVictory = false
+        hp = maxHp
+        shieldTimer = max(shieldTimer, 4f)
+        spawnRing(playerX, playerY, Color(0xFFFF4081), 240f)
+        spawnFloatText(playerX, playerY - 60f, "↺ REVIVIDO", Color(0xFFFF80AB))
+        sound.playLevelUp()
+    }
+
+    fun clearMap() {
+        val removedBots = rivals.count { !it.isRemotePlayer }
+        rivals.removeAll { !it.isRemotePlayer }
+        projectiles.clear()
+        bosses.forEach {
+            it.alive = false
+            it.respawnTimer = 180f
+        }
+        spawnRing(playerX, playerY, Color(0xFFB388FF), 320f)
+        spawnFloatText(playerX, playerY - 60f, "🧹 MAPA LIMPIO ($removedBots bots)", Color(0xFFE0B0FF))
+        sound.playSplash()
     }
 
     private fun populateBosses() {
@@ -519,8 +725,16 @@ class GameWorldState(
         hp = min(maxHp, hp + maxHp * 0.3f)
         screenShake = max(screenShake, 12f)
         sound.playCoin()
-        spawnBurst(r.x, r.y, Color(0xFFFF5252), 20, 260f)
-        spawnFloatText(r.x, r.y - 40f, "KO! +65", Color(0xFFFFC933))
+        spawnNeonBloodSplash(r.x, r.y, count = 22, big = false)
+        spawnFloatText(r.x, r.y - 42f, "KO! +65 🪙", Color(0xFFFFD600))
+        val myName = account.displayName.ifBlank { account.username }
+        pushKillFeed(
+            killer = myName,
+            victim = r.name,
+            isPlayerKiller = true,
+            isPlayerVictim = false,
+            coinBonus = 65
+        )
         // Respawn rival
         r.x = wrapX(playerX + 1800f + Random.nextFloat() * 3500f)
         r.y = 280f + Random.nextFloat() * 900f
@@ -542,8 +756,18 @@ class GameWorldState(
         screenShake = 18f
         sound.playLevelUp()
         spawnRing(b.x, b.y, spec.secondaryColor, 340f)
-        spawnBurst(b.x, b.y, spec.secondaryColor, 34, 340f)
-        spawnFloatText(b.x, b.y - 60f, "BOSS +$bossCoins!", Color(0xFFFFD600))
+        spawnNeonBloodSplash(b.x, b.y, count = 30, big = true)
+        spawnBurst(b.x, b.y, spec.secondaryColor, 26, 340f, "SPARK")
+        spawnFloatText(b.x, b.y - 60f, "BOSS +$bossCoins 🪙", Color(0xFFFFD600))
+        val myName = account.displayName.ifBlank { account.username }
+        pushKillFeed(
+            killer = myName,
+            victim = spec.nameEs,
+            isPlayerKiller = true,
+            isPlayerVictim = false,
+            isBoss = true,
+            coinBonus = bossCoins
+        )
     }
 
     fun step(rawDt: Float) {
@@ -578,8 +802,8 @@ class GameWorldState(
             wasInWater = inWater
         }
 
-        val speedMult = (if (dashTimer > 0f) 1.75f else 1f) * sensitivity.coerceIn(0.6f, 1.8f)
-        if (inWater) {
+        val speedMult = (if (dashTimer > 0f) 1.75f else 1f) * (if (staffConfig.flyMode) 1.45f else 1f) * sensitivity.coerceIn(0.6f, 1.8f)
+        if (inWater || staffConfig.flyMode) {
             val mag = hypot(joyX, joyY)
             if (mag > 0.08f) {
                 val tx = (joyX / max(1f, mag)) * maxSpeed * speedMult
@@ -700,8 +924,13 @@ class GameWorldState(
         }
         flushFaunaRespawns()
 
-        // Rival AI Sharks — autonomous free-roaming, prey hunting, duels, breaches & animated powers!
+        // Rival AI Sharks — real remote players stay synced without bot AI hijacking!
         rivals.forEach { r ->
+            if (r.isRemotePlayer) {
+                r.phase += dt * 4.8f
+                r.biteTimer = (r.biteTimer - dt).coerceAtLeast(0f)
+                return@forEach
+            }
             val rSpec = GameCatalog.sharkById(r.sharkId)
             r.phase += dt * (4.6f + if (r.dashTimer > 0f) 4.2f else 0f)
             r.biteTimer = (r.biteTimer - dt).coerceAtLeast(0f)
@@ -887,6 +1116,7 @@ class GameWorldState(
                 if (r.hp <= 0f) {
                     onKillRival(r)
                 } else {
+                    lastAttackerName = r.name
                     damagePlayer(14f + r.level * 0.6f)
                 }
             }
@@ -969,6 +1199,9 @@ class GameWorldState(
             } else {
                 var hit = false
                 if (wrapDist(p.x, p.y, playerX, playerY) < 46f * sharkSpec.scale) {
+                    lastAttackerName = p.ownerRivalId?.let { ownerId ->
+                        rivals.find { it.id == ownerId }?.name
+                    } ?: "Cazador"
                     damagePlayer(p.damage)
                     spawnBurst(p.x, p.y, p.color, 10, 190f, "SPARK")
                     hit = true
@@ -979,6 +1212,17 @@ class GameWorldState(
                             if (other.shieldTimer <= 0f) {
                                 other.hp -= p.damage * 0.7f
                                 if (other.hp <= 0f) {
+                                    val killerRival = rivals.find { it.id == p.ownerRivalId }
+                                    if (killerRival != null) {
+                                        killerRival.kills++
+                                        pushKillFeed(
+                                            killer = killerRival.name,
+                                            victim = other.name,
+                                            isPlayerKiller = false,
+                                            isPlayerVictim = false
+                                        )
+                                    }
+                                    spawnNeonBloodSplash(other.x, other.y, count = 18, big = false)
                                     other.hp = other.maxHp
                                     other.x = wrapX(playerX + 1600f + Random.nextFloat() * 3200f)
                                     other.y = 220f + Random.nextFloat() * 1100f
@@ -993,7 +1237,7 @@ class GameWorldState(
             }
         }
 
-        // Particles & Floating Texts
+        // Particles, Floating Texts & Kill Feed decay
         val partIter = particles.iterator()
         while (partIter.hasNext()) {
             val pt = partIter.next()
@@ -1009,9 +1253,19 @@ class GameWorldState(
             ft.life -= dt
             if (ft.life <= 0f) ftIter.remove()
         }
+        val kfIter = killFeed.iterator()
+        while (kfIter.hasNext()) {
+            val entry = kfIter.next()
+            entry.life -= dt
+            if (entry.life <= 0f) kfIter.remove()
+        }
     }
 
     private fun damagePlayer(amount: Float) {
+        if (staffConfig.noDamage || staffConfig.godMode) {
+            spawnBurst(playerX, playerY, Color(0xFFFFD700), 6, 110f, "SPARK")
+            return
+        }
         if (shieldTimer > 0f) {
             spawnBurst(playerX, playerY, Color(0xFF00E5FF), 8, 130f)
             return
@@ -1022,6 +1276,13 @@ class GameWorldState(
         spawnFloatText(playerX, playerY - 40f, "-${amount.toInt()}", Color(0xFFFF3B47))
         if (hp <= 0f) {
             hp = 0f
+            spawnNeonBloodSplash(playerX, playerY, count = 26, big = true)
+            pushKillFeed(
+                killer = lastAttackerName,
+                victim = account.displayName.ifBlank { account.username },
+                isPlayerKiller = false,
+                isPlayerVictim = true
+            )
             finishMatch(victory = false)
         }
     }
@@ -1058,6 +1319,46 @@ class GameWorldState(
             .sortedByDescending { it.second }
             .take(4)
 
+        val radarRange = 1750f
+        val radarBlips = ArrayList<RadarBlip>(40)
+        // Enemies (red)
+        rivals.forEach { r ->
+            val dx = signedWrapDx(playerX, r.x)
+            val dy = r.y - playerY
+            val dist = hypot(dx, dy)
+            if (dist <= radarRange) {
+                radarBlips.add(RadarBlip(dx / radarRange, dy / radarRange, "ENEMY"))
+            } else if (dist <= radarRange * 2.2f && radarBlips.size < 18) {
+                radarBlips.add(RadarBlip((dx / dist) * 0.92f, (dy / dist) * 0.92f, "ENEMY"))
+            }
+        }
+        // Bosses (pulsing orange/red)
+        bosses.forEach { b ->
+            if (!b.alive) return@forEach
+            val dx = signedWrapDx(playerX, b.x)
+            val dy = b.y - playerY
+            val dist = hypot(dx, dy)
+            if (dist <= radarRange * 1.4f) {
+                val scale = dist.coerceAtLeast(1f).coerceAtMost(radarRange)
+                val nx = if (dist > radarRange) dx / scale else dx / radarRange
+                val ny = if (dist > radarRange) dy / scale else dy / radarRange
+                radarBlips.add(RadarBlip(nx.coerceIn(-0.92f, 0.92f), ny.coerceIn(-0.92f, 0.92f), "BOSS"))
+            }
+        }
+        // Nearby food/prey (green)
+        var preyAdded = 0
+        for (f in fauna) {
+            if (preyAdded >= 22) break
+            if (f.kind == FaunaKind.BIRD) continue
+            val dx = signedWrapDx(playerX, f.x)
+            val dy = f.y - playerY
+            val dist = hypot(dx, dy)
+            if (dist <= radarRange) {
+                radarBlips.add(RadarBlip(dx / radarRange, dy / radarRange, "PREY"))
+                preyAdded++
+            }
+        }
+
         return HudSnapshot(
             hp = hp,
             maxHp = maxHp,
@@ -1083,7 +1384,12 @@ class GameWorldState(
             isVictory = isVictory,
             mmrDelta = mmrDelta,
             playerXRatio = playerX / GameCatalog.WORLD_WIDTH,
-            playerYRatio = ((playerY - GameCatalog.SKY_MIN_Y) / (GameCatalog.WORLD_HEIGHT - GameCatalog.SKY_MIN_Y)).coerceIn(0f, 1f)
+            playerYRatio = ((playerY - GameCatalog.SKY_MIN_Y) / (GameCatalog.WORLD_HEIGHT - GameCatalog.SKY_MIN_Y)).coerceIn(0f, 1f),
+            playerAngleRad = playerAngle,
+            killFeed = killFeed.toList(),
+            radarBlips = radarBlips,
+            isOnlineMode = isOnlineMode,
+            realPlayerCount = 1 + rivals.count { it.isRemotePlayer }
         )
     }
 
@@ -1243,6 +1549,57 @@ class GameWorldState(
     private fun spawnFloatText(x: Float, y: Float, text: String, color: Color) {
         if (floatTexts.size > 24) floatTexts.removeAt(0)
         floatTexts.add(FloatingText(x, y, text, color, 0.95f))
+    }
+
+    private fun spawnNeonBloodSplash(x: Float, y: Float, count: Int = 22, big: Boolean = false) {
+        val neonPalette = listOf(
+            Color(0xFFFF1744),
+            Color(0xFFFF2BD6),
+            Color(0xFFFF5E7E),
+            Color(0xFFD500F9)
+        )
+        spawnRing(x, y, Color(0xFFFF1744), if (big) 240f else 155f)
+        spawnRing(x, y, Color(0xFFFF2BD6), if (big) 170f else 105f)
+        repeat(count) {
+            val a = Random.nextFloat() * (2 * PI).toFloat()
+            val s = (if (big) 360f else 260f) * (0.35f + Random.nextFloat() * 0.7f)
+            addParticle(
+                Particle(
+                    x = x,
+                    y = y,
+                    vx = cos(a) * s,
+                    vy = sin(a) * s,
+                    radius = (if (big) 9f else 6.5f) + Random.nextFloat() * 5.5f,
+                    color = neonPalette.random(),
+                    life = 0.65f + Random.nextFloat() * 0.25f,
+                    maxLife = 0.9f,
+                    effectType = "NEON_DROP",
+                    angle = a
+                )
+            )
+        }
+    }
+
+    private fun pushKillFeed(
+        killer: String,
+        victim: String,
+        isPlayerKiller: Boolean,
+        isPlayerVictim: Boolean,
+        isBoss: Boolean = false,
+        coinBonus: Int = 0
+    ) {
+        if (killFeed.size >= 4) killFeed.removeAt(0)
+        killFeed.add(
+            KillFeedEntry(
+                id = nextKillFeedId++,
+                killer = killer.take(16),
+                victim = victim.take(16),
+                isPlayerKiller = isPlayerKiller,
+                isPlayerVictim = isPlayerVictim,
+                isBoss = isBoss,
+                coinBonus = coinBonus
+            )
+        )
     }
 
     private fun addParticle(p: Particle) {

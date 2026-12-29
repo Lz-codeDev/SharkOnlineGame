@@ -62,6 +62,16 @@ class SharkViewModel(
     private val _activeRoom = MutableStateFlow<GameRoomEntity?>(null)
     val activeRoom: StateFlow<GameRoomEntity?> = _activeRoom.asStateFlow()
 
+    private val _staffConfig = MutableStateFlow(com.example.game.StaffModeConfig())
+    val staffConfig: StateFlow<com.example.game.StaffModeConfig> = _staffConfig.asStateFlow()
+
+    fun saveStaffConfig(config: com.example.game.StaffModeConfig) {
+        _staffConfig.value = config
+        _statusIsError.value = false
+        _statusMsg.value = if (config.isAnyActive) "Modo Staff actualizado." else "Modo Staff desactivado."
+        soundManager.playClick()
+    }
+
     private val _activeAccountId = MutableStateFlow<Int?>(null)
 
     private val _statusMsg = MutableStateFlow<String?>(null)
@@ -159,6 +169,63 @@ class SharkViewModel(
                 }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private fun currentOnlineRoomKey(): String {
+        val room = _activeRoom.value
+        return if (room != null && room.name.isNotBlank()) {
+            "room_${room.region}_${room.name}".replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(80)
+        } else {
+            "region_${settings.value.activeServerId}"
+        }
+    }
+
+    val activeRoomPlayers: StateFlow<List<com.example.firebase.CloudRoomPlayer>> =
+        kotlinx.coroutines.flow.combine(_firebaseUid, _activeRoom, _selectedMode) { uid, _, mode ->
+            Triple(uid, mode, currentOnlineRoomKey())
+        }.flatMapLatest { (uid, mode, roomKey) ->
+            val repo = cloudRepository
+            if (uid.isNullOrBlank() || repo == null || mode == GameMode.SINGLE_PLAYER) flowOf(emptyList())
+            else repo.observeRoomPlayers(roomKey)
+                .catch { error ->
+                    val fsError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsError == null && error is CancellationException) throw error
+                    emit(emptyList())
+                }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun syncRoomPresence(x: Float, y: Float, angleRad: Float, hp: Int, maxHp: Int, score: Int) {
+        val repo = cloudRepository ?: return
+        if (_firebaseUid.value.isNullOrBlank() || _selectedMode.value == GameMode.SINGLE_PLAYER) return
+        val acc = currentAccount.value ?: return
+        val roomKey = currentOnlineRoomKey()
+        val visibility = if (_activeRoom.value?.isPrivate == true) "PRIVATE" else "PUBLIC"
+        viewModelScope.launch {
+            repo.upsertRoomPresence(
+                roomId = roomKey,
+                roomVisibility = visibility,
+                displayName = acc.displayName.ifBlank { acc.username },
+                customTag = acc.customTag,
+                sharkId = acc.selectedSharkId,
+                x = x,
+                y = y,
+                angleRad = angleRad,
+                hp = hp,
+                maxHp = maxHp,
+                score = score
+            )
+        }
+    }
+
+    fun leaveOnlineRoomPresence() {
+        val repo = cloudRepository ?: return
+        if (_firebaseUid.value.isNullOrBlank()) return
+        val roomKey = currentOnlineRoomKey()
+        viewModelScope.launch {
+            repo.removeRoomPresence(roomKey)
+        }
+    }
 
     init {
         runCatching { Firebase.auth.addAuthStateListener(authStateListener) }

@@ -94,8 +94,8 @@ fun UpdateAvailableModal(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Rounded.SystemUpdate, contentDescription = null, tint = SharkEmerald, modifier = Modifier.size(28.dp))
                     Text(
-                        if (lang == "EN") "UPDATE v${update.versionName}" else "¡ACTUALIZACIÓN v${update.versionName}!",
-                        color = Color.White, fontFamily = SharkDisplayFont, fontSize = 18.sp
+                        if (lang == "EN") "NEW UPDATE v${update.versionName}" else "NUEVA ACTUALIZACIÓN v${update.versionName}",
+                        color = Color.White, fontFamily = SharkDisplayFont, fontSize = 17.sp
                     )
                 }
                 IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
@@ -103,9 +103,15 @@ fun UpdateAvailableModal(
                 }
             }
             Text(
+                if (lang == "EN") "Download the new available version" else "Descarga la nueva version disponible",
+                color = SharkGold,
+                fontFamily = SharkDisplayFont,
+                fontSize = 14.5.sp
+            )
+            Text(
                 update.notes.ifBlank {
-                    if (lang == "EN") "A new version of Shark Online is ready to download."
-                    else "Hay una nueva versión de Shark Online lista para descargar."
+                    if (lang == "EN") "Tap Download to get the latest Shark Online release."
+                    else "Nueva Actualizacion Disponible Ve y Descargalo para seguir jugando en línea."
                 },
                 color = Color(0xFFD6EEFF),
                 fontFamily = SharkHeadingFont,
