@@ -92,7 +92,8 @@ data class Particle(
     val maxLife: Float,
     val isRing: Boolean = false,
     val effectType: String = if (isRing) "RING" else "DOT",
-    val angle: Float = 0f
+    val angle: Float = 0f,
+    val emoji: String = ""
 )
 
 data class FloatingText(
@@ -114,7 +115,8 @@ data class LiveBoss(
     var phase: Float = 0f,
     var attackTimer: Float = 3f,
     var alive: Boolean = true,
-    var respawnTimer: Float = 0f
+    var respawnTimer: Float = 0f,
+    var venomTimer: Float = 0f
 )
 
 data class KillFeedEntry(

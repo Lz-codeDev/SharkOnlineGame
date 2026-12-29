@@ -72,6 +72,8 @@ class GameWorldState(
     var power1Cd: Float = 0f
     var power2Cd: Float = 0f
     private var attackHitCd: Float = 0f
+    private var venomTickAccum: Float = 0f
+    private val isPurpleVenomShark: Boolean get() = sharkSpec.id == "hammer_purple_venom"
 
     // Entities
     val fauna = mutableListOf<FaunaEntity>()
@@ -498,10 +500,15 @@ class GameWorldState(
         vy += sin(playerAngle) * lunge
         val rangeMult = if (sharkSpec.isGod) 1.35f else 1f
         val dmgMult = if (sharkSpec.isGod) 1.85f else 1.2f
-        applyBiteDamage(range = 135f * sharkSpec.scale * rangeMult, mult = dmgMult, venom = sharkSpec.isGod)
-        if (sharkSpec.isGod) {
-            hp = min(maxHp, hp + maxHp * 0.04f)
-            spawnRing(playerX + cos(playerAngle) * 75f, playerY + sin(playerAngle) * 75f, sharkSpec.accentColor, 95f)
+        val isVenomHit = sharkSpec.isGod || isPurpleVenomShark
+        applyBiteDamage(range = 135f * sharkSpec.scale * rangeMult, mult = dmgMult, venom = isVenomHit)
+        if (sharkSpec.isGod || isPurpleVenomShark) {
+            if (sharkSpec.isGod) hp = min(maxHp, hp + maxHp * 0.04f)
+            val fxColor = if (isPurpleVenomShark) Color(0xFFBB33FF) else sharkSpec.accentColor
+            spawnRing(playerX + cos(playerAngle) * 75f, playerY + sin(playerAngle) * 75f, fxColor, 105f)
+            if (isPurpleVenomShark) {
+                spawnBurst(playerX + cos(playerAngle) * 75f, playerY + sin(playerAngle) * 75f, Color(0xFFEA80FC), 10, 175f, "NEON_DROP")
+            }
         }
     }
 
@@ -533,10 +540,10 @@ class GameWorldState(
                 val boost = if (god) 860f else 520f
                 vx += cos(playerAngle) * boost
                 vy += sin(playerAngle) * boost
-                spawnBurst(playerX, playerY, if (god) sharkSpec.accentColor else power.accent, if (god) 32 else 18, if (god) 360f else 240f, "SPARK")
+                spawnRing(playerX, playerY, if (god) sharkSpec.accentColor else power.accent, if (god) 340f else 190f)
+                spawnRing(playerX, playerY, Color.White, if (god) 220f else 115f)
+                spawnBurst(playerX, playerY, if (god) sharkSpec.accentColor else power.accent, if (god) 34 else 22, if (god) 380f else 260f, "SPARK")
                 if (god) {
-                    spawnRing(playerX, playerY, sharkSpec.accentColor, 340f)
-                    spawnRing(playerX, playerY, Color.White, 220f)
                     applyAreaDamage(360f, damageStat * 2.4f, knockback = 520f)
                 }
             }
@@ -545,9 +552,13 @@ class GameWorldState(
                 dashTimer = if (god) 0.65f else 0.4f
                 vx += cos(playerAngle) * (if (god) 540f else 320f)
                 vy += sin(playerAngle) * (if (god) 540f else 320f)
-                applyBiteDamage(range = (if (god) 360f else 200f) * sharkSpec.scale, mult = if (god) 4.4f else 2.6f, venom = god)
-                spawnRing(playerX + cos(playerAngle) * 60f, playerY + sin(playerAngle) * 60f, if (god) sharkSpec.accentColor else power.accent, if (god) 250f else 110f)
-                spawnBurst(playerX + cos(playerAngle) * 65f, playerY + sin(playerAngle) * 65f, if (god) Color.White else power.accent, if (god) 22 else 14, 300f, "BOLT")
+                applyBiteDamage(range = (if (god) 360f else 200f) * sharkSpec.scale, mult = if (god) 4.4f else 2.6f, venom = god || isPurpleVenomShark)
+                val fxColor = if (isPurpleVenomShark) Color(0xFFBB33FF) else if (god) sharkSpec.accentColor else power.accent
+                val bx = playerX + cos(playerAngle) * 65f
+                val by = playerY + sin(playerAngle) * 65f
+                spawnRing(bx, by, fxColor, if (god) 265f else 145f)
+                spawnRing(bx, by, Color.White, if (god) 150f else 88f)
+                spawnBurst(bx, by, if (god) Color.White else fxColor, if (god) 26 else 18, 320f, "BOLT")
                 if (god) {
                     hp = min(maxHp, hp + maxHp * 0.16f)
                     applyAreaDamage(380f, damageStat * 2.2f, knockback = 420f)
@@ -555,60 +566,81 @@ class GameWorldState(
             }
             SpecialPower.TAIL_SLAM -> {
                 val r = if (god) 540f else 260f
-                spawnRing(playerX, playerY, if (god) sharkSpec.accentColor else power.accent, if (god) 460f else 240f)
-                spawnRing(playerX, playerY, Color.White, if (god) 340f else 155f)
-                spawnBurst(playerX, playerY, power.accent, if (god) 30 else 18, 340f, "SPARK")
+                val fxColor = if (god) sharkSpec.accentColor else power.accent
+                spawnRing(playerX, playerY, fxColor, if (god) 480f else 260f)
+                spawnRing(playerX, playerY, Color.White, if (god) 340f else 170f)
+                spawnRing(playerX, playerY, power.accent, if (god) 210f else 105f)
+                spawnBurst(playerX, playerY, fxColor, if (god) 34 else 22, 360f, "SPARK")
                 applyAreaDamage(r, damageStat * (if (god) 3.8f else 2.1f), knockback = if (god) 640f else 360f)
             }
             SpecialPower.SONIC_ROAR -> {
                 val r = if (god) 680f else 340f
-                spawnRing(playerX, playerY, if (god) sharkSpec.accentColor else power.accent, if (god) 560f else 320f)
-                spawnRing(playerX, playerY, Color.White, if (god) 400f else 220f)
-                spawnBurst(playerX, playerY, power.accent, 22, 320f, "BOLT")
+                val isAbyss = sharkSpec.id == "kraken_abyss_king"
+                val ringOuter = if (isAbyss) Color(0xFFD500F9) else if (god) sharkSpec.accentColor else power.accent
+                val ringMid = if (isAbyss) Color(0xFF00E5FF) else Color.White
+                spawnRing(playerX, playerY, ringOuter, if (god) 580f else 350f)
+                spawnRing(playerX, playerY, ringMid, if (god) 420f else 245f)
+                spawnRing(playerX, playerY, Color.White, if (god) 260f else 150f)
+                spawnBurst(playerX, playerY, ringMid, if (god) 32 else 24, 360f, "BOLT")
+                if (isAbyss) spawnBurst(playerX, playerY, Color(0xFFAA00FF), 22, 290f, "NEON_DROP")
                 applyAreaDamage(r, damageStat * (if (god) 3.5f else 1.9f), knockback = if (god) 680f else 420f, freeze = god)
             }
             SpecialPower.ICE_FREEZE -> {
                 val r = if (god) 700f else 340f
-                spawnRing(playerX, playerY, if (god) sharkSpec.accentColor else power.accent, if (god) 580f else 340f)
-                spawnRing(playerX, playerY, Color(0xFFE0FFFF), if (god) 390f else 210f)
-                spawnBurst(playerX, playerY, Color(0xFFE0FFFF), if (god) 42 else 26, if (god) 420f else 300f, "BOLT")
+                val fxOuter = if (god) sharkSpec.accentColor else Color(0xFF00E5FF)
+                spawnRing(playerX, playerY, fxOuter, if (god) 600f else 370f)
+                spawnRing(playerX, playerY, Color(0xFF80E5FF), if (god) 430f else 250f)
+                spawnRing(playerX, playerY, Color(0xFFE0FFFF), if (god) 260f else 145f)
+                spawnBurst(playerX, playerY, Color(0xFFE0FFFF), if (god) 46 else 30, if (god) 430f else 330f, "BOLT")
+                spawnBurst(playerX, playerY, Color(0xFF00B8D4), 18, 280f, "SPARK")
                 applyAreaDamage(r, damageStat * (if (god) 3.1f else 1.5f), freeze = true)
             }
             SpecialPower.FIRE_BREATH -> {
                 val spread = if (god) -4..4 else -2..2
+                val isDemon = sharkSpec.id == "demon_hell_shark"
+                val fireMain = if (isDemon) Color(0xFFFF1744) else if (god) sharkSpec.accentColor else Color(0xFFFF6D00)
+                spawnRing(playerX + cos(playerAngle) * 55f, playerY + sin(playerAngle) * 55f, fireMain, if (god) 290f else 185f)
+                spawnRing(playerX + cos(playerAngle) * 55f, playerY + sin(playerAngle) * 55f, Color(0xFFFFD600), if (god) 180f else 110f)
                 for (i in spread) {
                     val a = playerAngle + i * (if (god) 0.12f else 0.14f)
                     projectiles.add(
                         Projectile(
                             x = playerX + cos(a) * 75f,
                             y = playerY + sin(a) * 75f,
-                            vx = cos(a) * (if (god) 820f else 640f),
-                            vy = sin(a) * (if (god) 820f else 640f),
+                            vx = cos(a) * (if (god) 860f else 660f),
+                            vy = sin(a) * (if (god) 860f else 660f),
                             damage = damageStat * (if (god) 2.5f else 1.35f),
                             fromPlayer = true,
-                            color = if (god) sharkSpec.accentColor else Color(0xFFFF6D00),
-                            life = if (god) 1.6f else 1.1f,
-                            radius = if (god) 13f else 10f
+                            color = fireMain,
+                            life = if (god) 1.65f else 1.15f,
+                            radius = if (god) 14f else 11f
                         )
                     )
                 }
-                spawnBurst(playerX + cos(playerAngle) * 55f, playerY + sin(playerAngle) * 55f, if (god) sharkSpec.accentColor else Color(0xFFFFAB00), if (god) 28 else 16, if (god) 310f else 210f, "SPARK")
+                spawnBurst(playerX + cos(playerAngle) * 55f, playerY + sin(playerAngle) * 55f, Color(0xFFFFAB00), if (god) 34 else 22, if (god) 340f else 240f, "SPARK")
+                if (isDemon) spawnBurst(playerX + cos(playerAngle) * 55f, playerY + sin(playerAngle) * 55f, Color(0xFFFF1744), 20, 300f, "NEON_DROP")
             }
             SpecialPower.VENOM_BITE -> {
-                venomBuffTimer = if (god) 12f else 6f
+                venomBuffTimer = if (god || isPurpleVenomShark) 12f else 6f
                 biteTimer = 0.55f
-                applyBiteDamage(range = (if (god) 340f else 175f) * sharkSpec.scale, mult = if (god) 3.6f else 1.9f, venom = true)
-                spawnRing(playerX, playerY, power.accent, if (god) 420f else 190f)
-                if (god) {
-                    applyAreaDamage(480f, damageStat * 2.4f, knockback = 360f)
+                val vOuter = if (isPurpleVenomShark) Color(0xFFAA00FF) else power.accent
+                val vInner = if (isPurpleVenomShark) Color(0xFFEA80FC) else Color(0xFFCCFF90)
+                applyBiteDamage(range = (if (god || isPurpleVenomShark) 360f else 190f) * sharkSpec.scale, mult = if (god) 3.6f else 1.9f, venom = true)
+                spawnRing(playerX, playerY, vOuter, if (god || isPurpleVenomShark) 440f else 210f)
+                spawnRing(playerX, playerY, vInner, if (god || isPurpleVenomShark) 270f else 125f)
+                if (god || isPurpleVenomShark) {
+                    applyAreaDamage(480f, damageStat * (if (god) 2.4f else 1.35f), knockback = 360f)
                 }
-                spawnBurst(playerX, playerY, power.accent, if (god) 30 else 18, if (god) 290f else 210f, "BOLT")
+                spawnBurst(playerX, playerY, vOuter, if (god || isPurpleVenomShark) 34 else 22, if (god || isPurpleVenomShark) 320f else 230f, "NEON_DROP")
+                spawnBurst(playerX, playerY, vInner, 18, 250f, "BOLT")
             }
             SpecialPower.SHIELD -> {
                 shieldTimer = if (god) 12.5f else 6.5f
                 hp = min(maxHp, hp + maxHp * (if (god) 0.55f else 0.2f))
-                spawnRing(playerX, playerY, if (god) sharkSpec.accentColor else power.accent, if (god) 320f else 170f)
-                spawnBurst(playerX, playerY, Color(0xFFB3FFFF), 16, 220f, "BOLT")
+                val fxColor = if (god) sharkSpec.accentColor else power.accent
+                spawnRing(playerX, playerY, fxColor, if (god) 340f else 190f)
+                spawnRing(playerX, playerY, Color(0xFFB3FFFF), if (god) 210f else 115f)
+                spawnBurst(playerX, playerY, Color(0xFFB3FFFF), 22, 240f, "BOLT")
                 if (god) {
                     applyAreaDamage(420f, damageStat * 2.2f, knockback = 480f)
                 }
@@ -636,15 +668,22 @@ class GameWorldState(
         rivals.forEach { r ->
             if (wrapDist(biteX, biteY, r.x, r.y) < range + 55f) {
                 r.hp -= dmg
-                if (venom || venomBuffTimer > 0f) r.venomTimer = 4f
-                spawnFloatText(r.x, r.y - 34f, "-${dmg.toInt()}", Color(0xFFFF5252))
+                if (venom || venomBuffTimer > 0f || isPurpleVenomShark) {
+                    r.venomTimer = if (isPurpleVenomShark) 7.5f else 4.5f
+                    if (isPurpleVenomShark) spawnBurst(r.x, r.y, Color(0xFFBB33FF), 10, 160f, "NEON_DROP")
+                }
+                spawnFloatText(r.x, r.y - 34f, "-${dmg.toInt()}", if (isPurpleVenomShark) Color(0xFFEA80FC) else Color(0xFFFF5252))
                 if (r.hp <= 0f) onKillRival(r)
             }
         }
         bosses.forEach { b ->
             if (b.alive && wrapDist(biteX, biteY, b.x, b.y) < range + 125f) {
                 b.hp -= dmg
-                spawnFloatText(b.x, b.y - 60f, "-${dmg.toInt()}", Color(0xFFFFC933))
+                if (venom || venomBuffTimer > 0f || isPurpleVenomShark) {
+                    b.venomTimer = if (isPurpleVenomShark) 7.5f else 4.5f
+                    if (isPurpleVenomShark) spawnBurst(b.x, b.y, Color(0xFFBB33FF), 12, 180f, "NEON_DROP")
+                }
+                spawnFloatText(b.x, b.y - 60f, "-${dmg.toInt()}", if (isPurpleVenomShark) Color(0xFFEA80FC) else Color(0xFFFFC933))
                 if (b.hp <= 0f) onKillBoss(b)
             }
         }
@@ -668,19 +707,25 @@ class GameWorldState(
             if (d < radius) {
                 r.hp -= dmg
                 if (freeze) r.freezeTimer = if (sharkSpec.isGod) 8.0f else 4.0f
+                if (venomBuffTimer > 0f || isPurpleVenomShark) {
+                    r.venomTimer = if (isPurpleVenomShark) 7.5f else 4.5f
+                }
                 if (knockback > 0f && d > 1f) {
                     val ang = atan2(r.y - playerY, signedWrapDx(playerX, r.x))
                     r.vx += cos(ang) * knockback
                     r.vy += sin(ang) * knockback
                 }
-                spawnFloatText(r.x, r.y - 30f, "-${dmg.toInt()}", Color(0xFF80E5FF))
+                spawnFloatText(r.x, r.y - 30f, "-${dmg.toInt()}", if (isPurpleVenomShark) Color(0xFFEA80FC) else Color(0xFF80E5FF))
                 if (r.hp <= 0f) onKillRival(r)
             }
         }
         bosses.forEach { b ->
             if (b.alive && wrapDist(playerX, playerY, b.x, b.y) < radius + 80f) {
                 b.hp -= dmg
-                spawnFloatText(b.x, b.y - 70f, "-${dmg.toInt()}", Color(0xFFFFC933))
+                if (venomBuffTimer > 0f || isPurpleVenomShark) {
+                    b.venomTimer = if (isPurpleVenomShark) 7.5f else 4.5f
+                }
+                spawnFloatText(b.x, b.y - 70f, "-${dmg.toInt()}", if (isPurpleVenomShark) Color(0xFFEA80FC) else Color(0xFFFFC933))
                 if (b.hp <= 0f) onKillBoss(b)
             }
         }
@@ -783,6 +828,9 @@ class GameWorldState(
         dashTimer = (dashTimer - dt).coerceAtLeast(0f)
         venomBuffTimer = (venomBuffTimer - dt).coerceAtLeast(0f)
         attackHitCd = (attackHitCd - dt).coerceAtLeast(0f)
+        venomTickAccum += dt
+        val doVenomTick = venomTickAccum >= 0.65f
+        if (doVenomTick) venomTickAccum = 0f
         screenShake = (screenShake - dt * 28f).coerceAtLeast(0f)
 
         // Ranked / Multi timer
@@ -836,30 +884,83 @@ class GameWorldState(
         val biome = GameCatalog.biomeAt(playerX)
         sound.setBiome(biome.id)
 
-        // Trail particles
-        val spawnChance = if (dashTimer > 0f) 0.9f else 0.42f
+        // Rich Trail particles matching equipped trail (Common, Rare, Legendary, Mythic, OP & Emoji!)
+        val trailSpec = TrailRenderer.styleFor(account.selectedTrailId)
+        val spawnChance = ((if (dashTimer > 0f) 0.92f else 0.56f) * trailSpec.intensity.coerceAtMost(1.55f)).coerceAtMost(0.98f)
         if (inWater && Random.nextFloat() < spawnChance) {
-            val trailColor = when (account.selectedTrailId) {
-                "fire_trail" -> if (Random.nextBoolean()) Color(0xFFFF5722) else Color(0xFFFFD600)
-                "ice_trail" -> Color(0xFFB3FFFF)
-                "gold_trail" -> Color(0xFFFFD54F)
-                "cyber_trail" -> if (Random.nextBoolean()) Color(0xFF00E5FF) else Color(0xFFFF2BD6)
-                else -> Color(0xAAE0F7FA)
+            val tailX = playerX - cos(playerAngle) * 76f * sharkSpec.scale
+            val tailY = playerY - sin(playerAngle) * 76f * sharkSpec.scale
+            val jitterX = tailX + (Random.nextFloat() - 0.5f) * 28f * sharkSpec.scale
+            val jitterY = tailY + (Random.nextFloat() - 0.5f) * 22f * sharkSpec.scale
+            val backVx = -cos(playerAngle) * (40f + Random.nextFloat() * 55f)
+            val backVy = -sin(playerAngle) * (40f + Random.nextFloat() * 55f) - 22f
+            val pickCol = when (Random.nextInt(3)) {
+                0 -> trailSpec.primary
+                1 -> trailSpec.secondary
+                else -> trailSpec.tertiary
             }
-            val tailX = playerX - cos(playerAngle) * 70f * sharkSpec.scale
-            val tailY = playerY - sin(playerAngle) * 70f * sharkSpec.scale
-            addParticle(
-                Particle(
-                    x = tailX + Random.nextFloat() * 14f - 7f,
-                    y = tailY + Random.nextFloat() * 14f - 7f,
-                    vx = Random.nextFloat() * 30f - 15f,
-                    vy = -40f - Random.nextFloat() * 45f,
-                    radius = if (dashTimer > 0f) 6f else 4f,
-                    color = trailColor,
-                    life = 0.7f,
-                    maxLife = 0.7f
+            val sizeBoost = if (dashTimer > 0f) 1.35f else 1f
+            when (trailSpec.kind) {
+                "BUBBLE" -> addParticle(
+                    Particle(jitterX, jitterY, backVx * 0.5f, backVy - 28f, (5.5f + Random.nextFloat() * 4f) * sizeBoost, pickCol, 0.78f, 0.78f, effectType = "BUBBLE_RING")
                 )
-            )
+                "FIRE" -> addParticle(
+                    Particle(jitterX, jitterY, backVx, backVy - 20f, (7.5f + Random.nextFloat() * 5f) * sizeBoost, pickCol, 0.62f, 0.62f, effectType = "FLAME", angle = playerAngle + PI.toFloat())
+                )
+                "ICE" -> addParticle(
+                    Particle(jitterX, jitterY, backVx * 0.7f, backVy, (6.5f + Random.nextFloat() * 4.5f) * sizeBoost, pickCol, 0.78f, 0.78f, effectType = "CRYSTAL", angle = Random.nextFloat() * 6.28f)
+                )
+                "TOXIC" -> addParticle(
+                    Particle(jitterX, jitterY, backVx * 0.6f, backVy - 16f, (6.5f + Random.nextFloat() * 4f) * sizeBoost, pickCol, 0.72f, 0.72f, effectType = "NEON_DROP", angle = playerAngle + PI.toFloat())
+                )
+                "ELECTRIC" -> addParticle(
+                    Particle(jitterX, jitterY, backVx * 1.15f, backVy, (7f + Random.nextFloat() * 4.5f) * sizeBoost, pickCol, 0.48f, 0.48f, effectType = "SPARK", angle = playerAngle + PI.toFloat() + (Random.nextFloat() - 0.5f) * 0.9f)
+                )
+                "GOLD" -> addParticle(
+                    Particle(jitterX, jitterY, backVx * 0.65f, backVy - 12f, (6.5f + Random.nextFloat() * 4f) * sizeBoost, pickCol, 0.85f, 0.85f, effectType = "STAR", angle = Random.nextFloat() * 6.28f)
+                )
+                "SAKURA" -> addParticle(
+                    Particle(jitterX, jitterY, backVx * 0.45f, backVy - 10f, (6f + Random.nextFloat() * 3.5f) * sizeBoost, pickCol, 1.05f, 1.05f, effectType = "PETAL", angle = Random.nextFloat() * 6.28f)
+                )
+                "CYBER" -> {
+                    val fx = if (Random.nextBoolean()) "SPARK" else "CRYSTAL"
+                    addParticle(Particle(jitterX, jitterY, backVx, backVy, (6.5f + Random.nextFloat() * 4.5f) * sizeBoost, pickCol, 0.62f, 0.62f, effectType = fx, angle = playerAngle + PI.toFloat()))
+                }
+                "VOID" -> addParticle(
+                    Particle(jitterX, jitterY, backVx * 0.5f, backVy, (7.5f + Random.nextFloat() * 4.5f) * sizeBoost, trailSpec.secondary, 0.8f, 0.8f, effectType = "VOID_ORB")
+                )
+                "GALAXY" -> {
+                    val fx = if (Random.nextFloat() < 0.65f) "STAR" else "NEON_DROP"
+                    addParticle(Particle(jitterX, jitterY, backVx * 0.6f, backVy, (7f + Random.nextFloat() * 5f) * sizeBoost, pickCol, 0.9f, 0.9f, effectType = fx, angle = Random.nextFloat() * 6.28f))
+                }
+                "INFERNO_OP" -> {
+                    addParticle(Particle(jitterX, jitterY, backVx * 1.1f, backVy - 18f, (9.5f + Random.nextFloat() * 5.5f) * sizeBoost, pickCol, 0.68f, 0.68f, effectType = "FLAME", angle = playerAngle + PI.toFloat()))
+                    val ringChance = if (dashTimer > 0f) 0.35f else 0.14f
+                    if (Random.nextFloat() < ringChance) {
+                        spawnRing(tailX, tailY, trailSpec.primary, 95f * sharkSpec.scale)
+                    }
+                }
+                "OMEGA_OP" -> {
+                    val fx = if (Random.nextFloat() < 0.6f) "STAR" else "SPARK"
+                    addParticle(Particle(jitterX, jitterY, backVx * 0.85f, backVy, (9f + Random.nextFloat() * 5.5f) * sizeBoost, pickCol, 0.85f, 0.85f, effectType = fx, angle = Random.nextFloat() * 6.28f))
+                    val ringChance = if (dashTimer > 0f) 0.38f else 0.16f
+                    if (Random.nextFloat() < ringChance) {
+                        spawnRing(tailX, tailY, pickCol, 110f * sharkSpec.scale)
+                    }
+                }
+                "EMOJI" -> {
+                    val emChance = if (dashTimer > 0f) 0.72f else 0.42f
+                    if (trailSpec.emojis.isNotEmpty() && Random.nextFloat() < emChance) {
+                        val em = trailSpec.emojis.random()
+                        addParticle(
+                            Particle(jitterX, jitterY, backVx * 0.55f, backVy - 24f, (24f + Random.nextFloat() * 10f) * sizeBoost, pickCol, 0.98f, 0.98f, effectType = "EMOJI", emoji = em)
+                        )
+                    }
+                    if (Random.nextFloat() < 0.45f) {
+                        addParticle(Particle(jitterX, jitterY, backVx * 0.45f, backVy, 5.5f * sizeBoost, pickCol, 0.65f, 0.65f, effectType = "STAR", angle = Random.nextFloat() * 6.28f))
+                    }
+                }
+            }
         }
 
         // Bite contact eating while swimming
@@ -942,9 +1043,20 @@ class GameWorldState(
 
             if (r.venomTimer > 0f) {
                 r.venomTimer -= dt
-                r.hp -= (if (sharkSpec.isGod) 48f else 12f) * dt
-                if (Random.nextFloat() < 0.22f) {
-                    addParticle(Particle(r.x + (Random.nextFloat() - 0.5f) * 40f, r.y + (Random.nextFloat() - 0.5f) * 26f, 0f, -45f, 5f, Color(0xFF76FF03), 0.5f, 0.5f, effectType = "DOT"))
+                val isPurple = isPurpleVenomShark
+                val venomPerSec = when {
+                    isPurple -> (damageStat * 0.08f).coerceAtLeast(160f)
+                    sharkSpec.isGod -> 95f
+                    else -> 24f
+                }
+                r.hp -= venomPerSec * dt
+                val vCol = if (isPurple) Color(0xFFCC44FF) else Color(0xFF76FF03)
+                if (Random.nextFloat() < if (isPurple) 0.36f else 0.22f) {
+                    addParticle(Particle(r.x + (Random.nextFloat() - 0.5f) * 44f, r.y + (Random.nextFloat() - 0.5f) * 28f, (Random.nextFloat() - 0.5f) * 24f, -55f, if (isPurple) 6.5f else 5f, vCol, 0.55f, 0.55f, effectType = "NEON_DROP"))
+                }
+                if (doVenomTick) {
+                    val tickDmg = (venomPerSec * 0.65f).toInt()
+                    spawnFloatText(r.x + (Random.nextFloat() - 0.5f) * 24f, r.y - 44f, "-$tickDmg 🧪", if (isPurple) Color(0xFFEA80FC) else Color(0xFFCCFF90))
                 }
                 if (r.hp <= 0f) {
                     onKillRival(r)
@@ -1109,7 +1221,10 @@ class GameWorldState(
                 val rDmg = if (dashTimer > 0f || biteTimer > 0f) damageStat * 1.15f else damageStat * 0.65f
                 if (r.shieldTimer <= 0f) {
                     r.hp -= rDmg
-                    spawnFloatText(r.x, r.y - 30f, "-${rDmg.toInt()}", Color(0xFFFF8A80))
+                    if (isPurpleVenomShark || venomBuffTimer > 0f) {
+                        r.venomTimer = if (isPurpleVenomShark) 7.5f else 4.5f
+                    }
+                    spawnFloatText(r.x, r.y - 30f, "-${rDmg.toInt()}", if (isPurpleVenomShark) Color(0xFFEA80FC) else Color(0xFFFF8A80))
                 } else {
                     spawnBurst(r.x, r.y, Color(0xFF00E5FF), 8, 160f, "BOLT")
                 }
@@ -1128,9 +1243,32 @@ class GameWorldState(
                 b.respawnTimer -= dt
                 if (b.respawnTimer <= 0f) {
                     b.hp = b.maxHp
+                    b.venomTimer = 0f
                     b.alive = true
                 }
                 return@forEach
+            }
+            if (b.venomTimer > 0f) {
+                b.venomTimer -= dt
+                val isPurple = isPurpleVenomShark
+                val venomPerSec = when {
+                    isPurple -> (damageStat * 0.08f).coerceAtLeast(160f)
+                    sharkSpec.isGod -> 95f
+                    else -> 28f
+                }
+                b.hp -= venomPerSec * dt
+                val vCol = if (isPurple) Color(0xFFCC44FF) else Color(0xFF76FF03)
+                if (Random.nextFloat() < if (isPurple) 0.4f else 0.25f) {
+                    addParticle(Particle(b.x + (Random.nextFloat() - 0.5f) * 90f, b.y + (Random.nextFloat() - 0.5f) * 55f, (Random.nextFloat() - 0.5f) * 30f, -65f, 7.5f, vCol, 0.6f, 0.6f, effectType = "NEON_DROP"))
+                }
+                if (doVenomTick) {
+                    val tickDmg = (venomPerSec * 0.65f).toInt()
+                    spawnFloatText(b.x + (Random.nextFloat() - 0.5f) * 40f, b.y - 82f, "-$tickDmg 🧪", if (isPurple) Color(0xFFEA80FC) else Color(0xFFCCFF90))
+                }
+                if (b.hp <= 0f) {
+                    onKillBoss(b)
+                    return@forEach
+                }
             }
             b.phase += dt * 1.4f
             val spec = GameCatalog.bossById(b.bossId)
@@ -1182,6 +1320,7 @@ class GameWorldState(
                 rivals.forEach { r ->
                     if (!hit && wrapDist(p.x, p.y, r.x, r.y) < 62f) {
                         r.hp -= p.damage
+                        if (isPurpleVenomShark || venomBuffTimer > 0f) r.venomTimer = if (isPurpleVenomShark) 7.5f else 4.5f
                         spawnBurst(p.x, p.y, p.color, 8, 150f)
                         if (r.hp <= 0f) onKillRival(r)
                         hit = true
@@ -1190,6 +1329,7 @@ class GameWorldState(
                 bosses.forEach { b ->
                     if (!hit && b.alive && wrapDist(p.x, p.y, b.x, b.y) < 110f) {
                         b.hp -= p.damage
+                        if (isPurpleVenomShark || venomBuffTimer > 0f) b.venomTimer = if (isPurpleVenomShark) 7.5f else 4.5f
                         spawnBurst(p.x, p.y, p.color, 10, 180f)
                         if (b.hp <= 0f) onKillBoss(b)
                         hit = true

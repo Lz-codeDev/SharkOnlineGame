@@ -201,11 +201,11 @@ class SharkRepository(private val db: SharkDatabase) {
         if (roomDao.count() == 0) {
             roomDao.insertAllIgnore(
                 listOf(
-                    GameRoomEntity(name = "Arena Tiburón Pro", region = "EU-Oeste", biomeId = "coral", mode = "MULTIPLAYER", maxPlayers = 16, currentPlayers = 11, hostName = "SharkOnline"),
-                    GameRoomEntity(name = "Duelo Ranked 1v1", region = "LATAM-Sur", biomeId = "ocean", mode = "RANKED", maxPlayers = 2, currentPlayers = 1, hostName = "LaReinaDelMar"),
-                    GameRoomEntity(name = "Caos Volcánico", region = "NA-Este", biomeId = "volcano", mode = "MULTIPLAYER", maxPlayers = 24, currentPlayers = 18, hostName = "ShadowJaws"),
-                    GameRoomEntity(name = "Expedición Polo Norte", region = "ASIA-Norte", biomeId = "arctic", mode = "SINGLE_PLAYER", maxPlayers = 8, currentPlayers = 5, hostName = "Marina_22"),
-                    GameRoomEntity(name = "Sala Privada VIP", region = "OCEANIA-Pro", biomeId = "islands", mode = "MULTIPLAYER", maxPlayers = 12, currentPlayers = 6, isPrivate = true, roomCode = "SHK-777", hostName = "SharkDev")
+                    GameRoomEntity(name = "Arena Tiburón Pro", region = "EU-Oeste", biomeId = "coral", mode = "MULTIPLAYER", maxPlayers = 16, currentPlayers = 0, hostName = "SharkOnline"),
+                    GameRoomEntity(name = "Duelo Ranked 1v1", region = "LATAM-Sur", biomeId = "ocean", mode = "RANKED", maxPlayers = 2, currentPlayers = 0, hostName = "LaReinaDelMar"),
+                    GameRoomEntity(name = "Caos Volcánico", region = "NA-Este", biomeId = "volcano", mode = "MULTIPLAYER", maxPlayers = 24, currentPlayers = 0, hostName = "ShadowJaws"),
+                    GameRoomEntity(name = "Expedición Polo Norte (BOTS)", region = "ASIA-Norte", biomeId = "arctic", mode = "SINGLE_PLAYER", maxPlayers = 8, currentPlayers = 5, hostName = "Marina_22"),
+                    GameRoomEntity(name = "Sala Privada VIP", region = "OCEANIA-Pro", biomeId = "islands", mode = "MULTIPLAYER", maxPlayers = 12, currentPlayers = 0, isPrivate = true, roomCode = "SHK-777", hostName = "SharkDev")
                 )
             )
         }
@@ -599,17 +599,12 @@ class SharkRepository(private val db: SharkDatabase) {
     suspend fun buyCosmetic(accountId: Int, item: ShopCosmetic, useGems: Boolean): ActionResult {
         val acc = accountDao.findById(accountId) ?: return ActionResult.Error("Cuenta no encontrada.")
         if (item.category == "BOOSTER") {
-            val updated = if (useGems) {
-                if (acc.gems < item.priceGems) return ActionResult.Error("Gemas insuficientes.")
-                acc.copy(gems = acc.gems - item.priceGems)
-            } else {
-                if (acc.coins < item.priceCoins) return ActionResult.Error("Monedas insuficientes.")
-                acc.copy(coins = acc.coins - item.priceCoins)
-            }
+            if (acc.gems < item.priceGems) return ActionResult.Error("Necesitas ${item.priceGems} gemas.")
+            val updated = acc.copy(gems = acc.gems - item.priceGems)
             val map = GameCatalog.parseBoosters(acc.activeBoostersCsv).toMutableMap()
             map[item.id] = (map[item.id] ?: 0) + 1
             accountDao.update(updated.copy(activeBoostersCsv = GameCatalog.serializeBoosters(map)))
-            return ActionResult.Success("+1 ${item.nameEs}")
+            return ActionResult.Success("+1 ${item.nameEs} (-${item.priceGems} gemas)")
         }
 
         val currentCsv = when (item.category) {

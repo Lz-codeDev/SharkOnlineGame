@@ -81,7 +81,7 @@ fun GlossyMenuButton(
         // Glossy top highlight strip
         Box(
             modifier = Modifier
-                .fillMaxSize()
+                .matchParentSize()
                 .padding(bottom = height * 0.52f)
                 .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.36f), Color.Transparent)))
         )

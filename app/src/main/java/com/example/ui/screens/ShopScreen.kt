@@ -724,19 +724,26 @@ fun ShopScreen(
                     else -> ""
                 }
                 val boosterQty = GameCatalog.parseBoosters(account.activeBoostersCsv)
+                val cosmeticListState = androidx.compose.runtime.key(tab) { rememberLazyListState() }
 
-                LazyColumn(
-                    modifier = Modifier.fillMaxWidth().weight(1f),
-                    contentPadding = PaddingValues(bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(list, key = { it.id }) { item ->
+                Column(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                    Row(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                        LazyColumn(
+                            state = cosmeticListState,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .testTag("shop_cosmetics_list"),
+                            contentPadding = PaddingValues(bottom = 16.dp, end = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(list, key = { it.id }) { item ->
                         val owned = unlockedSet.contains(item.id)
                         val equipped = equippedId == item.id
                         val qty = boosterQty[item.id] ?: 0
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(14.dp))
@@ -744,30 +751,75 @@ fun ShopScreen(
                                 .border(1.5.dp, if (equipped) SharkEmerald else GlassPanelBorder, RoundedCornerShape(14.dp))
                                 .padding(horizontal = 14.dp, vertical = 10.dp)
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                val rColor = if (item.rarity.isNotBlank()) com.example.game.TrailRenderer.rarityColor(item.rarity) else Color.White
                                 Box(
                                     modifier = Modifier
                                         .size(46.dp)
                                         .clip(CircleShape)
                                         .background(Brush.linearGradient(listOf(item.colorPrimary, item.colorSecondary)))
-                                        .border(2.dp, Color.White, CircleShape)
-                                )
+                                        .border(if (item.rarity == "OP" || item.rarity == "MÍTICA") 2.6.dp else 2.dp, rColor, CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (item.previewEmoji.isNotBlank()) {
+                                        Text(item.previewEmoji, fontSize = 20.sp)
+                                    }
+                                }
                                 Spacer(Modifier.width(12.dp))
                                 Column {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(
+                                            (if (lang == "EN") item.nameEn else item.nameEs) + if (qty > 0) " (×$qty)" else "",
+                                            color = Color.White, fontFamily = SharkDisplayFont, fontSize = 14.5.sp,
+                                            maxLines = 1
+                                        )
+                                        if (item.rarity.isNotBlank()) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .background(rColor.copy(alpha = 0.2f))
+                                                    .border(1.dp, rColor, RoundedCornerShape(6.dp))
+                                                    .padding(horizontal = 5.dp, vertical = 1.dp)
+                                            ) {
+                                                Text(
+                                                    item.rarity,
+                                                    color = rColor,
+                                                    fontSize = 8.5.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+                                    }
                                     Text(
-                                        (if (lang == "EN") item.nameEn else item.nameEs) + if (qty > 0) " (×$qty)" else "",
-                                        color = Color.White, fontFamily = SharkDisplayFont, fontSize = 15.sp
+                                        if (lang == "EN") item.descEn else item.descEs,
+                                        color = TextSecondary, fontSize = 11.sp,
+                                        maxLines = 2
                                     )
-                                    Text(if (lang == "EN") item.descEn else item.descEs, color = TextSecondary, fontSize = 11.sp)
                                 }
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (owned && tab != "BOOSTER") {
+                                if (tab == "BOOSTER") {
+                                    GlossyMenuButton(
+                                        text = "💎 ${formatNumber(item.priceGems)} ${if (lang == "EN") "GEMS" else "GEMAS"}",
+                                        topColor = SharkCyan,
+                                        bottomColor = SharkCyanDark,
+                                        height = 42.dp,
+                                        fontSize = 12.sp,
+                                        modifier = Modifier.width(136.dp),
+                                        testTag = "buy_booster_${item.id}",
+                                        onClick = { onBuyCosmetic(item, true) }
+                                    )
+                                } else if (owned) {
                                     GlossyMenuButton(
                                         text = if (equipped) (if (lang == "EN") "EQUIPPED" else "EQUIPADO") else (if (lang == "EN") "EQUIP" else "EQUIPAR"),
                                         topColor = if (equipped) Color(0xFF455A64) else SharkEmerald,
                                         bottomColor = if (equipped) Color(0xFF263238) else SharkEmeraldDark,
                                         height = 42.dp, fontSize = 12.sp,
+                                        modifier = Modifier.width(126.dp),
                                         onClick = { onBuyCosmetic(item, false) }
                                     )
                                 } else {
@@ -775,15 +827,90 @@ fun ShopScreen(
                                         text = "🪙 ${formatNumber(item.priceCoins)}",
                                         topColor = SharkGold, bottomColor = SharkGoldDark,
                                         height = 42.dp, fontSize = 12.sp,
+                                        modifier = Modifier.width(114.dp),
                                         onClick = { onBuyCosmetic(item, false) }
                                     )
                                     GlossyMenuButton(
                                         text = "💎 ${item.priceGems}",
                                         topColor = SharkCyan, bottomColor = SharkCyanDark,
                                         height = 42.dp, fontSize = 12.sp,
+                                        modifier = Modifier.width(96.dp),
                                         onClick = { onBuyCosmetic(item, true) }
                                     )
                                 }
+                            }
+                            }
+                        }
+                        }
+
+                        // Visible Vertical Scrollbar Track & Thumb for SKINS / ESTELAS / DECORS / EXTRAS
+                        val totalItems = list.size.coerceAtLeast(1)
+                        val firstIdx = cosmeticListState.firstVisibleItemIndex.toFloat()
+                        val maxScrollIndex = (totalItems - 3).coerceAtLeast(1)
+                        val thumbFraction = (firstIdx / maxScrollIndex).coerceIn(0f, 1f)
+                        Canvas(
+                            modifier = Modifier
+                                .width(10.dp)
+                                .fillMaxHeight()
+                                .padding(vertical = 4.dp)
+                        ) {
+                            drawRoundRect(Color(0x55FFFFFF), cornerRadius = CornerRadius(5f, 5f))
+                            val thumbH = (size.height * (3f / totalItems).coerceIn(0.18f, 0.72f)).coerceAtLeast(28f)
+                            val thumbY = (size.height - thumbH) * thumbFraction
+                            drawRoundRect(
+                                color = SharkCyan,
+                                topLeft = Offset(0f, thumbY),
+                                size = Size(size.width, thumbH),
+                                cornerRadius = CornerRadius(5f, 5f)
+                            )
+                        }
+                    }
+
+                    // Quick SUBIR / BAJAR buttons under the list
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(34.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(Color(0xCC063256))
+                                .border(1.2.dp, SharkCyan, RoundedCornerShape(9.dp))
+                                .clickable {
+                                    scope.launch {
+                                        val target = (cosmeticListState.firstVisibleItemIndex - 3).coerceAtLeast(0)
+                                        cosmeticListState.animateScrollToItem(target)
+                                    }
+                                }
+                                .testTag("shop_cosmetics_scroll_up")
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Up", tint = SharkCyan, modifier = Modifier.size(18.dp))
+                                Text(if (lang == "EN") "SCROLL UP" else "SUBIR", color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(34.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(Color(0xCC063256))
+                                .border(1.2.dp, SharkCyan, RoundedCornerShape(9.dp))
+                                .clickable {
+                                    scope.launch {
+                                        val target = (cosmeticListState.firstVisibleItemIndex + 3).coerceAtMost(list.lastIndex.coerceAtLeast(0))
+                                        cosmeticListState.animateScrollToItem(target)
+                                    }
+                                }
+                                .testTag("shop_cosmetics_scroll_down")
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Down", tint = SharkCyan, modifier = Modifier.size(18.dp))
+                                Text(if (lang == "EN") "SCROLL DOWN" else "BAJAR", color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }

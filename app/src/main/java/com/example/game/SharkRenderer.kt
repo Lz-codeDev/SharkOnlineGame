@@ -15,10 +15,13 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -40,7 +43,11 @@ fun sharkDrawableRes(sharkId: String): Int = when (sharkId) {
     "ice", "god_odin" -> R.drawable.spr_shark_ice
     "golden", "god_ra", "megagod_phoenix" -> R.drawable.spr_shark_golden
     "cyber", "cyber_god", "god_cronos", "megagod_galaxy_titan" -> R.drawable.spr_shark_cyber
-    "creator_boss_sovereign" -> R.drawable.spr_shark_megalodon
+    "hammer_purple_venom" -> R.drawable.spr_shark_venom_hammer
+    "leviathan_crystal" -> R.drawable.spr_shark_crystal_leviathan
+    "kraken_abyss_king" -> R.drawable.spr_shark_abyss_kraken
+    "demon_hell_shark" -> R.drawable.spr_shark_hell_demon
+    "creator_boss_sovereign" -> R.drawable.spr_shark_hell_demon
     else -> R.drawable.spr_shark_white
 }
 
@@ -66,7 +73,9 @@ object SharkSpriteCache {
             "god_poseidon", "god_zeus", "god_hades", "god_ares", "god_anubis",
             "god_sobek", "god_kukulkan", "god_ra", "god_odin", "god_cronos",
             "megagod_leviathan", "megagod_apocalypse", "megagod_void_emperor",
-            "megagod_phoenix", "megagod_galaxy_titan", "creator_boss_sovereign"
+            "megagod_phoenix", "megagod_galaxy_titan",
+            "hammer_purple_venom", "leviathan_crystal", "kraken_abyss_king",
+            "demon_hell_shark", "creator_boss_sovereign"
         )
         return ids.mapNotNull { id -> get(context, id)?.let { id to it } }.toMap()
     }
@@ -291,18 +300,53 @@ object SharkRenderer {
                 )
             )
         )
-        "boss_creator_sovereign" -> ColorFilter.colorMatrix(
-            ColorMatrix(
-                floatArrayOf(
-                    1.92f, 0.2f, 0.1f, 0f, 68f,
-                    0.1f, 0.65f, 0f, 0f, 14f,
-                    0.15f, 0f, 0.45f, 0f, 6f,
-                    0f, 0f, 0f, 1f, 0f
-                )
-            )
-        )
+        "boss_creator_sovereign" -> null
+        "megagod_venom_hammer", "megagod_crystal_leviathan", "megagod_abyss_kraken", "megagod_hell_demon" -> null
         else -> null
     }
+
+    private fun androidColorMatrix(stripeStyle: String): android.graphics.ColorMatrix? = when (stripeStyle) {
+        "omega_crimson" -> android.graphics.ColorMatrix(floatArrayOf(1.55f,0f,0f,0f,45f, 0f,0.58f,0f,0f,0f, 0f,0f,0.58f,0f,0f, 0f,0f,0f,1f,0f))
+        "omega_storm" -> android.graphics.ColorMatrix(floatArrayOf(0.55f,0f,0f,0f,0f, 0f,1.25f,0f,0f,25f, 0f,0f,1.65f,0f,55f, 0f,0f,0f,1f,0f))
+        "omega_venom" -> android.graphics.ColorMatrix(floatArrayOf(0.62f,0f,0f,0f,0f, 0f,1.5f,0f,0f,32f, 0f,0f,0.65f,0f,0f, 0f,0f,0f,1f,0f))
+        "omega_abyss" -> android.graphics.ColorMatrix(floatArrayOf(1.18f,0f,0f,0f,24f, 0f,0.55f,0f,0f,0f, 0f,0f,1.55f,0f,52f, 0f,0f,0f,1f,0f))
+        "omega_solar" -> android.graphics.ColorMatrix(floatArrayOf(1.5f,0.1f,0f,0f,35f, 0f,1.15f,0f,0f,15f, 0f,0f,0.45f,0f,0f, 0f,0f,0f,1f,0f))
+        "omega_god" -> android.graphics.ColorMatrix(floatArrayOf(1.38f,0f,0.25f,0f,28f, 0f,0.95f,0.15f,0f,14f, 0.18f,0f,1.58f,0f,45f, 0f,0f,0f,1f,0f))
+        "god_poseidon" -> android.graphics.ColorMatrix(floatArrayOf(0.48f,0f,0.15f,0f,0f, 0f,1.32f,0.22f,0f,34f, 0f,0.18f,1.72f,0f,68f, 0f,0f,0f,1f,0f))
+        "god_zeus" -> android.graphics.ColorMatrix(floatArrayOf(1.28f,0.22f,0f,0f,42f, 0.12f,1.35f,0.2f,0f,42f, 0.2f,0.1f,1.65f,0f,62f, 0f,0f,0f,1f,0f))
+        "god_hades" -> android.graphics.ColorMatrix(floatArrayOf(0.78f,0f,0.25f,0f,14f, 0f,1.18f,0f,0f,22f, 0.25f,0f,1.48f,0f,38f, 0f,0f,0f,1f,0f))
+        "god_ares" -> android.graphics.ColorMatrix(floatArrayOf(1.75f,0.15f,0f,0f,58f, 0f,0.45f,0f,0f,0f, 0f,0f,0.45f,0f,0f, 0f,0f,0f,1f,0f))
+        "god_anubis" -> android.graphics.ColorMatrix(floatArrayOf(1.15f,0.25f,0f,0f,22f, 0.1f,0.92f,0.18f,0f,14f, 0f,0.1f,0.85f,0f,8f, 0f,0f,0f,1f,0f))
+        "god_sobek" -> android.graphics.ColorMatrix(floatArrayOf(0.52f,0.1f,0f,0f,0f, 0.12f,1.62f,0f,0f,38f, 0f,0.15f,0.78f,0f,8f, 0f,0f,0f,1f,0f))
+        "god_kukulkan" -> android.graphics.ColorMatrix(floatArrayOf(1.15f,0.35f,0f,0f,24f, 0.15f,1.48f,0f,0f,30f, 0f,0.1f,0.52f,0f,0f, 0f,0f,0f,1f,0f))
+        "god_ra" -> android.graphics.ColorMatrix(floatArrayOf(1.68f,0.28f,0f,0f,55f, 0.12f,1.42f,0f,0f,34f, 0f,0f,0.35f,0f,0f, 0f,0f,0f,1f,0f))
+        "god_odin" -> android.graphics.ColorMatrix(floatArrayOf(0.95f,0.1f,0.22f,0f,28f, 0.08f,1.38f,0.28f,0f,44f, 0.12f,0.22f,1.72f,0f,66f, 0f,0f,0f,1f,0f))
+        "god_cronos" -> android.graphics.ColorMatrix(floatArrayOf(1.55f,0f,0.42f,0f,36f, 0f,1.05f,0.25f,0f,18f, 0.35f,0.18f,1.78f,0f,62f, 0f,0f,0f,1f,0f))
+        "megagod_leviathan" -> android.graphics.ColorMatrix(floatArrayOf(0.55f,0.08f,0.35f,0f,16f, 0.08f,1.48f,0.28f,0f,38f, 0.22f,0.22f,1.88f,0f,70f, 0f,0f,0f,1f,0f))
+        "megagod_apocalypse" -> android.graphics.ColorMatrix(floatArrayOf(1.85f,0.25f,0f,0f,62f, 0.12f,1.08f,0f,0f,22f, 0f,0f,0.35f,0f,0f, 0f,0f,0f,1f,0f))
+        "megagod_void" -> android.graphics.ColorMatrix(floatArrayOf(1.42f,0f,0.45f,0f,38f, 0f,0.48f,0.28f,0f,0f, 0.38f,0f,1.82f,0f,68f, 0f,0f,0f,1f,0f))
+        "megagod_phoenix" -> android.graphics.ColorMatrix(floatArrayOf(1.28f,0.32f,0f,0f,32f, 0.15f,1.68f,0.1f,0f,44f, 0f,0.1f,0.72f,0f,10f, 0f,0f,0f,1f,0f))
+        "megagod_galaxy" -> android.graphics.ColorMatrix(floatArrayOf(1.65f,0.08f,0.55f,0f,48f, 0.1f,1.18f,0.38f,0f,28f, 0.42f,0.24f,1.92f,0f,74f, 0f,0f,0f,1f,0f))
+        else -> null
+    }
+
+    private fun nativeSkinFilter(skinId: String, stripeStyle: String, frozen: Boolean, venomized: Boolean): android.graphics.ColorFilter? {
+        return when {
+            frozen -> android.graphics.PorterDuffColorFilter(Color(0x7080E5FF).toArgb(), android.graphics.PorterDuff.Mode.SRC_ATOP)
+            venomized -> android.graphics.PorterDuffColorFilter(Color(0x66C63BFF).toArgb(), android.graphics.PorterDuff.Mode.SRC_ATOP)
+            skinId == "neon_ocean" -> android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix(floatArrayOf(0.6f,0f,0f,0f,0f, 0f,1.15f,0f,0f,20f, 0f,0f,1.45f,0f,40f, 0f,0f,0f,1f,0f)))
+            skinId == "crimson_war" -> android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix(floatArrayOf(1.45f,0f,0f,0f,35f, 0f,0.72f,0f,0f,0f, 0f,0f,0.72f,0f,0f, 0f,0f,0f,1f,0f)))
+            skinId == "obsidian" -> android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix(floatArrayOf(0.75f,0f,0f,0f,18f, 0f,0.65f,0f,0f,0f, 0f,0f,1.25f,0f,30f, 0f,0f,0f,1f,0f)))
+            skinId == "emerald_reef" -> android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix(floatArrayOf(0.65f,0f,0f,0f,0f, 0f,1.32f,0f,0f,20f, 0f,0f,0.85f,0f,10f, 0f,0f,0f,1f,0f)))
+            else -> androidColorMatrix(stripeStyle)?.let { android.graphics.ColorMatrixColorFilter(it) }
+        }
+    }
+
+    // Reusable mesh buffers so zero garbage allocations happen per frame!
+    private const val MESH_COLS = 16
+    private const val MESH_ROWS = 4
+    private val rigVerts = FloatArray((MESH_COLS + 1) * (MESH_ROWS + 1) * 2)
+    private val rigPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
 
     private fun skinColorFilter(skinId: String, stripeStyle: String, frozen: Boolean, venomized: Boolean): ColorFilter? {
         return when {
@@ -413,64 +457,52 @@ object SharkRenderer {
                     radius = auraRadius,
                     center = Offset.Zero
                 )
-                // Counter-rotating divine rings for Mega Dioses and Creator Boss
+                // Subtle translucent divine ring (clean & sleek, never cluttered!)
                 if (spec.isMegaGod || spec.isCreatorBoss) {
-                    val ringCount = if (spec.isCreatorBoss) 3 else 2
-                    for (ri in 0 until ringCount) {
-                        val rW = 128f + ri * 28f
-                        val rH = 52f + ri * 14f + sin(swimPhase * 2f + ri) * 6f
-                        val col = if (ri % 2 == 0) spec.accentColor else spec.finColor
-                        drawOval(
-                            color = col.copy(alpha = 0.65f * baseAlpha),
-                            topLeft = Offset(-rW, -rH),
-                            size = Size(rW * 2f, rH * 2f),
-                            style = Stroke(width = if (spec.isCreatorBoss) 4.2f else 3f)
-                        )
-                    }
+                    val rW = 132f + sin(swimPhase * 1.4f) * 6f
+                    val rH = 54f + sin(swimPhase * 2f) * 4f
+                    drawOval(
+                        color = spec.accentColor.copy(alpha = 0.28f * baseAlpha),
+                        topLeft = Offset(-rW, -rH),
+                        size = Size(rW * 2f, rH * 2f),
+                        style = Stroke(width = if (spec.isCreatorBoss) 2.6f else 2f)
+                    )
                 }
-                // Rotating divine rays behind shark body
-                val rayTotal = if (spec.isCreatorBoss) 12 else if (spec.isMegaGod) 10 else 8
+                // Soft subtle rays behind body
+                val rayTotal = if (spec.isCreatorBoss) 8 else 6
                 for (r in 0 until rayTotal) {
-                    val ang = swimPhase * (if (spec.isCreatorBoss) 0.6f else 0.4f) + r * (2f * PI.toFloat() / rayTotal)
-                    val len = if (r % 2 == 0) auraRadius * 0.96f else auraRadius * 0.72f
+                    val ang = swimPhase * 0.35f + r * (2f * PI.toFloat() / rayTotal)
+                    val len = auraRadius * 0.85f
                     drawLine(
-                        color = (if (r % 2 == 0) spec.accentColor else spec.finColor).copy(alpha = 0.48f * baseAlpha),
-                        start = Offset(cos(ang) * 26f, sin(ang) * 20f),
-                        end = Offset(cos(ang) * len, sin(ang) * (len * 0.68f)),
-                        strokeWidth = if (r % 2 == 0) 4.6f else 2.5f,
+                        color = spec.accentColor.copy(alpha = 0.20f * baseAlpha),
+                        start = Offset(cos(ang) * 32f, sin(ang) * 24f),
+                        end = Offset(cos(ang) * len, sin(ang) * (len * 0.62f)),
+                        strokeWidth = 2.6f,
                         cap = StrokeCap.Round
                     )
                 }
-                // Stylized animated mythological wings (bigger & dual-tone on Mega Gods / Sovereign Boss!)
-                val wingFlap = sin(swimPhase * 2.1f) * (if (spec.isCreatorBoss) 20f else 15f)
-                val wingStretch = if (spec.isCreatorBoss) 1.28f else if (spec.isMegaGod) 1.15f else 1f
-                val wingPath = Path().apply {
-                    moveTo(14f, -16f)
-                    lineTo(-56f * wingStretch, (-88f + wingFlap) * wingStretch)
-                    lineTo(-28f * wingStretch, (-54f + wingFlap * 0.6f) * wingStretch)
-                    lineTo(-76f * wingStretch, (-68f + wingFlap) * wingStretch)
-                    lineTo(-24f, -20f)
-                    close()
-                }
-                drawPath(wingPath, color = spec.finColor.copy(alpha = 0.78f * baseAlpha))
-                drawPath(wingPath, color = spec.accentColor.copy(alpha = 0.95f * baseAlpha), style = Stroke(width = 2.6f, join = StrokeJoin.Round))
-                if (spec.isCreatorBoss || spec.isMegaGod) {
-                    val lowWing = Path().apply {
-                        moveTo(8f, 16f)
-                        lineTo(-52f * wingStretch, (70f - wingFlap * 0.8f) * wingStretch)
-                        lineTo(-28f * wingStretch, (42f - wingFlap * 0.5f) * wingStretch)
-                        lineTo(-20f, 18f)
+                // Stylized animated mythological wings ONLY for original gods (custom monster art already has incredible silhouettes!)
+                val isCustomArt = spec.id in setOf("hammer_purple_venom", "leviathan_crystal", "kraken_abyss_king", "demon_hell_shark", "creator_boss_sovereign")
+                if (!isCustomArt) {
+                    val wingFlap = sin(swimPhase * 2.1f) * 14f
+                    val wingStretch = if (spec.isMegaGod) 1.12f else 1f
+                    val wingPath = Path().apply {
+                        moveTo(14f, -16f)
+                        lineTo(-56f * wingStretch, (-84f + wingFlap) * wingStretch)
+                        lineTo(-28f * wingStretch, (-50f + wingFlap * 0.6f) * wingStretch)
+                        lineTo(-74f * wingStretch, (-64f + wingFlap) * wingStretch)
+                        lineTo(-24f, -20f)
                         close()
                     }
-                    drawPath(lowWing, color = spec.finColor.copy(alpha = 0.62f * baseAlpha))
-                    drawPath(lowWing, color = spec.accentColor.copy(alpha = 0.85f * baseAlpha), style = Stroke(width = 2f, join = StrokeJoin.Round))
+                    drawPath(wingPath, color = spec.finColor.copy(alpha = 0.58f * baseAlpha))
+                    drawPath(wingPath, color = spec.accentColor.copy(alpha = 0.72f * baseAlpha), style = Stroke(width = 2.0f, join = StrokeJoin.Round))
                 }
             } else if (spec.tier >= 4 || skinId != "default") {
                 // Soft pulsing elemental underwater aura behind legendary sharks or skins
                 val auraPulse = 0.94f + sin(swimPhase * 1.6f) * 0.08f
                 drawOval(
                     brush = Brush.radialGradient(
-                        colors = listOf(spec.accentColor.copy(alpha = 0.34f * baseAlpha), Color.Transparent),
+                        colors = listOf(spec.accentColor.copy(alpha = 0.30f * baseAlpha), Color.Transparent),
                         center = Offset(0f, 0f),
                         radius = 128f * auraPulse
                     ),
@@ -480,36 +512,58 @@ object SharkRenderer {
             }
 
             if (bitmap != null) {
-                // Draw photorealistic 640x320 PNG sliced into 8 articulated horizontal segments
-                // so the tail & rear torso genuinely undulate smoothly as the shark swims!
+                // TRUE SEAMLESS 16x4 SKELETAL MESH RIG (ZERO cuts, ZERO vertical seams!)
                 val drawW = 248f
                 val drawH = 124f
                 val halfW = drawW / 2f
                 val halfH = drawH / 2f
-                val strips = 8
-                val srcStripW = bitmap.width / strips
-                val dstStripW = drawW / strips
-                val waveAmp = if (spec.isCreatorBoss) 14f else if (spec.isMegaGod) 13f else 12.2f
-
-                for (i in 0 until strips) {
-                    // i = 0 is tail tip (most flexible), i = 7 is snout (stable)
-                    val flex = ((strips - 1 - i).toFloat() / (strips - 1))
-                    val waveY = sin(swimPhase - i * 0.68f) * (flex * flex) * waveAmp
-                    val srcX = i * srcStripW
-                    val actualSrcW = if (i == strips - 1) bitmap.width - srcX else srcStripW
-                    // +1.2f overlap eliminates hairline gaps between segments
-                    val dstX = -halfW + i * dstStripW
-                    val actualDstW = if (i == strips - 1) dstStripW else dstStripW + 1.4f
-                    drawImage(
-                        image = bitmap,
-                        srcOffset = IntOffset(srcX, 0),
-                        srcSize = IntSize(actualSrcW, bitmap.height),
-                        dstOffset = IntOffset(dstX.toInt(), (-halfH + waveY).toInt()),
-                        dstSize = IntSize(actualDstW.toInt() + 1, drawH.toInt()),
-                        alpha = baseAlpha,
-                        colorFilter = filter
-                    )
+                val isKraken = spec.id == "kraken_abyss_king"
+                val waveAmp = when {
+                    isKraken -> 11.5f
+                    spec.isCreatorBoss -> 11f
+                    spec.isMegaGod -> 10.5f
+                    else -> 9.8f
                 }
+
+                var vi = 0
+                for (row in 0..MESH_ROWS) {
+                    val v = row.toFloat() / MESH_ROWS
+                    val centeredV = v - 0.5f // -0.5 top .. +0.5 bottom
+                    for (col in 0..MESH_COLS) {
+                        val u = col.toFloat() / MESH_COLS // 0 tail .. 1 snout
+                        val inv = 1f - u
+                        // Smooth quadratic-exponential skeletal spine flexibility: tail whips, head stays steady!
+                        val flex = inv * inv * (0.45f + 0.55f * inv)
+                        val bodyBreath = 1f + sin(swimPhase * 0.85f) * 0.025f * sin(u * PI.toFloat())
+                        // Bite opens mouth slightly & lunges snout forward smoothly
+                        val jawStretch = if (u > 0.72f) biteAmount * ((u - 0.72f) / 0.28f) * 7.5f else 0f
+                        val jawSpread = if (u > 0.68f && v > 0.5f) biteAmount * ((u - 0.68f) / 0.32f) * 5.2f else 0f
+                        val spineWave = sin(swimPhase - u * 4.2f) * flex * waveAmp
+                        val tentacleRipple = if (isKraken && u < 0.65f) {
+                            sin(swimPhase * 1.55f - u * 5.4f + v * 4.0f) * (0.65f - u) * 10.5f
+                        } else 0f
+                        val x = -halfW + u * drawW + jawStretch
+                        val y = centeredV * drawH * bodyBreath + spineWave + tentacleRipple + jawSpread
+                        rigVerts[vi++] = x
+                        rigVerts[vi++] = y
+                    }
+                }
+
+                val customArt = spec.id in setOf("hammer_purple_venom", "leviathan_crystal", "kraken_abyss_king", "demon_hell_shark", "creator_boss_sovereign")
+                val effectiveFilter = if (customArt && !frozen && !venomized && skinId == "default") null
+                else nativeSkinFilter(skinId, spec.stripeStyle, frozen, venomized)
+                rigPaint.alpha = (baseAlpha * 255f).toInt().coerceIn(0, 255)
+                rigPaint.colorFilter = effectiveFilter
+                drawContext.canvas.nativeCanvas.drawBitmapMesh(
+                    bitmap.asAndroidBitmap(),
+                    MESH_COLS,
+                    MESH_ROWS,
+                    rigVerts,
+                    0,
+                    null,
+                    0,
+                    rigPaint
+                )
 
                 // Bite flash snap glow right at the jaws when biting!
                 if (biteAmount > 0.25f) {

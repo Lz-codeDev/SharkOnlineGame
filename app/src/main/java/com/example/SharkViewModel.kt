@@ -408,8 +408,9 @@ class SharkViewModel(
         _currentScreen.value = screen
     }
 
-    fun startGame(mode: GameMode, biomeId: String = _selectedBiomeId.value) {
+    fun startGame(mode: GameMode, biomeId: String = _selectedBiomeId.value, keepRoom: Boolean = false) {
         soundManager.playSplash()
+        if (!keepRoom) _activeRoom.value = null
         _selectedMode.value = mode
         _selectedBiomeId.value = biomeId
         _currentScreen.value = AppScreen.GAME
@@ -422,7 +423,7 @@ class SharkViewModel(
         if (srvMatch != null) {
             saveSettings(settings.value.copy(activeServerId = srvMatch.id))
         }
-        startGame(mode, room.biomeId)
+        startGame(mode, room.biomeId, keepRoom = true)
     }
 
     fun createRoom(

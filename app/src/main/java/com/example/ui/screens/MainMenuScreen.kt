@@ -64,6 +64,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -72,6 +73,8 @@ import com.example.data.GameCatalog
 import com.example.data.GameMode
 import com.example.data.SettingsEntity
 import com.example.game.SharkRenderer.drawShark
+import com.example.game.TrailRenderer
+import com.example.game.TrailRenderer.drawTrailWake
 import com.example.game.rememberSharkSprites
 import com.example.ui.components.AmbientBubblesOverlay
 import com.example.ui.components.AnimatedRoleTagBadge
@@ -207,14 +210,30 @@ fun MainMenuScreen(
                 val bob = sin(animTime * 1.4f) * 14f
                 // God sharks look compact/small in the lobby, massive inside the match!
                 val lobbyScaleFactor = if (activeShark.isGod) 0.56f else (0.85f + activeShark.scale * 0.18f)
+                val lobbyCenter = Offset(size.width * 0.48f, size.height * 0.64f + bob)
+                val lobbyAngle = sin(animTime * 0.9f) * 0.05f
+                val lobbyScale = (size.minDimension / 245f).coerceIn(0.85f, 1.55f) * lobbyScaleFactor
+                val tailOffset = 78f * lobbyScale
+                val tailPos = Offset(
+                    lobbyCenter.x - kotlin.math.cos(lobbyAngle) * tailOffset,
+                    lobbyCenter.y - kotlin.math.sin(lobbyAngle) * tailOffset
+                )
+                drawTrailWake(
+                    trailId = account.selectedTrailId,
+                    tailPos = tailPos,
+                    swimAngleRad = lobbyAngle,
+                    timeSec = animTime,
+                    scale = lobbyScale.coerceIn(0.75f, 1.3f),
+                    isLobby = true
+                )
                 drawShark(
                     spec = activeShark,
                     sprites = sharkSprites,
                     skinId = account.selectedSkinId,
                     decorId = account.selectedDecorId,
-                    center = Offset(size.width * 0.48f, size.height * 0.64f + bob),
-                    angleRad = sin(animTime * 0.9f) * 0.05f,
-                    scale = (size.minDimension / 245f).coerceIn(0.85f, 1.55f) * lobbyScaleFactor,
+                    center = lobbyCenter,
+                    angleRad = lobbyAngle,
+                    scale = lobbyScale,
                     swimPhase = animTime * 3.8f,
                     biteAmount = 0.12f + (sin(animTime * 2.2f) * 0.08f).coerceAtLeast(0f)
                 )
@@ -360,7 +379,23 @@ fun MainMenuScreen(
                             .border(1.dp, if (activeShark.isGod) Color(0xFFFFEA00) else SharkGold.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
                             .padding(horizontal = 10.dp, vertical = 3.dp)
                     )
-                    Spacer(Modifier.height(6.dp))
+                    val activeTrail = GameCatalog.trails.find { it.id == account.selectedTrailId } ?: GameCatalog.trails.first()
+                    val tColor = TrailRenderer.rarityColor(activeTrail.rarity)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "${activeTrail.previewEmoji} ${if (lang == "EN") "TRAIL" else "ESTELA"}: ${if (lang == "EN") activeTrail.nameEn else activeTrail.nameEs} (${activeTrail.rarity})",
+                        color = tColor,
+                        fontFamily = SharkHeadingFont,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(Color(0xBB03192C))
+                            .border(1.dp, tColor.copy(alpha = 0.7f), RoundedCornerShape(9.dp))
+                            .clickable(onClick = onOpenShop)
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                    Spacer(Modifier.height(5.dp))
                     // Prominent 7-Day Streak quick access chip (works offline & online!)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -449,86 +484,12 @@ fun MainMenuScreen(
                         icon = Icons.Rounded.EmojiEvents,
                         topColor = SharkGold,
                         bottomColor = SharkGoldDark,
-                        height = 42.dp,
+                        height = 44.dp,
                         fontSize = 14.sp,
                         modifier = Modifier.fillMaxWidth(),
                         testTag = "menu_ranked",
                         onClick = onOpenRanked
                     )
-                    // Visible STRICTLY for Creador / GM / Staff / Mod (matching Boton_Staff_Creador_GM_7dfe9cd5.jpg!)
-                    if (isStaff) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(46.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(
-                                    Brush.horizontalGradient(
-                                        listOf(Color(0xEE4A0B14), Color(0xEE26050B), Color(0xEE4A0B14))
-                                    )
-                                )
-                                .border(
-                                    1.8.dp,
-                                    Brush.horizontalGradient(listOf(Color(0xFFFF4D5E), Color(0xFFFF9AA2), Color(0xFFFF4D5E))),
-                                    RoundedCornerShape(14.dp)
-                                )
-                                .clickable { showStaffModal = true }
-                                .padding(horizontal = 12.dp)
-                                .testTag("menu_staff_mode")
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Icon(
-                                    Icons.Rounded.Shield,
-                                    contentDescription = "Staff Mode",
-                                    tint = Color(0xFFFF8A80),
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Column {
-                                    Text(
-                                        if (lang == "EN") "STAFF MODE" else "MODO STAFF",
-                                        color = Color.White,
-                                        fontFamily = SharkDisplayFont,
-                                        fontSize = 12.sp,
-                                        lineHeight = 12.sp
-                                    )
-                                    Text(
-                                        "Solo GM / Staff / Creador",
-                                        color = Color(0xFFFFCDD2),
-                                        fontSize = 7.5.sp,
-                                        lineHeight = 9.sp
-                                    )
-                                }
-                            }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(Color(0x99021222))
-                                    .border(
-                                        1.dp,
-                                        if (staffConfig.isAnyActive) SharkEmerald else Color(0x8878909C),
-                                        RoundedCornerShape(8.dp)
-                                    )
-                                    .padding(horizontal = 6.dp, vertical = 3.dp)
-                            ) {
-                                Box(
-                                    Modifier
-                                        .size(6.dp)
-                                        .clip(CircleShape)
-                                        .background(if (staffConfig.isAnyActive) SharkEmerald else Color(0xFF90A4AE))
-                                )
-                                Text(
-                                    if (staffConfig.isAnyActive) "ON" else "OFF",
-                                    color = if (staffConfig.isAnyActive) SharkEmerald else Color(0xFFCFD8DC),
-                                    fontSize = 8.5.sp,
-                                    fontWeight = FontWeight.ExtraBold
-                                )
-                            }
-                        }
-                    }
                 }
             }
 
@@ -582,37 +543,131 @@ fun MainMenuScreen(
                     }
                 }
 
-                // Bottom-Right: Creator Panel (staff only) + Wide CANJEAR button (replaces RACHA 7D!)
+                // Bottom-Right: For Staff/GM/Creador show CREADOR + MODO STAFF (ON/OFF) + compact CANJEAR
                 Row(
-                    modifier = Modifier.weight(1f).padding(start = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f).padding(start = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (isStaff) {
                         GlossyMenuButton(
                             text = if (account.role == "MOD") "MOD" else if (lang == "EN") "CREATOR" else "CREADOR",
                             icon = Icons.Rounded.AdminPanelSettings,
-                            topColor = if (account.role == "MOD") Color(0xFF00C853) else SharkRuby,
-                            bottomColor = if (account.role == "MOD") Color(0xFF00642A) else Color(0xFF8C0D18),
+                            topColor = if (account.role == "MOD") Color(0xFF00C853) else Color(0xFFE5192B),
+                            bottomColor = if (account.role == "MOD") Color(0xFF00642A) else Color(0xFF6B0912),
                             borderColor = SharkGold,
-                            height = 44.dp,
+                            height = 46.dp,
                             fontSize = 11.5.sp,
+                            modifier = Modifier.weight(0.9f),
                             testTag = "menu_creator",
                             onClick = onOpenCreatorPanel
                         )
+                        // Glowing Crimson MODO STAFF button with ON/OFF badge right beside CREADOR
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier
+                                .weight(1.35f)
+                                .height(46.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(Color(0xF05E0B18), Color(0xF02B040B), Color(0xF05E0B18))
+                                    )
+                                )
+                                .border(
+                                    2.dp,
+                                    Brush.horizontalGradient(listOf(Color(0xFFFF4D5E), Color(0xFFFFB2B8), Color(0xFFFF4D5E))),
+                                    RoundedCornerShape(14.dp)
+                                )
+                                .clickable { showStaffModal = true }
+                                .padding(horizontal = 10.dp)
+                                .testTag("menu_staff_mode")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Shield,
+                                    contentDescription = "Staff Mode",
+                                    tint = Color(0xFFFF8A80),
+                                    modifier = Modifier.size(19.dp)
+                                )
+                                Column {
+                                    Text(
+                                        if (lang == "EN") "STAFF MODE" else "MODO STAFF",
+                                        color = Color.White,
+                                        fontFamily = SharkDisplayFont,
+                                        fontSize = 11.sp,
+                                        lineHeight = 11.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        "Solo GM / Staff / Creador",
+                                        color = Color(0xFFFFCDD2),
+                                        fontSize = 7.sp,
+                                        lineHeight = 8.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .background(Color(0xBB021222))
+                                    .border(
+                                        1.2.dp,
+                                        if (staffConfig.isAnyActive) SharkEmerald else Color(0xAA90A4AE),
+                                        RoundedCornerShape(7.dp)
+                                    )
+                                    .padding(horizontal = 5.dp, vertical = 2.5.dp)
+                            ) {
+                                Box(
+                                    Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(if (staffConfig.isAnyActive) SharkEmerald else Color(0xFF90A4AE))
+                                )
+                                Text(
+                                    if (staffConfig.isAnyActive) "ON" else "OFF",
+                                    color = if (staffConfig.isAnyActive) SharkEmerald else Color(0xFFECEFF1),
+                                    fontSize = 8.5.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                        }
+                        GlossyMenuButton(
+                            text = if (lang == "EN") "REDEEM" else "CANJEAR",
+                            icon = Icons.Rounded.CardGiftcard,
+                            topColor = Color(0xFF21C8FF),
+                            bottomColor = Color(0xFF0085C7),
+                            borderColor = Color(0xFFA8F1FF),
+                            height = 46.dp,
+                            fontSize = 11.sp,
+                            modifier = Modifier.weight(0.85f),
+                            testTag = "menu_codes",
+                            onClick = onOpenCodes
+                        )
+                    } else {
+                        GlossyMenuButton(
+                            text = if (lang == "EN") "REDEEM" else "CANJEAR",
+                            icon = Icons.Rounded.CardGiftcard,
+                            topColor = Color(0xFF21C8FF),
+                            bottomColor = Color(0xFF0085C7),
+                            borderColor = Color(0xFFA8F1FF),
+                            height = 46.dp,
+                            fontSize = 14.sp,
+                            modifier = Modifier.weight(1f),
+                            testTag = "menu_codes",
+                            onClick = onOpenCodes
+                        )
                     }
-                    GlossyMenuButton(
-                        text = if (lang == "EN") "REDEEM" else "CANJEAR",
-                        icon = Icons.Rounded.CardGiftcard,
-                        topColor = Color(0xFF21C8FF),
-                        bottomColor = Color(0xFF0085C7),
-                        borderColor = Color(0xFFA8F1FF),
-                        height = 44.dp,
-                        fontSize = 14.sp,
-                        modifier = Modifier.weight(1f),
-                        testTag = "menu_codes",
-                        onClick = onOpenCodes
-                    )
                 }
             }
         }

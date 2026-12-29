@@ -74,6 +74,8 @@ import com.example.game.HudSnapshot
 import com.example.game.SharkRenderer.drawBoss
 import com.example.game.SharkRenderer.drawShark
 import com.example.game.StaffModeConfig
+import com.example.game.TrailRenderer.drawTrailParticle
+import com.example.game.TrailRenderer.drawTrailWake
 import com.example.game.rememberSharkSprites
 import com.example.ui.components.StaffModeModal
 import com.example.ui.components.formatRoleTagText
@@ -482,6 +484,18 @@ fun GameScreen(
                     center = Offset(px, py)
                 )
             }
+            val trailTailDist = 76f * inGameScale
+            drawTrailWake(
+                trailId = account.selectedTrailId,
+                tailPos = Offset(
+                    px - cos(world.playerAngle) * trailTailDist,
+                    py - sin(world.playerAngle) * trailTailDist
+                ),
+                swimAngleRad = world.playerAngle,
+                timeSec = world.worldTime,
+                scale = inGameScale.coerceIn(0.65f, 1.45f),
+                isLobby = false
+            )
             drawShark(
                 spec = world.sharkSpec,
                 sprites = sharkSprites,
@@ -639,6 +653,9 @@ fun GameScreen(
                         )
                         drawCircle(pt.color.copy(alpha = alpha), r, Offset(sx, sy))
                         drawCircle(Color.White.copy(alpha = alpha * 0.7f), r * 0.36f, Offset(sx, sy))
+                    }
+                    "BUBBLE_RING", "FLAME", "CRYSTAL", "STAR", "PETAL", "VOID_ORB", "EMOJI" -> {
+                        drawTrailParticle(pt, sx, sy, alpha)
                     }
                     else -> {
                         drawCircle(pt.color.copy(alpha = alpha), pt.radius * alpha, Offset(sx, sy))

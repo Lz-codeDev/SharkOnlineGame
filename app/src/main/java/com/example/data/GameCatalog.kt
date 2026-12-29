@@ -58,7 +58,9 @@ data class ShopCosmetic(
     val priceCoins: Int,
     val priceGems: Int,
     val colorPrimary: Color,
-    val colorSecondary: Color
+    val colorSecondary: Color,
+    val rarity: String = "",
+    val previewEmoji: String = ""
 )
 
 data class BiomeSpec(
@@ -808,6 +810,95 @@ object GameCatalog {
             accentColor = Color(0xFFFFEA00),
             stripeStyle = "megagod_galaxy"
         ),
+        // ===== 4 MONSTRUOS ESPECIALES CON ARTWORK HD Y RIG =====
+        SharkSpec(
+            id = "hammer_purple_venom",
+            nameEs = "Tiburón Martillo Veneno",
+            nameEn = "Purple Venom Hammerhead",
+            descEs = "Armadura amatista venenosa: cada golpe envenena y baja la vida continuamente.",
+            descEn = "Amethyst venom armor: every hit poisons and drains HP over time.",
+            priceCoins = 3800000,
+            priceGems = 950,
+            baseDamage = 2700,
+            baseHealth = 2500,
+            baseSpeed = 204,
+            baseBitePower = 1320,
+            tier = 7,
+            scale = 2.08f,
+            primaryPower = SpecialPower.VENOM_BITE,
+            secondaryPower = SpecialPower.TAIL_SLAM,
+            bodyTop = Color(0xFF281040),
+            bodyBottom = Color(0xFFE0A3FF),
+            finColor = Color(0xFF9C27B0),
+            accentColor = Color(0xFFEA80FC),
+            stripeStyle = "megagod_venom_hammer"
+        ),
+        SharkSpec(
+            id = "leviathan_crystal",
+            nameEs = "Leviatán de Cristal",
+            nameEn = "Crystal Leviathan",
+            descEs = "Monstruo abisal de cristal azul con colmillos helados y ondas eléctricas.",
+            descEn = "Abyssal crystal monster with icy fangs and electric shockwaves.",
+            priceCoins = 6500000,
+            priceGems = 1500,
+            baseDamage = 3600,
+            baseHealth = 3850,
+            baseSpeed = 218,
+            baseBitePower = 1650,
+            tier = 7,
+            scale = 2.22f,
+            primaryPower = SpecialPower.ICE_FREEZE,
+            secondaryPower = SpecialPower.SONIC_ROAR,
+            bodyTop = Color(0xFF0A2242),
+            bodyBottom = Color(0xFF80E5FF),
+            finColor = Color(0xFF00B0FF),
+            accentColor = Color(0xFF84FFFF),
+            stripeStyle = "megagod_crystal_leviathan"
+        ),
+        SharkSpec(
+            id = "kraken_abyss_king",
+            nameEs = "Kraken Rey del Abismo",
+            nameEn = "Abyss King Kraken",
+            descEs = "Rey cefalópodo con tentáculos articulados y vórtice abisal devastador.",
+            descEn = "Cephalopod king with rigged tentacles and devastating abyss vortex.",
+            priceCoins = 12000000,
+            priceGems = 3000,
+            baseDamage = 3500,
+            baseHealth = 3700,
+            baseSpeed = 214,
+            baseBitePower = 1600,
+            tier = 7,
+            scale = 2.24f,
+            primaryPower = SpecialPower.SONIC_ROAR,
+            secondaryPower = SpecialPower.VENOM_BITE,
+            bodyTop = Color(0xFF1F0040),
+            bodyBottom = Color(0xFFCC66FF),
+            finColor = Color(0xFFAA00FF),
+            accentColor = Color(0xFFE040FB),
+            stripeStyle = "megagod_abyss_kraken"
+        ),
+        SharkSpec(
+            id = "demon_hell_shark",
+            nameEs = "Tiburón Demonio Infierno",
+            nameEn = "Hell Demon Shark",
+            descEs = "Bestia infernal de magma con cuernos ardientes y aliento de fuego letal.",
+            descEn = "Infernal magma beast with blazing horns and lethal fire breath.",
+            priceCoins = 20000000,
+            priceGems = 5000,
+            baseDamage = 4000,
+            baseHealth = 4000,
+            baseSpeed = 232,
+            baseBitePower = 1900,
+            tier = 7,
+            scale = 2.30f,
+            primaryPower = SpecialPower.FIRE_BREATH,
+            secondaryPower = SpecialPower.SUPER_BITE,
+            bodyTop = Color(0xFF2B0000),
+            bodyBottom = Color(0xFFFF6E40),
+            finColor = Color(0xFFFF1744),
+            accentColor = Color(0xFFFF9100),
+            stripeStyle = "megagod_hell_demon"
+        ),
         // ===== BOSS EXCLUSIVO PARA CREADOR / STAFF / GM (OCULTO PARA JUGADORES) =====
         SharkSpec(
             id = "creator_boss_sovereign",
@@ -843,11 +934,27 @@ object GameCatalog {
     )
 
     val trails: List<ShopCosmetic> = listOf(
-        ShopCosmetic("bubbles", "TRAIL", "Burbujas", "Bubbles", "Estela clásica de burbujas.", "Classic bubble wake.", 0, 0, Color(0xFFB3E5FC), Color(0xFFFFFFFF)),
-        ShopCosmetic("fire_trail", "TRAIL", "Fuego Volcánico", "Volcanic Fire", "Llamas ardientes al nadar.", "Blazing embers while swimming.", 7000, 40, Color(0xFFFF5722), Color(0xFFFFD600)),
-        ShopCosmetic("ice_trail", "TRAIL", "Escarcha Polar", "Polar Frost", "Cristales helados brillantes.", "Shimmering frost crystals.", 7000, 40, Color(0xFF80D8FF), Color(0xFFE0F7FA)),
-        ShopCosmetic("gold_trail", "TRAIL", "Polvo Dorado", "Gold Dust", "Chispas reales de oro.", "Royal sparks of gold.", 15000, 80, Color(0xFFFFC107), Color(0xFFFFF59D)),
-        ShopCosmetic("cyber_trail", "TRAIL", "Estela Cyber", "Cyber Trail", "Datos neón magenta y cian.", "Neon magenta & cyan sparks.", 18000, 95, Color(0xFFFF2BD6), Color(0xFF00E5FF))
+        // COMUNES
+        ShopCosmetic("bubbles", "TRAIL", "Burbujas", "Bubbles", "Estela clásica de burbujas brillantes.", "Classic shimmering bubble wake.", 0, 0, Color(0xFFB3E5FC), Color(0xFFFFFFFF), "COMÚN", "🫧"),
+        ShopCosmetic("coral_foam", "TRAIL", "Espuma Coral", "Coral Foam", "Burbujas menta y coral tropical.", "Tropical mint & coral bubbles.", 3500, 20, Color(0xFF69F0AE), Color(0xFFFF8A80), "COMÚN", "🐚"),
+        // RARAS
+        ShopCosmetic("fire_trail", "TRAIL", "Fuego Volcánico", "Volcanic Fire", "Llamas ardientes y brasas al nadar.", "Blazing flames & embers while swimming.", 7000, 40, Color(0xFFFF5722), Color(0xFFFFD600), "RARA", "🔥"),
+        ShopCosmetic("ice_trail", "TRAIL", "Escarcha Polar", "Polar Frost", "Cristales helados girando tras tu cola.", "Spinning frost crystals behind your tail.", 7000, 40, Color(0xFF00E5FF), Color(0xFFE0F7FA), "RARA", "❄️"),
+        ShopCosmetic("toxic_trail", "TRAIL", "Veneno Ácido", "Acid Venom", "Goteo neón verde y morado tóxico.", "Toxic neon green & purple drip.", 9000, 50, Color(0xFF76FF03), Color(0xFFD500F9), "RARA", "🧪"),
+        // LEGENDARIAS
+        ShopCosmetic("gold_trail", "TRAIL", "Polvo Dorado", "Gold Dust", "Estrellas y destellos reales de oro.", "Royal golden stars & shimmer.", 15000, 80, Color(0xFFFFD600), Color(0xFFFFF59D), "LEGENDARIA", "✨"),
+        ShopCosmetic("electric_trail", "TRAIL", "Tormenta Rayo", "Thunder Bolt", "Relámpagos eléctricos cian y amarillo.", "Crackling cyan & yellow lightning.", 16500, 90, Color(0xFF00E5FF), Color(0xFFFFFF00), "LEGENDARIA", "⚡"),
+        ShopCosmetic("sakura_trail", "TRAIL", "Pétalos Sakura", "Sakura Petals", "Pétalos rosas girando en el océano.", "Drifting pink sakura petals.", 14000, 75, Color(0xFFFF80AB), Color(0xFFFCE4EC), "LEGENDARIA", "🌸"),
+        // MÍTICAS
+        ShopCosmetic("cyber_trail", "TRAIL", "Estela Cyber", "Cyber Trail", "Datos neón magenta y cian futuristas.", "Futuristic neon magenta & cyan grid.", 28000, 150, Color(0xFFFF2BD6), Color(0xFF00E5FF), "MÍTICA", "💠"),
+        ShopCosmetic("void_trail", "TRAIL", "Vacío Abisal", "Abyss Void", "Orbes oscuros con anillo violeta.", "Dark singularities with violet rings.", 35000, 190, Color(0xFF6200EA), Color(0xFFD500F9), "MÍTICA", "🌀"),
+        ShopCosmetic("galaxy_trail", "TRAIL", "Nebulosa Galáctica", "Galaxy Nebula", "Cintas cósmicas y estrellas brillantes.", "Cosmic ribbons & twinkling stars.", 42000, 230, Color(0xFF7C4DFF), Color(0xFF00E5FF), "MÍTICA", "🌌"),
+        // OP
+        ShopCosmetic("inferno_op_trail", "TRAIL", "Infierno Supremo", "Supreme Inferno", "Vórtice infernal rojo, oro y chispas OP.", "Massive crimson & gold OP hellfire.", 85000, 420, Color(0xFFFF1744), Color(0xFFFFEA00), "OP", "☄️"),
+        ShopCosmetic("god_omega_op_trail", "TRAIL", "Aura Omega Dios", "Omega God Aura", "Triple cinta divina, estrellas y anillos OP.", "Triple divine ribbon, stars & rings.", 140000, 680, Color(0xFFFFEA00), Color(0xFF00E5FF), "OP", "👑"),
+        // EMOJIS
+        ShopCosmetic("emoji_party_trail", "TRAIL", "Fiesta Emoji", "Emoji Party", "Lluvia animada: 🔥 💎 👑 ⚡ 🦈 ✨", "Animated burst: 🔥 💎 👑 ⚡ 🦈 ✨", 32000, 160, Color(0xFFFFD600), Color(0xFFFF4081), "EMOJIS", "🔥"),
+        ShopCosmetic("emoji_chaos_trail", "TRAIL", "Reino Emoji", "Emoji Kingdom", "Caos animado: 😂 💀 🚀 💥 ❤️ 👑 🦈", "Animated chaos: 😂 💀 🚀 💥 ❤️ 👑 🦈", 45000, 220, Color(0xFFFF2BD6), Color(0xFFFFEA00), "EMOJIS", "🚀")
     )
 
     val decors: List<ShopCosmetic> = listOf(
@@ -859,10 +966,10 @@ object GameCatalog {
     )
 
     val boosters: List<ShopCosmetic> = listOf(
-        ShopCosmetic("double_coins", "BOOSTER", "2× Monedas", "2× Coins", "Duplica las monedas durante 1 partida.", "Double coins for 1 match.", 2500, 15, Color(0xFFFFC933), Color(0xFFFF8F00)),
-        ShopCosmetic("double_xp", "BOOSTER", "2× XP", "2× XP", "Duplica la XP durante 1 partida.", "Double XP for 1 match.", 2500, 15, Color(0xFF00E5FF), Color(0xFF00838F)),
-        ShopCosmetic("start_shield", "BOOSTER", "Escudo Inicial", "Start Shield", "Comienza con escudo protector.", "Start with protective shield.", 3000, 18, Color(0xFF40C4FF), Color(0xFF01579B)),
-        ShopCosmetic("prey_magnet", "BOOSTER", "Imán de Presas", "Prey Magnet", "Atrae monedas y peces cercanos.", "Pulls nearby coins and fish.", 3500, 22, Color(0xFF28E05A), Color(0xFF1B5E20))
+        ShopCosmetic("double_coins", "BOOSTER", "2× Monedas", "2× Coins", "Duplica las monedas durante 1 partida.", "Double coins for 1 match.", 0, 300, Color(0xFFFFC933), Color(0xFFFF8F00)),
+        ShopCosmetic("double_xp", "BOOSTER", "2× XP", "2× XP", "Duplica la XP durante 1 partida.", "Double XP for 1 match.", 0, 120, Color(0xFF00E5FF), Color(0xFF00838F)),
+        ShopCosmetic("start_shield", "BOOSTER", "Escudo Inicial", "Start Shield", "Comienza con escudo protector.", "Start with protective shield.", 0, 150, Color(0xFF40C4FF), Color(0xFF01579B)),
+        ShopCosmetic("prey_magnet", "BOOSTER", "Imán de Presas", "Prey Magnet", "Atrae monedas y peces cercanos.", "Pulls nearby coins and fish.", 0, 180, Color(0xFF28E05A), Color(0xFF1B5E20))
     )
 
     val biomes: List<BiomeSpec> = listOf(

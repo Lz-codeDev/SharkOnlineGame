@@ -26,6 +26,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -64,13 +65,16 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -214,26 +218,38 @@ fun CreatorPanelScreen(
             // TOP HEADER BAR
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
                     BackPillButton(text = if (lang == "EN") "MENU" else "MENÚ", onClick = onBack)
-                    Icon(Icons.Rounded.AdminPanelSettings, contentDescription = null, tint = SharkCyan, modifier = Modifier.size(22.dp))
+                    Icon(Icons.Rounded.AdminPanelSettings, contentDescription = null, tint = SharkCyan, modifier = Modifier.size(20.dp))
                     Text(
-                        if (lang == "EN") "CREATOR PANEL - GIVE & TAKE" else "PANEL CREADOR - DAR Y QUITAR",
-                        color = SharkCyan, fontFamily = SharkDisplayFont, fontSize = 16.sp
+                        if (lang == "EN") "CREATOR PANEL" else "PANEL CREADOR",
+                        color = SharkCyan,
+                        fontFamily = SharkDisplayFont,
+                        fontSize = 14.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (!statusMessage.isNullOrBlank()) {
                         Text(
                             statusMessage,
-                            color = SharkEmerald, fontFamily = SharkHeadingFont, fontSize = 10.sp,
+                            color = SharkEmerald,
+                            fontFamily = SharkHeadingFont,
+                            fontSize = 9.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(Color(0xCC06281A))
-                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                                .padding(horizontal = 7.dp, vertical = 3.dp)
                         )
                     }
                     Row(
@@ -242,11 +258,16 @@ fun CreatorPanelScreen(
                             .clip(RoundedCornerShape(10.dp))
                             .background(Color(0xCC052338))
                             .border(1.dp, SharkEmerald, RoundedCornerShape(10.dp))
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                            .padding(horizontal = 7.dp, vertical = 4.dp)
                     ) {
-                        Box(Modifier.size(8.dp).clip(CircleShape).background(SharkEmerald))
-                        Spacer(Modifier.width(5.dp))
-                        Text("${server.name} | ${accounts.size} ${if (lang == "EN") "ACC" else "CUENTAS"}", color = Color.White, fontSize = 10.sp)
+                        Box(Modifier.size(7.dp).clip(CircleShape).background(SharkEmerald))
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            "${server.name} | ${accounts.size} ${if (lang == "EN") "ACC" else "CTAS"}",
+                            color = Color.White,
+                            fontSize = 9.5.sp,
+                            maxLines = 1
+                        )
                     }
                     GlossyMenuButton(
                         text = if (lang == "EN") "REDEEM" else "CANJEAR",
@@ -254,8 +275,8 @@ fun CreatorPanelScreen(
                         topColor = SharkAmber,
                         bottomColor = Color(0xFFB34700),
                         borderColor = SharkGold,
-                        height = 36.dp,
-                        fontSize = 11.sp,
+                        height = 34.dp,
+                        fontSize = 10.5.sp,
                         testTag = "creator_open_codes",
                         onClick = onOpenCodes
                     )
@@ -343,10 +364,19 @@ fun CreatorPanelScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.fillMaxWidth()) {
                         listOf("COINS", "GEMS", "XP", "SHARK", "VIP", "MOD", "ADMIN").forEach { t ->
                             val active = codeType == t
+                            val label = when (t) {
+                                "COINS" -> if (lang == "EN") "COIN" else "ORO"
+                                "GEMS" -> if (lang == "EN") "GEM" else "GEMA"
+                                "XP" -> "XP"
+                                "SHARK" -> if (lang == "EN") "SHK" else "TIB."
+                                "VIP" -> "VIP"
+                                "MOD" -> "MOD"
+                                else -> "ADM"
+                            }
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(24.dp)
+                                    .height(25.dp)
                                     .clip(RoundedCornerShape(6.dp))
                                     .background(if (active) SharkCyan else Color(0xFF08263E))
                                     .border(1.dp, if (active) Color.White else Color(0x4438C8FF), RoundedCornerShape(6.dp))
@@ -357,7 +387,13 @@ fun CreatorPanelScreen(
                                     },
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(t.take(4), color = if (active) Color(0xFF021426) else TextPrimary, fontSize = 7.5.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    label,
+                                    color = if (active) Color(0xFF021426) else TextPrimary,
+                                    fontSize = 7.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1
+                                )
                             }
                         }
                     }
@@ -1000,21 +1036,37 @@ private fun CompactField(
     modifier: Modifier = Modifier,
     numericOnly: Boolean = false
 ) {
-    OutlinedTextField(
+    BasicTextField(
         value = value,
         onValueChange = onValueChange,
-        placeholder = { Text(placeholder, color = TextSecondary, fontSize = 10.sp) },
         singleLine = true,
+        cursorBrush = SolidColor(SharkCyan),
         keyboardOptions = if (numericOnly) KeyboardOptions(keyboardType = KeyboardType.Number) else KeyboardOptions.Default,
-        textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 11.sp),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = SharkCyan,
-            unfocusedBorderColor = Color(0x5538C8FF),
-            focusedContainerColor = Color(0xFF02111F),
-            unfocusedContainerColor = Color(0xFF02111F)
-        ),
-        shape = RoundedCornerShape(8.dp),
-        modifier = modifier.height(44.dp)
+        textStyle = TextStyle(color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium),
+        modifier = modifier
+            .fillMaxWidth()
+            .height(36.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(Color(0xFF02111F))
+            .border(1.dp, Color(0x6638C8FF), RoundedCornerShape(8.dp))
+            .padding(horizontal = 10.dp),
+        decorationBox = { innerTextField ->
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                if (value.isEmpty()) {
+                    Text(
+                        placeholder,
+                        color = TextSecondary,
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                innerTextField()
+            }
+        }
     )
 }
 
