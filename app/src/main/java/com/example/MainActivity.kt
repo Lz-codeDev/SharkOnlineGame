@@ -94,6 +94,10 @@ private fun SharkOnlineApp(vm: SharkViewModel) {
     val rooms by vm.rooms.collectAsStateWithLifecycle()
     val cloudRooms by vm.cloudRooms.collectAsStateWithLifecycle()
     val cloudChat by vm.cloudChat.collectAsStateWithLifecycle()
+    val cloudLeaderboard by vm.cloudLeaderboard.collectAsStateWithLifecycle()
+    val cloudUsers by vm.cloudUsers.collectAsStateWithLifecycle()
+    val cloudFriendRequests by vm.cloudFriendRequests.collectAsStateWithLifecycle()
+    val viewedProfile by vm.viewedProfile.collectAsStateWithLifecycle()
     val firebaseUid by vm.firebaseUid.collectAsStateWithLifecycle()
     val firebaseEmail by vm.firebaseEmail.collectAsStateWithLifecycle()
     val availableUpdate by vm.availableUpdate.collectAsStateWithLifecycle()
@@ -126,7 +130,9 @@ private fun SharkOnlineApp(vm: SharkViewModel) {
                 currentPlayers = cr.currentPlayers.toInt(),
                 isPrivate = cr.visibility == "PRIVATE",
                 roomCode = cr.roomCode,
-                hostName = "${cr.hostName} ☁"
+                hostName = "${cr.hostName} ☁",
+                matchType = cr.matchType.ifBlank { "DEATHMATCH" },
+                cloudRoomId = cr.id
             )
         }
         cloudAsEntities + rooms
@@ -173,7 +179,9 @@ private fun SharkOnlineApp(vm: SharkViewModel) {
                 onOpenCreatorPanel = { vm.navigate(AppScreen.CREATOR) },
                 onOpenAuth = { vm.navigate(AppScreen.AUTH) },
                 onUpdateDisplayName = vm::updateDisplayName,
+                onUpdateCountry = vm::updateCountry,
                 onSaveBanner = vm::saveCustomBanner,
+                onSelectOrBuyRankTitle = vm::selectOrBuyRankTitle,
                 onClaimStreak = vm::claimDailyStreak,
                 statusMessage = statusMsg,
                 connectedEmail = firebaseEmail,
@@ -187,7 +195,18 @@ private fun SharkOnlineApp(vm: SharkViewModel) {
                 availableUpdate = availableUpdate,
                 onDismissUpdate = vm::dismissUpdateModal,
                 staffConfig = staffConfig,
-                onSaveStaffConfig = vm::saveStaffConfig
+                onSaveStaffConfig = vm::saveStaffConfig,
+                selfUid = firebaseUid,
+                cloudFriendRequests = cloudFriendRequests,
+                cloudUsers = cloudUsers,
+                cloudLeaderboard = cloudLeaderboard,
+                globalChat = mergedGlobalChat,
+                allAccounts = allAccounts,
+                onSendFriendRequest = vm::sendFriendRequest,
+                onRespondFriendRequest = vm::respondFriendRequest,
+                onCancelOrRemoveFriend = { reqId, fKey, _ -> vm.cancelOrRemoveFriendRequest(reqId, fKey) },
+                onSendChat = { msg -> vm.sendChat("GLOBAL", msg, false) },
+                onViewProfile = vm::openViewedProfile
             )
             AppScreen.GAME -> GameScreen(
                 account = activeAccount,
@@ -198,6 +217,7 @@ private fun SharkOnlineApp(vm: SharkViewModel) {
                 soundManager = vm.soundManager,
                 staffConfig = staffConfig,
                 onSaveStaffConfig = vm::saveStaffConfig,
+                onSaveSettings = vm::saveSettings,
                 remotePlayers = roomPlayers,
                 selfUid = firebaseUid,
                 onSyncPresence = vm::syncRoomPresence,
@@ -248,6 +268,8 @@ private fun SharkOnlineApp(vm: SharkViewModel) {
                 account = activeAccount,
                 settings = settings,
                 accounts = allAccounts,
+                cloudLeaderboard = cloudLeaderboard,
+                onViewProfile = vm::openViewedProfile,
                 onPlayRanked = { vm.startGame(GameMode.RANKED) },
                 onBack = { vm.navigate(AppScreen.MENU) }
             )
@@ -259,6 +281,91 @@ private fun SharkOnlineApp(vm: SharkViewModel) {
                 isCloudConnected = isCloudConnected,
                 onSendChat = vm::sendChat,
                 onSubmitReport = vm::submitReport,
+                onViewSenderProfile = { senderName, senderRole ->
+                    val lb = cloudLeaderboard.firstOrNull {
+                        it.displayName.equals(senderName, ignoreCase = true)
+                    }
+                    val cu = cloudUsers.firstOrNull {
+                        it.displayName.equals(senderName, ignoreCase = true)
+                    }
+                    val local = allAccounts.firstOrNull {
+                        it.displayName.equals(senderName, ignoreCase = true) ||
+                            it.username.equals(senderName, ignoreCase = true)
+                    }
+                    when {
+                        lb != null -> vm.openViewedProfile(
+                            com.example.data.AccountEntity(
+                                id = -1,
+                                username = lb.userId.ifBlank { senderName }.take(18),
+                                displayName = lb.displayName.ifBlank { senderName },
+                                passwordHash = "",
+                                passwordSalt = "",
+                                role = lb.role.ifBlank { senderRole },
+                                customTag = lb.customTag,
+                                level = lb.level.toInt().coerceAtLeast(1),
+                                xp = 0,
+                                rankedMmr = lb.rankedMmr.toInt(),
+                                wins = lb.wins.toInt(),
+                                kills = lb.kills.toInt(),
+                                bossKills = lb.bossKills.toInt(),
+                                selectedSharkId = lb.selectedSharkId.ifBlank { "normal" },
+                                selectedSkinId = lb.selectedSkinId,
+                                selectedTrailId = lb.selectedTrailId,
+                                selectedDecorId = lb.selectedDecorId,
+                                selectedRankTitleId = lb.selectedRankTitleId,
+                                bannerUnlocked = lb.bannerUnlocked,
+                                bannerBase64 = lb.bannerBase64,
+                                maskedEmail = lb.maskedEmail
+                            ),
+                            friendKey = lb.userId.ifBlank { senderName },
+                            maskedEmail = lb.maskedEmail.takeIf { it.isNotBlank() }
+                        )
+                        cu != null -> vm.openViewedProfile(
+                            com.example.data.AccountEntity(
+                                id = -1,
+                                username = cu.userId.ifBlank { senderName }.take(18),
+                                displayName = cu.displayName.ifBlank { senderName },
+                                passwordHash = "",
+                                passwordSalt = "",
+                                role = cu.role.ifBlank { senderRole },
+                                customTag = cu.customTag,
+                                level = cu.level.toInt().coerceAtLeast(1),
+                                xp = 0,
+                                rankedMmr = cu.rankedMmr.toInt(),
+                                wins = cu.wins.toInt(),
+                                kills = cu.kills.toInt(),
+                                bossKills = cu.bossKills.toInt(),
+                                selectedSharkId = cu.selectedSharkId.ifBlank { "normal" },
+                                selectedSkinId = cu.selectedSkinId,
+                                selectedTrailId = cu.selectedTrailId,
+                                selectedDecorId = cu.selectedDecorId,
+                                selectedRankTitleId = cu.selectedRankTitleId,
+                                bannerUnlocked = cu.bannerUnlocked,
+                                bannerBase64 = cu.bannerBase64,
+                                maskedEmail = cu.maskedEmail
+                            ),
+                            friendKey = cu.userId.ifBlank { senderName },
+                            maskedEmail = cu.maskedEmail.takeIf { it.isNotBlank() }
+                        )
+                        local != null -> vm.openViewedProfile(
+                            local,
+                            friendKey = local.username,
+                            maskedEmail = local.maskedEmail.takeIf { it.isNotBlank() }
+                        )
+                        else -> vm.openViewedProfile(
+                            com.example.data.AccountEntity(
+                                id = -1,
+                                username = senderName,
+                                displayName = senderName,
+                                passwordHash = "",
+                                passwordSalt = "",
+                                role = senderRole
+                            ),
+                            friendKey = senderName,
+                            maskedEmail = null
+                        )
+                    }
+                },
                 onBack = { vm.navigate(AppScreen.MENU) }
             )
             AppScreen.SETTINGS -> SettingsScreen(
@@ -285,6 +392,10 @@ private fun SharkOnlineApp(vm: SharkViewModel) {
                 onPublishUpdate = vm::publishAppUpdate,
                 onOpenCodes = { vm.navigate(AppScreen.CODES) },
                 onOpenAuth = { vm.navigate(AppScreen.AUTH) },
+                cloudUsers = cloudUsers,
+                cloudLeaderboard = cloudLeaderboard,
+                onCloudStaffAction = vm::creatorCloudAction,
+                onViewProfile = vm::openViewedProfile,
                 onBack = { vm.navigate(AppScreen.MENU) }
             )
             AppScreen.AUTH -> AuthScreen(
@@ -306,5 +417,52 @@ private fun SharkOnlineApp(vm: SharkViewModel) {
                 onBack = { vm.navigate(AppScreen.MENU) }
             )
         }
+    }
+
+    // Global read-only profile modal when inspecting another player (from Ranked, Chat, Friends, or Creator Panel)
+    val viewed = viewedProfile
+    if (viewed != null) {
+        val friendSet = activeAccount.friendsCsv.split(",").map { it.trim() }.filter { it.isNotBlank() }.toSet()
+        val matchingReq = cloudFriendRequests.firstOrNull {
+            it.status != "REJECTED" && (it.fromUid == viewed.friendKey || it.toUid == viewed.friendKey)
+        }
+        val friendStatus = when {
+            matchingReq?.status == "ACCEPTED" || viewed.friendKey in friendSet -> com.example.ui.components.FriendRelationStatus.ACCEPTED
+            matchingReq?.status == "PENDING" && !firebaseUid.isNullOrBlank() && matchingReq.fromUid == firebaseUid -> com.example.ui.components.FriendRelationStatus.PENDING_OUT
+            matchingReq?.status == "PENDING" && !firebaseUid.isNullOrBlank() && matchingReq.toUid == firebaseUid -> com.example.ui.components.FriendRelationStatus.PENDING_IN
+            else -> com.example.ui.components.FriendRelationStatus.NONE
+        }
+        val isFriend = friendStatus == com.example.ui.components.FriendRelationStatus.ACCEPTED
+        val isSelf = viewed.account.username.equals(activeAccount.username, ignoreCase = true) ||
+            (!firebaseUid.isNullOrBlank() && viewed.friendKey == firebaseUid)
+        com.example.ui.components.ProfileModal(
+            account = viewed.account,
+            lang = settings.language,
+            feedbackMessage = statusMsg,
+            isReadOnly = true,
+            isFriend = isFriend,
+            friendStatus = friendStatus,
+            onToggleFriend = if (!isSelf) {
+                {
+                    when (friendStatus) {
+                        com.example.ui.components.FriendRelationStatus.NONE ->
+                            vm.sendFriendRequest(viewed.friendKey, viewed.account.displayName.ifBlank { viewed.account.username })
+                        com.example.ui.components.FriendRelationStatus.PENDING_OUT,
+                        com.example.ui.components.FriendRelationStatus.ACCEPTED ->
+                            vm.cancelOrRemoveFriendRequest(matchingReq?.id.orEmpty(), viewed.friendKey)
+                        com.example.ui.components.FriendRelationStatus.PENDING_IN ->
+                            matchingReq?.id?.let { vm.respondFriendRequest(it, true) }
+                    }
+                }
+            } else null,
+            onAcceptFriend = if (friendStatus == com.example.ui.components.FriendRelationStatus.PENDING_IN && matchingReq != null) {
+                { vm.respondFriendRequest(matchingReq.id, true) }
+            } else null,
+            onRejectFriend = if (friendStatus == com.example.ui.components.FriendRelationStatus.PENDING_IN && matchingReq != null) {
+                { vm.respondFriendRequest(matchingReq.id, false) }
+            } else null,
+            maskedEmailOverride = viewed.maskedEmail,
+            onDismiss = vm::closeViewedProfile
+        )
     }
 }

@@ -170,12 +170,186 @@ class SharkViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val cloudUsers: StateFlow<List<com.example.firebase.CloudUserProfile>> = _firebaseUid
+        .flatMapLatest { uid ->
+            val repo = cloudRepository
+            if (uid.isNullOrBlank() || repo == null) flowOf(emptyList())
+            else repo.observeAllCloudUsersForCreator()
+                .catch { error ->
+                    val fsError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsError == null && error is CancellationException) throw error
+                    emit(emptyList())
+                }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    data class ViewedPlayerProfile(
+        val account: AccountEntity,
+        val friendKey: String,
+        val maskedEmail: String?
+    )
+
+    private val _viewedProfile = MutableStateFlow<ViewedPlayerProfile?>(null)
+    val viewedProfile: StateFlow<ViewedPlayerProfile?> = _viewedProfile.asStateFlow()
+
+    fun openViewedProfile(account: AccountEntity, friendKey: String, maskedEmail: String? = null) {
+        soundManager.playClick()
+        val self = currentAccount.value
+        val uid = _firebaseUid.value
+        val targetIsCreator = account.role.equals("CREADOR", ignoreCase = true) ||
+            account.displayName.equals("SharkDev", ignoreCase = true) ||
+            account.username.equals("SharkDev", ignoreCase = true)
+        val isSameCreator = self != null &&
+            (self.role.equals("CREADOR", ignoreCase = true) || self.displayName.equals("SharkDev", ignoreCase = true)) &&
+            targetIsCreator
+        val isSameAccount = self != null && (
+            account.username.equals(self.username, ignoreCase = true) ||
+                (!uid.isNullOrBlank() && friendKey == uid) ||
+                isSameCreator
+            )
+        val localMatch = if (isSameAccount && self != null) {
+            self
+        } else {
+            allAccounts.value.firstOrNull { local ->
+                local.username.equals(account.username, ignoreCase = true) ||
+                    (targetIsCreator && (local.role.equals("CREADOR", ignoreCase = true) || local.username.equals("SharkDev", ignoreCase = true)))
+            }
+        }
+        val cloudUserMatch = cloudUsers.value.firstOrNull {
+            it.userId == friendKey ||
+                (targetIsCreator && it.role.equals("CREADOR", ignoreCase = true)) ||
+                it.displayName.equals(account.displayName, ignoreCase = true)
+        }
+        val cloudLbMatch = cloudLeaderboard.value.firstOrNull {
+            it.userId == friendKey ||
+                (targetIsCreator && it.role.equals("CREADOR", ignoreCase = true)) ||
+                it.displayName.equals(account.displayName, ignoreCase = true)
+        }
+        val mergedAccount = account.copy(
+            bannerUri = account.bannerUri.ifBlank { localMatch?.bannerUri.orEmpty() },
+            bannerBase64 = account.bannerBase64
+                .ifBlank { cloudUserMatch?.bannerBase64.orEmpty() }
+                .ifBlank { cloudLbMatch?.bannerBase64.orEmpty() }
+                .ifBlank { localMatch?.bannerBase64.orEmpty() },
+            bannerUnlocked = account.bannerUnlocked ||
+                (cloudUserMatch?.bannerUnlocked == true) ||
+                (cloudLbMatch?.bannerUnlocked == true) ||
+                (localMatch?.bannerUnlocked == true),
+            country = account.country
+                .ifBlank { cloudUserMatch?.country.orEmpty() }
+                .ifBlank { cloudLbMatch?.country.orEmpty() }
+                .ifBlank { localMatch?.country.orEmpty() },
+            maskedEmail = account.maskedEmail
+                .ifBlank { cloudUserMatch?.maskedEmail.orEmpty() }
+                .ifBlank { cloudLbMatch?.maskedEmail.orEmpty() }
+                .ifBlank { localMatch?.maskedEmail.orEmpty() }
+        )
+        _viewedProfile.value = ViewedPlayerProfile(
+            account = mergedAccount,
+            friendKey = friendKey.ifBlank { account.username },
+            maskedEmail = maskedEmail?.takeIf { it.isNotBlank() } ?: mergedAccount.maskedEmail.takeIf { it.isNotBlank() }
+        )
+    }
+
+    fun closeViewedProfile() {
+        _viewedProfile.value = null
+    }
+
+    val cloudFriendRequests: StateFlow<List<com.example.firebase.CloudFriendRequest>> = _firebaseUid
+        .flatMapLatest { uid ->
+            val repo = cloudRepository
+            if (uid.isNullOrBlank() || repo == null) flowOf(emptyList())
+            else repo.observeMyFriendRequests()
+                .catch { error ->
+                    val fsError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsError == null && error is CancellationException) throw error
+                    emit(emptyList())
+                }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun sendFriendRequest(friendKey: String, friendName: String) {
+        val repo = cloudRepository
+        val acc = currentAccount.value ?: return
+        val uid = _firebaseUid.value
+        if (repo != null && !uid.isNullOrBlank() && !friendKey.startsWith("local:") && friendKey.length > 8) {
+            viewModelScope.launch {
+                val res = repo.sendFriendRequest(friendKey, friendName, acc)
+                res.onSuccess { msg ->
+                    _statusIsError.value = false
+                    _statusMsg.value = msg
+                    soundManager.playClick()
+                }.onFailure { err ->
+                    _statusIsError.value = true
+                    _statusMsg.value = err.localizedMessage ?: "No se pudo enviar la solicitud."
+                    soundManager.playHit()
+                }
+            }
+        } else {
+            // Fallback for offline/non-cloud accounts
+            toggleFriend(friendKey, friendName)
+        }
+    }
+
+    fun respondFriendRequest(reqId: String, accept: Boolean) {
+        val repo = cloudRepository ?: return
+        viewModelScope.launch {
+            val res = repo.respondToFriendRequest(reqId, accept)
+            res.onSuccess { msg ->
+                _statusIsError.value = false
+                _statusMsg.value = msg
+                if (accept) soundManager.playLevelUp() else soundManager.playClick()
+            }.onFailure { err ->
+                _statusIsError.value = true
+                _statusMsg.value = err.localizedMessage ?: "No se pudo actualizar la solicitud."
+                soundManager.playHit()
+            }
+        }
+    }
+
+    fun cancelOrRemoveFriendRequest(reqId: String, friendKey: String = "") {
+        val repo = cloudRepository
+        val uid = _firebaseUid.value
+        if (repo != null && !uid.isNullOrBlank() && reqId.isNotBlank()) {
+            viewModelScope.launch {
+                val res = repo.cancelOrRemoveFriend(reqId)
+                res.onSuccess {
+                    _statusIsError.value = false
+                    _statusMsg.value = "Solicitud cancelada / amigo eliminado."
+                    soundManager.playClick()
+                }.onFailure { err ->
+                    _statusIsError.value = true
+                    _statusMsg.value = err.localizedMessage ?: "Error al actualizar."
+                    soundManager.playHit()
+                }
+            }
+        } else if (friendKey.isNotBlank()) {
+            toggleFriend(friendKey, friendKey)
+        }
+    }
+
+    fun toggleFriend(friendKey: String, friendName: String) {
+        val accId = _activeAccountId.value ?: return
+        viewModelScope.launch {
+            val res = repository.toggleFriend(accId, friendKey, friendName)
+            applyResult(res, playSuccessSfx = true)
+            if (res is ActionResult.Success) syncCurrentProfileToCloud()
+        }
+    }
+
     private fun currentOnlineRoomKey(): String {
         val room = _activeRoom.value
-        return if (room != null && room.name.isNotBlank()) {
-            "room_${room.region}_${room.name}".replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(80)
-        } else {
-            "region_${settings.value.activeServerId}"
+        return when {
+            room != null && room.cloudRoomId.isNotBlank() ->
+                room.cloudRoomId.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(80)
+            room != null && room.name.isNotBlank() ->
+                "room_${room.region}_${room.name}".replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(80)
+            else ->
+                "region_${settings.value.activeServerId}"
         }
     }
 
@@ -230,14 +404,34 @@ class SharkViewModel(
     init {
         runCatching { Firebase.auth.addAuthStateListener(authStateListener) }
         viewModelScope.launch {
-            repository.seedIfNeeded()
+            try {
+                repository.seedIfNeeded()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.e("Startup", "Database seeding failed", e)
+                _statusIsError.value = true
+                _statusMsg.value = "Error iniciando datos locales: ${e.localizedMessage ?: "desconocido"}"
+            }
             val savedUser = runCatching { Firebase.auth.currentUser }.getOrNull()
             if (savedUser != null) {
                 onCloudSignedIn()
             } else {
-                _activeAccountId.value = repository.getDefaultPlayerId()
+                try {
+                    _activeAccountId.value = repository.getDefaultPlayerId()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    android.util.Log.e("Startup", "Failed to load default account", e)
+                    _statusIsError.value = true
+                    _statusMsg.value = "No se pudo cargar la cuenta inicial."
+                }
             }
-            soundManager.startAmbientMusic()
+            try {
+                soundManager.startAmbientMusic()
+            } catch (e: Exception) {
+                android.util.Log.w("Startup", "Ambient audio unavailable", e)
+            }
         }
         viewModelScope.launch {
             settings.collect { s ->
@@ -369,11 +563,17 @@ class SharkViewModel(
         }
     }
 
-    fun saveCustomBanner(localPath: String) {
+    fun saveCustomBanner(localPath: String, bannerBase64: String = "") {
         val accId = _activeAccountId.value ?: return
         viewModelScope.launch {
-            applyResult(repository.saveCustomBanner(accId, localPath), playSuccessSfx = true)
-            syncCurrentProfileToCloud()
+            val res = repository.saveCustomBanner(accId, localPath, bannerBase64)
+            applyResult(res, playSuccessSfx = true)
+            val fresh = repository.findAccountById(accId)
+            val repo = cloudRepository
+            if (fresh != null && repo != null && !_firebaseUid.value.isNullOrBlank()) {
+                val region = com.example.data.GameCatalog.serverById(settings.value.activeServerId).name
+                repo.syncProfileAndLeaderboard(fresh, region)
+            }
         }
     }
 
@@ -433,17 +633,40 @@ class SharkViewModel(
         mode: String,
         maxPlayers: Int,
         isPrivate: Boolean,
-        roomCode: String
+        roomCode: String,
+        matchType: String = "DEATHMATCH"
     ) {
         val host = currentAccount.value?.let { it.displayName.ifBlank { it.username } } ?: "SharkOnline"
         viewModelScope.launch {
+            var createdCloudId = ""
+            if (!_firebaseUid.value.isNullOrBlank() && cloudRepository != null) {
+                createdCloudId = cloudRepository.createOnlineRoom(
+                    name = name,
+                    region = region,
+                    biomeId = biomeId,
+                    mode = mode,
+                    maxPlayers = maxPlayers,
+                    isPrivate = isPrivate,
+                    roomCode = roomCode,
+                    hostName = host,
+                    matchType = matchType
+                ).getOrNull().orEmpty()
+            }
             applyResult(
-                repository.createRoom(name, region, biomeId, mode, maxPlayers, isPrivate, roomCode, host),
+                repository.createRoom(
+                    name = name,
+                    region = region,
+                    biomeId = biomeId,
+                    mode = mode,
+                    maxPlayers = maxPlayers,
+                    isPrivate = isPrivate,
+                    roomCode = roomCode,
+                    hostName = host,
+                    matchType = matchType,
+                    cloudRoomId = createdCloudId
+                ),
                 playSuccessSfx = true
             )
-            if (!_firebaseUid.value.isNullOrBlank() && cloudRepository != null) {
-                cloudRepository.createOnlineRoom(name, region, biomeId, mode, maxPlayers, isPrivate, roomCode, host)
-            }
         }
     }
 
@@ -563,6 +786,33 @@ class SharkViewModel(
         }
     }
 
+    fun updateCountry(country: String) {
+        val accId = _activeAccountId.value ?: return
+        viewModelScope.launch {
+            val res = repository.updateCountry(accId, country)
+            applyResult(res, playSuccessSfx = true)
+            if (res is ActionResult.Success) {
+                val fresh = repository.findAccountById(accId)
+                val repo = cloudRepository
+                if (fresh != null && repo != null && !_firebaseUid.value.isNullOrBlank()) {
+                    val region = com.example.data.GameCatalog.serverById(settings.value.activeServerId).name
+                    repo.syncProfileAndLeaderboard(fresh, region)
+                }
+            }
+        }
+    }
+
+    fun selectOrBuyRankTitle(titleId: String) {
+        val accId = _activeAccountId.value ?: return
+        viewModelScope.launch {
+            val res = repository.selectOrBuyRankTitle(accId, titleId)
+            applyResult(res, playSuccessSfx = res is ActionResult.Success)
+            if (res is ActionResult.Success) {
+                syncCurrentProfileToCloud()
+            }
+        }
+    }
+
     fun createCode(
         code: String, type: String, value: Int, sharkId: String,
         maxUses: Int, duration: String, desc: String,
@@ -610,6 +860,28 @@ class SharkViewModel(
         val actor = currentAccount.value?.let { it.displayName.ifBlank { it.username } } ?: "SharkDev"
         viewModelScope.launch {
             applyResult(repository.staffAction(actor, targetId, action, amount, reason), true)
+        }
+    }
+
+    fun creatorCloudAction(targetUid: String, action: String, amount: Int, reason: String) {
+        val repo = cloudRepository
+        if (repo == null || _firebaseUid.value.isNullOrBlank()) {
+            _statusIsError.value = true
+            _statusMsg.value = "Inicia sesión como Creador con Google para editar cuentas en la nube."
+            soundManager.playHit()
+            return
+        }
+        viewModelScope.launch {
+            val res = repo.creatorUpdateCloudPlayer(targetUid, action, amount, reason)
+            res.onSuccess { msg ->
+                _statusIsError.value = false
+                _statusMsg.value = msg
+                soundManager.playCoin()
+            }.onFailure { err ->
+                _statusIsError.value = true
+                _statusMsg.value = err.message ?: "No se pudo actualizar la cuenta en la nube."
+                soundManager.playHit()
+            }
         }
     }
 

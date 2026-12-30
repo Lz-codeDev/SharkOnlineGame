@@ -112,6 +112,33 @@ data class ServerRegion(
     val modeTag: String
 )
 
+enum class RankTitleTier(val labelEs: String, val labelEn: String) {
+    BASIC("BÁSICO", "BASIC"),
+    RARE("INTERMEDIO", "RARE"),
+    NEON("NEÓN ANIMADO", "ANIMATED NEON"),
+    FIRE("FUEGO REAL", "REAL FIRE"),
+    COSMIC("DIAMANTE OP", "DIAMOND OP")
+}
+
+data class RankTitleSpec(
+    val id: String,
+    val nameEs: String,
+    val nameEn: String,
+    val tier: RankTitleTier,
+    val requiredWins: Int,
+    val priceGems: Int,
+    val primaryColor: Color,
+    val secondaryColor: Color,
+    val accentColor: Color,
+    val hasWings: Boolean = false,
+    val hasCrown: Boolean = false,
+    val hasRealFire: Boolean = false,
+    val hasFlareBeam: Boolean = false,
+    val creatorAutoUnlock: Boolean = false,
+    val descEs: String,
+    val descEn: String
+)
+
 enum class GameMode(val id: String, val nameEs: String, val nameEn: String) {
     SINGLE_PLAYER("single", "Un Jugador", "Single Player"),
     MULTIPLAYER("multi", "Multijugador", "Multiplayer"),
@@ -147,6 +174,116 @@ object GameCatalog {
             finColor = Color(0xFF164A6A),
             accentColor = Color(0xFF4FC3F7),
             stripeStyle = "none"
+        ),
+        SharkSpec(
+            id = "reef_neon",
+            nameEs = "Neón de Arrecife",
+            nameEn = "Reef Neon",
+            descEs = "Pequeño y veloz con aletas bioluminiscentes ideales para empezar.",
+            descEn = "Small and swift with bioluminescent fins ideal for beginners.",
+            priceCoins = 1200,
+            priceGems = 0,
+            baseDamage = 42,
+            baseHealth = 165,
+            baseSpeed = 68,
+            baseBitePower = 48,
+            tier = 1,
+            scale = 0.88f,
+            primaryPower = SpecialPower.DASH,
+            secondaryPower = SpecialPower.SUPER_BITE,
+            bodyTop = Color(0xFF00B8D4),
+            bodyBottom = Color(0xFFE0F7FA),
+            finColor = Color(0xFF00E5FF),
+            accentColor = Color(0xFF76FF03),
+            stripeStyle = "omega_storm"
+        ),
+        SharkSpec(
+            id = "coral_blade",
+            nameEs = "Cuchilla Coralina",
+            nameEn = "Coral Blade",
+            descEs = "Aleta afilada de coral rosado con ágil mordida costera.",
+            descEn = "Razor pink coral fin with an agile coastal bite.",
+            priceCoins = 2200,
+            priceGems = 0,
+            baseDamage = 48,
+            baseHealth = 180,
+            baseSpeed = 66,
+            baseBitePower = 54,
+            tier = 1,
+            scale = 0.92f,
+            primaryPower = SpecialPower.TAIL_SLAM,
+            secondaryPower = SpecialPower.DASH,
+            bodyTop = Color(0xFFC2185B),
+            bodyBottom = Color(0xFFFCE4EC),
+            finColor = Color(0xFFFF4081),
+            accentColor = Color(0xFFFFAB40),
+            stripeStyle = "omega_crimson"
+        ),
+        SharkSpec(
+            id = "frost_pup",
+            nameEs = "Cachorro Polar",
+            nameEn = "Frost Pup",
+            descEs = "Joven depredador ártico que enfría presas cercanas.",
+            descEn = "Young arctic predator that chills nearby prey.",
+            priceCoins = 3400,
+            priceGems = 0,
+            baseDamage = 55,
+            baseHealth = 205,
+            baseSpeed = 65,
+            baseBitePower = 60,
+            tier = 2,
+            scale = 0.95f,
+            primaryPower = SpecialPower.ICE_FREEZE,
+            secondaryPower = SpecialPower.DASH,
+            bodyTop = Color(0xFF0288D1),
+            bodyBottom = Color(0xFFE1F5FE),
+            finColor = Color(0xFF84FFFF),
+            accentColor = Color(0xFFFFFFFF),
+            stripeStyle = "ice"
+        ),
+        SharkSpec(
+            id = "abyss_spark",
+            nameEs = "Chispa Abisal",
+            nameEn = "Abyss Spark",
+            descEs = "Tiburón eléctrico juvenil con destellos verde neón.",
+            descEn = "Youthful electric shark pulsing with neon green sparks.",
+            priceCoins = 4800,
+            priceGems = 0,
+            baseDamage = 62,
+            baseHealth = 230,
+            baseSpeed = 69,
+            baseBitePower = 65,
+            tier = 2,
+            scale = 0.98f,
+            primaryPower = SpecialPower.VENOM_BITE,
+            secondaryPower = SpecialPower.DASH,
+            bodyTop = Color(0xFF1B5E20),
+            bodyBottom = Color(0xFFE8F5E9),
+            finColor = Color(0xFF69F0AE),
+            accentColor = Color(0xFF76FF03),
+            stripeStyle = "omega_venom"
+        ),
+        SharkSpec(
+            id = "shadow_fin",
+            nameEs = "Aleta Sombría",
+            nameEn = "Shadow Fin",
+            descEs = "Cazador nocturno económico con mordida sigilosa y escudo ligero.",
+            descEn = "Affordable night hunter with stealth bite and light shield.",
+            priceCoins = 6200,
+            priceGems = 0,
+            baseDamage = 70,
+            baseHealth = 260,
+            baseSpeed = 70,
+            baseBitePower = 72,
+            tier = 2,
+            scale = 1.0f,
+            primaryPower = SpecialPower.SHIELD,
+            secondaryPower = SpecialPower.SUPER_BITE,
+            bodyTop = Color(0xFF311B92),
+            bodyBottom = Color(0xFFEDE7F6),
+            finColor = Color(0xFF7C4DFF),
+            accentColor = Color(0xFFE040FB),
+            stripeStyle = "ghost"
         ),
         SharkSpec(
             id = "hammerhead",
@@ -974,21 +1111,21 @@ object GameCatalog {
 
     val biomes: List<BiomeSpec> = listOf(
         BiomeSpec("beach", "Playa Tropical", "Tropical Beach", 0f, 1600f,
-            Color(0xFF4FC3F7), Color(0xFFFFE082), Color(0xFF02A7C7), Color(0xFF026E9B), Color(0xFF03385A), Color(0xFFE3C07B), Color(0xFFFFD54F), "boss_megalodon"),
+            Color(0xFF0E6BA8), Color(0xFF7FD8F5), Color(0xFF0088B8), Color(0xFF004E7C), Color(0xFF01203A), Color(0xFFD9AE62), Color(0xFFFFD54F), "boss_megalodon"),
         BiomeSpec("coral", "Arrecife de Coral", "Coral Reef", 1600f, 3200f,
-            Color(0xFF29B6F6), Color(0xFFB3E5FC), Color(0xFF00B4D8), Color(0xFF006D9A), Color(0xFF023047), Color(0xFFD6B47C), Color(0xFFFF6E7F), "boss_kraken"),
+            Color(0xFF0B5FA5), Color(0xFF56C6E8), Color(0xFF007EA7), Color(0xFF00456E), Color(0xFF011B33), Color(0xFFC9A060), Color(0xFFFF5C8A), "boss_kraken"),
         BiomeSpec("city", "Ciudad & Puentes", "City & Bridges", 3200f, 4800f,
-            Color(0xFF64B5F6), Color(0xFFE1F5FE), Color(0xFF0D8AB8), Color(0xFF07547E), Color(0xFF032A42), Color(0xFF687A84), Color(0xFF64FFDA), "boss_megalodon"),
+            Color(0xFF1A3A63), Color(0xFF6DA6CE), Color(0xFF0B5E86), Color(0xFF053356), Color(0xFF021628), Color(0xFF51636F), Color(0xFF00F5D4), "boss_megalodon"),
         BiomeSpec("sunken", "Ciudad Hundida", "Sunken City", 4800f, 6400f,
-            Color(0xFF1E88E5), Color(0xFF80DEEA), Color(0xFF00778F), Color(0xFF004C66), Color(0xFF011F2E), Color(0xFF42595D), Color(0xFF00E5FF), "boss_kraken"),
+            Color(0xFF0A3D6E), Color(0xFF28B5C8), Color(0xFF005C7A), Color(0xFF00324D), Color(0xFF011421), Color(0xFF314C54), Color(0xFF00E5FF), "boss_kraken"),
         BiomeSpec("ocean", "Océano Profundo", "Deep Ocean", 6400f, 8000f,
-            Color(0xFF1A237E), Color(0xFF4A659E), Color(0xFF053963), Color(0xFF021F3B), Color(0xFF010D1B), Color(0xFF1A2838), Color(0xFF7C4DFF), "boss_kraken"),
+            Color(0xFF0B1437), Color(0xFF264073), Color(0xFF03254D), Color(0xFF01132B), Color(0xFF000712), Color(0xFF121F2E), Color(0xFF9C6CFF), "boss_kraken"),
         BiomeSpec("arctic", "Polo Norte & Hielo", "North Pole & Ice", 8000f, 9600f,
-            Color(0xFF0D47A1), Color(0xFFA7FFEB), Color(0xFF1B88B3), Color(0xFF0B4E73), Color(0xFF03243B), Color(0xFFBCE6F5), Color(0xFF80FFFF), "boss_ice_dragon"),
+            Color(0xFF082E6B), Color(0xFF58E6D9), Color(0xFF0B638F), Color(0xFF06365C), Color(0xFF02172B), Color(0xFF9BD4EC), Color(0xFF72FFFF), "boss_ice_dragon"),
         BiomeSpec("volcano", "Volcán de Lava", "Lava Volcano", 9600f, 11200f,
-            Color(0xFF3E1818), Color(0xFFFF7043), Color(0xFF5D2119), Color(0xFF3B120E), Color(0xFF1F0706), Color(0xFF2D1916), Color(0xFFFF5722), "boss_lava_leviathan"),
+            Color(0xFF2B0E0E), Color(0xFFFF6E40), Color(0xFF541812), Color(0xFF2F0B08), Color(0xFF140404), Color(0xFF241210), Color(0xFFFF6D00), "boss_lava_leviathan"),
         BiomeSpec("islands", "Islas Salvajes", "Wild Islands", 11200f, 12800f,
-            Color(0xFF26C6DA), Color(0xFFFFF176), Color(0xFF00ACC1), Color(0xFF006482), Color(0xFF02314A), Color(0xFFD9BC7A), Color(0xFF69F0AE), "boss_megalodon")
+            Color(0xFF0D768E), Color(0xFF9DF0B8), Color(0xFF007D8F), Color(0xFF00455E), Color(0xFF011E2F), Color(0xFFCDA862), Color(0xFF00F59B), "boss_megalodon")
     )
 
     val bosses: List<BossSpec> = listOf(
@@ -1031,6 +1168,85 @@ object GameCatalog {
         RankedLeague("legend", "Leyenda Tiburón", "Shark Legend", 2500, Color(0xFFFF3B47), 45000)
     )
 
+    val rankTitles: List<RankTitleSpec> = listOf(
+        // 1. BÁSICOS (0-5 victorias)
+        RankTitleSpec("recluta", "Recluta", "Recruit", RankTitleTier.BASIC, 0, 0,
+            Color(0xFF78909C), Color(0xFF37474F), Color(0xFFCFD8DC),
+            descEs = "Rango inicial para todo tiburón nuevo.", descEn = "Starter rank for every new shark."),
+        RankTitleSpec("nadador", "Nadador", "Swimmer", RankTitleTier.BASIC, 3, 0,
+            Color(0xFF4FC3F7), Color(0xFF0277BD), Color(0xFFE1F5FE),
+            descEs = "3 victorias en combate.", descEn = "3 combat victories."),
+        RankTitleSpec("cazador_jr", "Cazador Jr.", "Jr. Hunter", RankTitleTier.BASIC, 5, 0,
+            Color(0xFF26A69A), Color(0xFF004D40), Color(0xFFA7FFEB),
+            descEs = "5 victorias en combate.", descEn = "5 combat victories."),
+
+        // 2. INTERMEDIOS "MEH" (10-25 victorias)
+        RankTitleSpec("cazador", "Cazador", "Hunter", RankTitleTier.RARE, 10, 0,
+            Color(0xFFCD7F32), Color(0xFF5D3A1A), Color(0xFFFFE0B2),
+            descEs = "10 victorias • Escudo bronce brillante.", descEn = "10 wins • Gleaming bronze crest."),
+        RankTitleSpec("depredador", "Depredador", "Predator", RankTitleTier.RARE, 15, 0,
+            Color(0xFFB0C4DE), Color(0xFF455A64), Color(0xFFECEFF1),
+            descEs = "15 victorias • Reflejo metálico plateado.", descEn = "15 wins • Metallic silver sweep."),
+        RankTitleSpec("capitan", "Capitán", "Captain", RankTitleTier.RARE, 25, 0,
+            Color(0xFFFFD54F), Color(0xFF8D6E00), Color(0xFFFFF8E1),
+            hasCrown = true,
+            descEs = "25 victorias • Escudo dorado con corona.", descEn = "25 wins • Golden crowned crest."),
+
+        // 3. NEÓN ANIMADOS (40-100 victorias)
+        RankTitleSpec("terror_azul", "Terror Azul", "Blue Terror", RankTitleTier.NEON, 40, 0,
+            Color(0xFF00E5FF), Color(0xFF005B9F), Color(0xFF84FFFF),
+            descEs = "40 victorias • Aura neón cian y rayos.", descEn = "40 wins • Cyan neon aura & sparks."),
+        RankTitleSpec("voltio", "Voltio Abisal", "Abyss Volt", RankTitleTier.NEON, 60, 0,
+            Color(0xFF76FF03), Color(0xFF1B5E20), Color(0xFFFFFF00),
+            hasWings = true,
+            descEs = "60 victorias • Energía eléctrica neón verde.", descEn = "60 wins • Electric lime neon aura."),
+        RankTitleSpec("espectro", "Espectro Neón", "Neon Wraith", RankTitleTier.NEON, 80, 0,
+            Color(0xFFE040FB), Color(0xFF4A148C), Color(0xFF00E5FF),
+            hasWings = true, hasCrown = true,
+            descEs = "80 victorias • Anillos magenta-neón pulsantes.", descEn = "80 wins • Pulsing magenta neon rings."),
+        RankTitleSpec("alfa_neon", "Alfa Neón", "Neon Alpha", RankTitleTier.NEON, 100, 0,
+            Color(0xFF00F5FF), Color(0xFFFF2BD6), Color(0xFFFFFFFF),
+            hasWings = true, hasCrown = true, hasFlareBeam = true,
+            descEs = "100 victorias • Doble neón láser y haz brillante.", descEn = "100 wins • Dual neon laser & beam."),
+
+        // 4. FUEGO REAL MÍTICOS (150-300 victorias)
+        RankTitleSpec("furia_lava", "Furia de Lava", "Lava Fury", RankTitleTier.FIRE, 150, 0,
+            Color(0xFFFF6D00), Color(0xFFBF360C), Color(0xFFFFEA00),
+            hasWings = true, hasRealFire = true,
+            descEs = "150 victorias • Llamas reales de magma.", descEn = "150 wins • Real molten plasma flames."),
+        RankTitleSpec("fenix_mar", "Fénix Marino", "Sea Phoenix", RankTitleTier.FIRE, 200, 0,
+            Color(0xFFFF1744), Color(0xFF7A0019), Color(0xFFFFD600),
+            hasWings = true, hasCrown = true, hasRealFire = true, hasFlareBeam = true,
+            descEs = "200 victorias • Alas de fuego real y corona.", descEn = "200 wins • Real fiery wings & crown."),
+        RankTitleSpec("senor_tormenta", "Señor Tormenta", "Storm Lord", RankTitleTier.FIRE, 250, 0,
+            Color(0xFF00E5FF), Color(0xFF7C4DFF), Color(0xFFFFEA00),
+            hasWings = true, hasCrown = true, hasRealFire = true, hasFlareBeam = true,
+            descEs = "250 victorias • Fuego de plasma eléctrico.", descEn = "250 wins • Electric plasma fire."),
+        RankTitleSpec("leyenda_tiburon", "Leyenda Tiburón", "Shark Legend", RankTitleTier.FIRE, 300, 0,
+            Color(0xFFFFD600), Color(0xFFD500F9), Color(0xFFFF6D00),
+            hasWings = true, hasCrown = true, hasRealFire = true, hasFlareBeam = true, creatorAutoUnlock = true,
+            descEs = "300 victorias (o Creador) • Escudo alado con fuego real y haz neón.",
+            descEn = "300 wins (or Creator) • Winged crest with real fire & flare beam."),
+
+        // 5. EXCLUSIVOS DE DIAMANTES (Caros — Efectos Reales Supremos)
+        RankTitleSpec("rey_diamante", "Rey Diamante", "Diamond King", RankTitleTier.COSMIC, 0, 1200,
+            Color(0xFF00E5FF), Color(0xFF2979FF), Color(0xFFE0F7FA),
+            hasWings = true, hasCrown = true, hasRealFire = true, hasFlareBeam = true,
+            descEs = "Exclusivo 1,200💎 • Fuego glacial cristalino real.", descEn = "Exclusive 1,200💎 • Real crystal frost fire."),
+        RankTitleSpec("emperador_fuego", "Emperador Fuego", "Fire Emperor", RankTitleTier.COSMIC, 0, 2500,
+            Color(0xFFFFEA00), Color(0xFFFF3D00), Color(0xFFFFFFFF),
+            hasWings = true, hasCrown = true, hasRealFire = true, hasFlareBeam = true,
+            descEs = "Exclusivo 2,500💎 • Llamarada solar dorada extrema.", descEn = "Exclusive 2,500💎 • Extreme solar gold inferno."),
+        RankTitleSpec("dios_abismo", "Dios del Abismo", "Abyss God", RankTitleTier.COSMIC, 0, 4500,
+            Color(0xFFD500F9), Color(0xFF00E5FF), Color(0xFFFF4081),
+            hasWings = true, hasCrown = true, hasRealFire = true, hasFlareBeam = true,
+            descEs = "Exclusivo 4,500💎 • Plasma cósmico violeta real.", descEn = "Exclusive 4,500💎 • Real cosmic violet plasma."),
+        RankTitleSpec("soberano_supremo", "Soberano Supremo", "Supreme Sovereign", RankTitleTier.COSMIC, 0, 8000,
+            Color(0xFFFFD700), Color(0xFFFF2BD6), Color(0xFF00E5FF),
+            hasWings = true, hasCrown = true, hasRealFire = true, hasFlareBeam = true,
+            descEs = "Exclusivo 8,000💎 • Fuego divino prismático total.", descEn = "Exclusive 8,000💎 • Total prismatic divine fire.")
+    )
+
     val servers: List<ServerRegion> = listOf(
         ServerRegion("eu_west", "EU-Oeste", 28, 128, 200, "LOCAL"),
         ServerRegion("na_east", "NA-Este", 46, 154, 200, "LOCAL"),
@@ -1043,6 +1259,25 @@ object GameCatalog {
     fun bossById(id: String): BossSpec = bosses.find { it.id == id } ?: bosses.first()
     fun leagueForMmr(mmr: Int): RankedLeague = leagues.lastOrNull { mmr >= it.minMmr } ?: leagues.first()
     fun nextLeagueForMmr(mmr: Int): RankedLeague? = leagues.firstOrNull { mmr < it.minMmr }
+    fun rankTitleById(id: String): RankTitleSpec = rankTitles.find { it.id == id } ?: rankTitles.first()
+    fun isRankTitleUnlocked(spec: RankTitleSpec, account: AccountEntity): Boolean {
+        val isCreator = account.role.equals("CREADOR", ignoreCase = true) ||
+            account.username.equals("SharkDev", ignoreCase = true)
+        if (isCreator && spec.creatorAutoUnlock) return true
+        val owned = account.ownedRankTitlesCsv.split(",").map { it.trim() }.filter { it.isNotBlank() }.toSet()
+        if (spec.id in owned) return true
+        return spec.priceGems <= 0 && account.wins >= spec.requiredWins
+    }
+    fun resolvedRankTitle(account: AccountEntity): RankTitleSpec {
+        val selected = account.selectedRankTitleId.trim()
+        if (selected.isNotBlank()) {
+            rankTitles.find { it.id == selected }?.let { if (isRankTitleUnlocked(it, account)) return it }
+        }
+        val isCreator = account.role.equals("CREADOR", ignoreCase = true) ||
+            account.username.equals("SharkDev", ignoreCase = true)
+        if (isCreator) return rankTitleById("leyenda_tiburon")
+        return rankTitles.lastOrNull { isRankTitleUnlocked(it, account) } ?: rankTitles.first()
+    }
     fun serverById(id: String): ServerRegion = servers.find { it.id == id } ?: servers.first()
     fun skinById(id: String): ShopCosmetic = skins.find { it.id == id } ?: skins.first()
     fun trailById(id: String): ShopCosmetic = trails.find { it.id == id } ?: trails.first()

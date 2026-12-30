@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.safeDrawing
@@ -50,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -59,6 +61,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.audio.SoundManager
@@ -68,7 +71,10 @@ import com.example.data.GameMode
 import com.example.data.GameRoomEntity
 import com.example.data.SettingsEntity
 import com.example.firebase.CloudRoomPlayer
+import com.example.game.BiomeArt.drawHdBiomePanorama
+import com.example.game.ColorFilterHelper
 import com.example.game.FaunaRenderer.drawFauna
+import com.example.game.rememberBiomeBitmaps
 import com.example.game.GameWorldState
 import com.example.game.HudSnapshot
 import com.example.game.SharkRenderer.drawBoss
@@ -94,6 +100,7 @@ import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
@@ -109,6 +116,7 @@ fun GameScreen(
     soundManager: SoundManager,
     staffConfig: StaffModeConfig = StaffModeConfig(),
     onSaveStaffConfig: (StaffModeConfig) -> Unit = {},
+    onSaveSettings: (SettingsEntity) -> Unit = {},
     remotePlayers: List<CloudRoomPlayer> = emptyList(),
     selfUid: String? = null,
     onSyncPresence: (Float, Float, Float, Int, Int, Int) -> Unit = { _, _, _, _, _, _ -> },
@@ -116,15 +124,17 @@ fun GameScreen(
     onMatchFinished: (coins: Int, gems: Int, xp: Int, kills: Int, bossKills: Int, mmrDelta: Int, won: Boolean, consumed: List<String>) -> Unit,
     onExit: () -> Unit
 ) {
-    val world = remember(account.id, gameMode, startBiomeId, activeRoom?.id) {
+    val effectiveStartBiomeId = activeRoom?.biomeId?.takeIf { it.isNotBlank() } ?: startBiomeId
+    val world = remember(account.id, gameMode, effectiveStartBiomeId, activeRoom?.id, activeRoom?.matchType) {
         GameWorldState(
             account = account,
             gameMode = gameMode,
-            startBiomeId = startBiomeId,
+            startBiomeId = effectiveStartBiomeId,
             graphicsQuality = settings.graphicsQuality,
             sensitivity = settings.sensitivity,
             sound = soundManager,
-            roomMaxPlayers = activeRoom?.maxPlayers ?: 8
+            roomMaxPlayers = activeRoom?.maxPlayers ?: 8,
+            matchType = activeRoom?.matchType ?: "DEATHMATCH"
         )
     }
     val isStaff = isPrivilegedRole(account.role)
@@ -138,6 +148,7 @@ fun GameScreen(
     }
 
     val sharkSprites = rememberSharkSprites()
+    val biomeBitmaps = rememberBiomeBitmaps()
     var tick by remember { mutableIntStateOf(0) }
     var hud by remember { mutableStateOf(world.toHudSnapshot()) }
     var rewardSaved by remember { mutableStateOf(false) }
@@ -157,6 +168,16 @@ fun GameScreen(
     }
 
     LaunchedEffect(world) {
+        if (world.isOnlineMode) {
+            onSyncPresence(
+                world.playerX,
+                world.playerY,
+                world.playerAngle,
+                world.hp.toInt(),
+                world.maxHp.toInt(),
+                world.kills * 100 + world.coinsEarned
+            )
+        }
         var lastNanos = 0L
         var hudAccum = 0f
         var syncAccum = 0f
@@ -197,6 +218,11 @@ fun GameScreen(
         }
     }
 
+    val worldColorPaint = remember(settings.colorSaturation, settings.colorVibrance) {
+        if (ColorFilterHelper.isNeutral(settings.colorSaturation, settings.colorVibrance)) null
+        else ColorFilterHelper.buildPaint(settings.colorSaturation, settings.colorVibrance)
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -226,6 +252,11 @@ fun GameScreen(
                     }
                 }
         ) {
+            if (size.width <= 1f || size.height <= 1f) return@Canvas
+            val activePaint = worldColorPaint
+            if (activePaint != null) {
+                drawContext.canvas.saveLayer(Rect(0f, 0f, size.width, size.height), activePaint)
+            }
             // Read tick so Compose redraws every frame
             val frameTick = tick
             val shakeX = if (world.screenShake > 0f) (Random.nextFloat() - 0.5f) * world.screenShake * 1.4f else 0f
@@ -235,138 +266,20 @@ fun GameScreen(
             val maxCamY = (GameCatalog.WORLD_HEIGHT - size.height).coerceAtLeast(minCamY)
             val camY = (world.playerY - size.height * 0.5f).coerceIn(minCamY, maxCamY) + shakeY
 
-            val biome = GameCatalog.biomeAt(world.playerX)
+            val effectiveBiomeId = activeRoom?.biomeId?.takeIf { it.isNotBlank() } ?: startBiomeId
+            val biome = GameCatalog.biomes.find { it.id == effectiveBiomeId } ?: GameCatalog.biomes.first()
             val surfaceScreenY = GameCatalog.SURFACE_Y - camY
 
-            // Sky above water
-            if (surfaceScreenY > 0f) {
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(biome.skyTop, biome.skyBottom),
-                        startY = 0f,
-                        endY = surfaceScreenY
-                    ),
-                    size = Size(size.width, surfaceScreenY)
-                )
-                // Sun / Aurora / Volcanic glow
-                val sunX = size.width * 0.72f
-                val sunY = (surfaceScreenY * 0.35f).coerceAtLeast(40f)
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(Color(0xFFFFF59D).copy(alpha = 0.85f), biome.ambientAccent.copy(alpha = 0.25f), Color.Transparent),
-                        center = Offset(sunX, sunY),
-                        radius = 160f
-                    ),
-                    radius = 160f,
-                    center = Offset(sunX, sunY)
-                )
-                // Soft parallax clouds
-                for (c in 0..4) {
-                    val cx = (((c * 380f - camX * 0.15f) % (size.width + 260f)) + (size.width + 260f)) % (size.width + 260f) - 130f
-                    val cy = (surfaceScreenY * 0.24f + (c % 2) * 34f).coerceAtLeast(24f)
-                    drawOval(Color.White.copy(alpha = 0.55f), Offset(cx, cy), Size(140f, 34f))
-                    drawOval(Color.White.copy(alpha = 0.65f), Offset(cx + 28f, cy - 12f), Size(85f, 30f))
-                }
-                // Biome surface landmarks (city skyline, islands, icebergs, volcano!)
-                for (lm in 0..7) {
-                    val worldLmX = lm * 1600f + 420f
-                    val dx = world.signedWrapDx(camX + size.width / 2f, worldLmX)
-                    val sx = dx + size.width / 2f
-                    if (sx in -500f..(size.width + 500f)) {
-                        val lmBiome = GameCatalog.biomeAt(worldLmX)
-                        when (lmBiome.id) {
-                            "city" -> {
-                                // Buildings + bridge towers
-                                for (b in 0..5) {
-                                    val bh = 70f + (b % 3) * 45f
-                                    drawRect(Color(0xFF1F364A), Offset(sx + b * 48f - 120f, surfaceScreenY - bh), Size(38f, bh))
-                                    for (wy in 12..(bh.toInt() - 16) step 18) {
-                                        drawRect(Color(0xFFFFE082).copy(alpha = 0.65f), Offset(sx + b * 48f - 110f, surfaceScreenY - bh + wy), Size(16f, 8f))
-                                    }
-                                }
-                                // Suspension bridge cable
-                                drawLine(Color(0xFF90A4AE), Offset(sx - 260f, surfaceScreenY - 12f), Offset(sx + 260f, surfaceScreenY - 12f), strokeWidth = 10f)
-                            }
-                            "volcano" -> {
-                                val peak = Path().apply {
-                                    moveTo(sx - 220f, surfaceScreenY)
-                                    lineTo(sx - 38f, surfaceScreenY - 185f)
-                                    lineTo(sx + 38f, surfaceScreenY - 185f)
-                                    lineTo(sx + 220f, surfaceScreenY)
-                                    close()
-                                }
-                                drawPath(peak, color = Color(0xFF2B1310))
-                                drawOval(Color(0xFFFF5722), Offset(sx - 36f, surfaceScreenY - 194f), Size(72f, 20f))
-                            }
-                            "arctic" -> {
-                                val berg = Path().apply {
-                                    moveTo(sx - 160f, surfaceScreenY)
-                                    lineTo(sx - 40f, surfaceScreenY - 120f)
-                                    lineTo(sx + 20f, surfaceScreenY - 82f)
-                                    lineTo(sx + 130f, surfaceScreenY)
-                                    close()
-                                }
-                                drawPath(berg, color = Color(0xFFD6F7FF))
-                            }
-                            else -> {
-                                // Tropical island + palm trees
-                                drawOval(Color(0xFFD7B56D), Offset(sx - 140f, surfaceScreenY - 26f), Size(280f, 54f))
-                                drawLine(Color(0xFF6D4C41), Offset(sx, surfaceScreenY - 20f), Offset(sx - 16f, surfaceScreenY - 96f), strokeWidth = 10f)
-                                for (leaf in -2..2) {
-                                    drawLine(Color(0xFF2E7D32), Offset(sx - 16f, surfaceScreenY - 96f), Offset(sx - 16f + leaf * 28f, surfaceScreenY - 82f + abs(leaf) * 10f), strokeWidth = 8f)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Deep Ocean Water Body
-            val waterStart = surfaceScreenY.coerceAtLeast(0f)
-            if (waterStart < size.height) {
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(biome.waterTop, biome.waterMid, biome.waterBottom),
-                        startY = surfaceScreenY,
-                        endY = GameCatalog.WORLD_HEIGHT - camY
-                    ),
-                    topLeft = Offset(0f, waterStart),
-                    size = Size(size.width, size.height - waterStart)
-                )
-                // Sun God Rays piercing underwater
-                if (settings.graphicsQuality != "BAJA") {
-                    for (r in 0..5) {
-                        val rx = (((r * 290f - camX * 0.25f) % (size.width + 200f)) + (size.width + 200f)) % (size.width + 200f) - 100f
-                        val sway = sin(world.worldTime * 0.8f + r) * 28f
-                        val ray = Path().apply {
-                            moveTo(rx, waterStart)
-                            lineTo(rx + 64f, waterStart)
-                            lineTo(rx + 210f + sway, size.height)
-                            lineTo(rx + 55f + sway, size.height)
-                            close()
-                        }
-                        drawPath(ray, color = Color.White.copy(alpha = 0.06f))
-                    }
-                }
-            }
-
-            // Seabed + Corals + Sunken Ruins
-            val floorY = GameCatalog.WORLD_HEIGHT - 55f - camY
-            if (floorY < size.height + 120f) {
-                drawRect(biome.sandColor, Offset(0f, floorY), Size(size.width, size.height - floorY + 120f))
-                for (i in 0..24) {
-                    val wx = i * 540f
-                    val dx = world.signedWrapDx(camX + size.width / 2f, wx)
-                    val sx = dx + size.width / 2f
-                    if (sx in -150f..(size.width + 150f)) {
-                        val bColor = if (i % 3 == 0) Color(0xFFFF6E7F) else if (i % 3 == 1) Color(0xFFAB47BC) else Color(0xFF26A69A)
-                        drawOval(bColor.copy(alpha = 0.78f), Offset(sx - 28f, floorY - 52f - (i % 3) * 14f), Size(56f, 68f))
-                        // Swaying kelp
-                        val sway = sin(world.worldTime * 2f + i) * 14f
-                        drawLine(Color(0xFF2E7D32), Offset(sx + 58f, floorY + 6f), Offset(sx + 58f + sway, floorY - 96f), strokeWidth = 7f)
-                    }
-                }
-            }
+            // Photorealistic HD Biome Panorama locked strictly to the room/match map
+            drawHdBiomePanorama(
+                biome = biome,
+                bitmaps = biomeBitmaps,
+                world = world,
+                camX = camX,
+                camY = camY,
+                graphicsQuality = settings.graphicsQuality,
+                lockToSingleBiome = true
+            )
 
             // Fauna & Hostile NPCs
             world.fauna.forEach { f ->
@@ -375,6 +288,15 @@ fun GameScreen(
                 val sy = f.y - camY
                 if (sx in -200f..(size.width + 200f) && sy in -180f..(size.height + 180f)) {
                     drawFauna(f = f, sx = sx, sy = sy, worldTime = world.worldTime)
+                } else if (f.kind == com.example.game.FaunaKind.GEM_FISH) {
+                    // Glowing golden-cyan directional arrow guiding players to the rare Gem Fish (+10 gems)!
+                    val dy = sy - size.height / 2f
+                    val ang = atan2(dy, dx)
+                    val ax = (size.width / 2f + cos(ang) * (size.width * 0.43f)).coerceIn(58f, size.width - 58f)
+                    val ay = (size.height / 2f + sin(ang) * (size.height * 0.4f)).coerceIn(106f, size.height - 128f)
+                    drawCircle(Color(0xDD04253B), 20f, Offset(ax, ay))
+                    drawCircle(Color(0xFFFFEA00), 20f, Offset(ax, ay), style = Stroke(width = 2.6f))
+                    drawCircle(Color(0xFF00E5FF), 8f, Offset(ax + cos(ang) * 7f, ay + sin(ang) * 7f))
                 }
             }
 
@@ -444,21 +366,92 @@ fun GameScreen(
                         frozen = r.freezeTimer > 0f,
                         venomized = r.venomTimer > 0f
                     )
-                    // HP bar & name above rival
-                    val bw = 72f
+                    // HP bar & name (plus glowing @tag for real online players!)
+                    val bw = if (r.isRemotePlayer) 88f else 72f
                     val hpRatio = (r.hp / r.maxHp).coerceIn(0f, 1f)
-                    drawRoundRect(Color(0x99000000), Offset(sx - bw / 2f, sy - 62f), Size(bw, 8f), CornerRadius(4f, 4f))
-                    drawRoundRect(SharkRuby, Offset(sx - bw / 2f, sy - 62f), Size(bw * hpRatio, 8f), CornerRadius(4f, 4f))
+                    drawRoundRect(Color(0xAA000000), Offset(sx - bw / 2f, sy - 62f), Size(bw, 8f), CornerRadius(4f, 4f))
+                    drawRoundRect(if (r.isRemotePlayer) SharkEmerald else SharkRuby, Offset(sx - bw / 2f, sy - 62f), Size(bw * hpRatio, 8f), CornerRadius(4f, 4f))
+                    if (r.isRemotePlayer) {
+                        val rStyle = roleTagStyle(r.role, r.customTag)
+                        val rTag = formatRoleTagText(r.role, r.customTag)
+                        val pillW = (rTag.length * 11.5f + 24f).coerceAtLeast(88f)
+                        val pillY = sy - 98f
+                        drawRoundRect(
+                            color = rStyle.darkBg.copy(alpha = 0.9f),
+                            topLeft = Offset(sx - pillW / 2f, pillY - 12f),
+                            size = Size(pillW, 22f),
+                            cornerRadius = CornerRadius(11f, 11f)
+                        )
+                        drawRoundRect(
+                            color = rStyle.primary,
+                            topLeft = Offset(sx - pillW / 2f, pillY - 12f),
+                            size = Size(pillW, 22f),
+                            cornerRadius = CornerRadius(11f, 11f),
+                            style = Stroke(width = 1.8f)
+                        )
+                        drawContext.canvas.nativeCanvas.drawText(
+                            rTag,
+                            sx,
+                            pillY + 5f,
+                            android.graphics.Paint().apply {
+                                color = android.graphics.Color.rgb(
+                                    (rStyle.highlight.red * 255).toInt(),
+                                    (rStyle.highlight.green * 255).toInt(),
+                                    (rStyle.highlight.blue * 255).toInt()
+                                )
+                                textSize = 15f
+                                textAlign = android.graphics.Paint.Align.CENTER
+                                isFakeBoldText = true
+                            }
+                        )
+                    }
                     drawContext.canvas.nativeCanvas.drawText(
-                        r.name,
+                        if (r.isRemotePlayer) "● ${r.name}" else r.name,
                         sx,
                         sy - 68f,
                         android.graphics.Paint().apply {
-                            color = android.graphics.Color.WHITE
-                            textSize = 22f
+                            color = if (r.isRemotePlayer) android.graphics.Color.rgb(120, 255, 220) else android.graphics.Color.WHITE
+                            textSize = if (r.isRemotePlayer) 23f else 22f
                             textAlign = android.graphics.Paint.Align.CENTER
                             isFakeBoldText = true
                             setShadowLayer(4f, 0f, 2f, android.graphics.Color.BLACK)
+                        }
+                    )
+                } else if (r.isRemotePlayer) {
+                    // Off-screen directional indicator arrow for real online players so players can always locate each other
+                    val dy = sy - size.height / 2f
+                    val distPx = hypot(dx, dy)
+                    val ang = atan2(dy, dx)
+                    val marginX = 56f
+                    val marginYTop = 104f
+                    val marginYBot = 128f
+                    val ax = (size.width / 2f + cos(ang) * (size.width * 0.44f))
+                        .coerceIn(marginX, size.width - marginX)
+                    val ay = (size.height / 2f + sin(ang) * (size.height * 0.42f))
+                        .coerceIn(marginYTop, size.height - marginYBot)
+                    drawCircle(Color(0xCC032238), 18f, Offset(ax, ay))
+                    drawCircle(SharkCyan, 18f, Offset(ax, ay), style = Stroke(width = 2.4f))
+                    val tip = Offset(ax + cos(ang) * 12f, ay + sin(ang) * 12f)
+                    val left = Offset(ax + cos(ang + 2.35f) * 8.5f, ay + sin(ang + 2.35f) * 8.5f)
+                    val right = Offset(ax + cos(ang - 2.35f) * 8.5f, ay + sin(ang - 2.35f) * 8.5f)
+                    val arrowPath = Path().apply {
+                        moveTo(tip.x, tip.y)
+                        lineTo(left.x, left.y)
+                        lineTo(right.x, right.y)
+                        close()
+                    }
+                    drawPath(arrowPath, color = SharkEmerald)
+                    val distMeters = (distPx / 28f).toInt().coerceAtLeast(1)
+                    drawContext.canvas.nativeCanvas.drawText(
+                        "${r.name.take(10)} ${distMeters}m",
+                        ax,
+                        ay + 34f,
+                        android.graphics.Paint().apply {
+                            color = android.graphics.Color.rgb(120, 255, 220)
+                            textSize = 17f
+                            textAlign = android.graphics.Paint.Align.CENTER
+                            isFakeBoldText = true
+                            setShadowLayer(4f, 0f, 1f, android.graphics.Color.BLACK)
                         }
                     )
                 }
@@ -663,20 +656,6 @@ fun GameScreen(
                 }
             }
 
-            // Animated Water Surface Wave Line on top
-            if (surfaceScreenY in -40f..(size.height + 40f)) {
-                val wavePath = Path()
-                wavePath.moveTo(0f, surfaceScreenY)
-                var x = 0f
-                while (x <= size.width + 24f) {
-                    val wy = surfaceScreenY + sin((x + camX * 0.6f) * 0.028f + world.worldTime * 3.8f) * 7f
-                    wavePath.lineTo(x, wy)
-                    x += 24f
-                }
-                drawPath(wavePath, color = Color(0xCCFFFFFF), style = Stroke(width = 5f))
-                drawPath(wavePath, color = Color(0x6680FFFF), style = Stroke(width = 12f))
-            }
-
             // Floating Combat / Coin Numbers
             world.floatTexts.forEach { ft ->
                 val dx = world.signedWrapDx(camX + size.width / 2f, ft.x)
@@ -699,6 +678,9 @@ fun GameScreen(
                         setShadowLayer(4f, 0f, 2f, android.graphics.Color.BLACK)
                     }
                 )
+            }
+            if (activePaint != null) {
+                drawContext.canvas.restore()
             }
             @Suppress("UNUSED_EXPRESSION") frameTick
         }
@@ -764,7 +746,45 @@ fun GameScreen(
                         )
                     }
                 }
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(6.dp))
+                val activePreset = ColorFilterHelper.activePresetLabel(settings.colorSaturation)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(GlassPanelBg)
+                        .border(
+                            1.4.dp,
+                            if (activePreset == "ULTRA") Color(0xFFFF6D3B)
+                            else if (activePreset == "HD VIVO") SharkGold
+                            else GlassPanelBorder,
+                            RoundedCornerShape(14.dp)
+                        )
+                        .clickable {
+                            val next = ColorFilterHelper.nextPreset(settings.colorSaturation)
+                            soundManager.playClick()
+                            onSaveSettings(
+                                settings.copy(
+                                    colorSaturation = next.saturation,
+                                    colorVibrance = next.vibrance
+                                )
+                            )
+                        }
+                        .padding(horizontal = 9.dp)
+                        .testTag("btn_live_hd_color")
+                ) {
+                    Text(
+                        "🎨 $activePreset",
+                        color = if (activePreset == "ULTRA") Color(0xFFFFAB91)
+                        else if (activePreset == "HD VIVO") SharkGold
+                        else Color.White,
+                        fontFamily = SharkDisplayFont,
+                        fontSize = 10.sp
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
                 Column(
                     modifier = Modifier
                         .clip(RoundedCornerShape(14.dp))
@@ -785,6 +805,23 @@ fun GameScreen(
                         Text(
                             if (lang == "EN") hud.biomeNameEn else hud.biomeNameEs,
                             color = SharkCyan, fontFamily = SharkHeadingFont, fontSize = 11.sp
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        val gfSec = hud.gemFishTimerSec.toInt().coerceAtLeast(0)
+                        val gfMm = gfSec / 60
+                        val gfSs = gfSec % 60
+                        Text(
+                            if (hud.gemFishActive) "💎 ¡PEZ ACTIVO!"
+                            else "💎 ${"%d:%02d".format(gfMm, gfSs)}",
+                            color = if (hud.gemFishActive) Color(0xFFFFEA00) else Color(0xFF80FFFF),
+                            fontFamily = SharkHeadingFont,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (hud.gemFishActive) Color(0xCC4A3200) else Color(0x9902263A))
+                                .border(1.dp, if (hud.gemFishActive) Color(0xFFFFEA00) else SharkCyan.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                                .padding(horizontal = 6.dp, vertical = 1.dp)
                         )
                     }
                     Spacer(Modifier.height(4.dp))
@@ -819,17 +856,24 @@ fun GameScreen(
                     val secs = (hud.timeLeftSec % 60).toInt()
                     Box(
                         modifier = Modifier
+                            .widthIn(max = 310.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(GlassPanelBg)
                             .border(1.5.dp, SharkGold, RoundedCornerShape(12.dp))
-                            .padding(horizontal = 14.dp, vertical = 4.dp)
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
                     ) {
-                        val roomLabel = activeRoom?.let { "${it.name} (${it.maxPlayers}J) • " } ?: ""
+                        val mapLabel = (if (lang == "EN") hud.biomeNameEn else hud.biomeNameEs).substringBefore(" ").uppercase()
+                        val roomLabel = activeRoom?.let { "${it.name.take(18)} ($mapLabel • ${it.maxPlayers}J) • " } ?: "$mapLabel • "
                         val modeLabel = if (gameMode == GameMode.RANKED) "RANKED" else "ONLINE"
+                        val typeShort = if ((activeRoom?.matchType ?: "DEATHMATCH") == "SUPERVIVENCIA") "SUP" else "DM"
                         Text(
-                            if (hud.isOnlineMode) "$roomLabel$modeLabel • ${hud.realPlayerCount} REALES  %d:%02d".format(mins, secs)
-                            else "$roomLabel BOTS",
-                            color = SharkGold, fontFamily = SharkDisplayFont, fontSize = 12.sp
+                            if (hud.isOnlineMode) "$roomLabel$modeLabel·$typeShort • ${hud.realPlayerCount}J  %d:%02d".format(mins, secs)
+                            else "${roomLabel}BOTS",
+                            color = SharkGold,
+                            fontFamily = SharkDisplayFont,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -903,68 +947,84 @@ fun GameScreen(
                         }
                     }
                 }
+            }
+        }
 
-                // Kill Feed (Top-right animated battle log)
-                if (hud.killFeed.isNotEmpty()) {
-                    Column(
-                        horizontalAlignment = Alignment.End,
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.testTag("kill_feed_container")
+        // STANDALONE KILL FEED OVERLAY (never squeezed by top Row, never wraps vertically behind radar!)
+        if (hud.killFeed.isNotEmpty()) {
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(top = 66.dp, end = 12.dp)
+                    .widthIn(max = 285.dp)
+                    .testTag("kill_feed_container")
+            ) {
+                hud.killFeed.takeLast(3).forEach { entry ->
+                    val fade = (entry.life / 0.7f).coerceIn(0f, 1f)
+                    val borderColor = when {
+                        entry.isPlayerKiller && entry.isBoss -> SharkGold
+                        entry.isPlayerKiller -> SharkEmerald
+                        entry.isPlayerVictim -> SharkRuby
+                        else -> Color(0x88FF2BD6)
+                    }
+                    val bgColor = when {
+                        entry.isPlayerKiller -> Color(0xE006261E)
+                        entry.isPlayerVictim -> Color(0xE0320814)
+                        else -> Color(0xD807182B)
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(bgColor.copy(alpha = bgColor.alpha * fade))
+                            .border(1.2.dp, borderColor.copy(alpha = fade), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
                     ) {
-                        hud.killFeed.takeLast(3).forEach { entry ->
-                            val fade = (entry.life / 0.7f).coerceIn(0f, 1f)
-                            val borderColor = when {
-                                entry.isPlayerKiller && entry.isBoss -> SharkGold
-                                entry.isPlayerKiller -> SharkEmerald
-                                entry.isPlayerVictim -> SharkRuby
-                                else -> Color(0x88FF2BD6)
-                            }
-                            val bgColor = when {
-                                entry.isPlayerKiller -> Color(0xDD06261E)
-                                entry.isPlayerVictim -> Color(0xDD320814)
-                                else -> Color(0xCC07182B)
-                            }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(bgColor.copy(alpha = bgColor.alpha * fade))
-                                    .border(1.2.dp, borderColor.copy(alpha = fade), RoundedCornerShape(10.dp))
-                                    .padding(horizontal = 9.dp, vertical = 4.dp)
-                            ) {
-                                Text(
-                                    entry.killer,
-                                    color = (if (entry.isPlayerKiller) SharkGold else SharkCyan).copy(alpha = fade),
-                                    fontFamily = SharkHeadingFont,
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    if (lang == "EN") "KO'd" else "mató a",
-                                    color = Color(0xFFD6E4F0).copy(alpha = fade),
-                                    fontSize = 9.5.sp
-                                )
-                                Text(
-                                    entry.victim,
-                                    color = (if (entry.isPlayerVictim) SharkRuby else Color(0xFFFF8A80)).copy(alpha = fade),
-                                    fontFamily = SharkHeadingFont,
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    if (entry.isBoss) "👑" else "⚔️",
-                                    fontSize = 10.sp
-                                )
-                                if (entry.coinBonus > 0 && entry.isPlayerKiller) {
-                                    Text(
-                                        "+${entry.coinBonus}",
-                                        color = SharkGold.copy(alpha = fade),
-                                        fontFamily = SharkDisplayFont,
-                                        fontSize = 9.5.sp
-                                    )
-                                }
-                            }
+                        Text(
+                            entry.killer,
+                            color = (if (entry.isPlayerKiller) SharkGold else SharkCyan).copy(alpha = fade),
+                            fontFamily = SharkHeadingFont,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            if (lang == "EN") "KO'd" else "mató a",
+                            color = Color(0xFFD6E4F0).copy(alpha = fade),
+                            fontSize = 9.5.sp,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        Text(
+                            entry.victim,
+                            color = (if (entry.isPlayerVictim) SharkRuby else Color(0xFFFF8A80)).copy(alpha = fade),
+                            fontFamily = SharkHeadingFont,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            if (entry.isBoss) "👑" else "⚔️",
+                            fontSize = 10.sp,
+                            maxLines = 1
+                        )
+                        if (entry.coinBonus > 0 && entry.isPlayerKiller) {
+                            Text(
+                                "+${entry.coinBonus}",
+                                color = SharkGold.copy(alpha = fade),
+                                fontFamily = SharkDisplayFont,
+                                fontSize = 9.5.sp,
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
                     }
                 }

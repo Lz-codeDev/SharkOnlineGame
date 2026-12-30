@@ -23,9 +23,11 @@ class GameWorldState(
     val graphicsQuality: String,
     val sensitivity: Float,
     private val sound: SoundManager,
-    val roomMaxPlayers: Int = 8
+    val roomMaxPlayers: Int = 8,
+    val matchType: String = "DEATHMATCH"
 ) {
     val sharkSpec: SharkSpec = GameCatalog.sharkById(account.selectedSharkId)
+    val lockedBiome = GameCatalog.biomes.find { it.id == startBiomeId } ?: GameCatalog.biomes.first()
     private val upgrades = GameCatalog.parseUpgrades(account.sharkUpgradesCsv)[sharkSpec.id] ?: Triple(1, 1, 1)
     private val boosterMap = GameCatalog.parseBoosters(account.activeBoostersCsv)
     val hasMagnet = (boosterMap["prey_magnet"] ?: 0) > 0
@@ -64,6 +66,7 @@ class GameWorldState(
     var bossKills: Int = 0
     var timeLeft: Float = if (gameMode == GameMode.SINGLE_PLAYER) 999f else 90f
     var worldTime: Float = 0f
+    var respawnsCount: Int = 0
     var isGameOver: Boolean = false
     var isVictory: Boolean = false
     var mmrDelta: Int = 0
@@ -87,6 +90,9 @@ class GameWorldState(
     var nextKillFeedId = 1
     private var lastAttackerName: String = "Tiburón Rival"
 
+    // Rare Gem Fish spawns every 5 minutes (300s) and grants exactly +10 gems
+    var gemFishTimer: Float = 300f
+
     var staffConfig: StaffModeConfig = StaffModeConfig()
     val isOnlineMode: Boolean get() = gameMode != GameMode.SINGLE_PLAYER
     private val spawnedBossIdBase = 100
@@ -103,6 +109,30 @@ class GameWorldState(
         populateRivals()
         populateBosses()
         sound.setBiome(startBiomeId)
+    }
+
+    private fun spawnGemFish() {
+        val sx = wrapX(playerX + 750f + Random.nextFloat() * 650f)
+        val sy = 250f + Random.nextFloat() * 520f
+        fauna.add(
+            FaunaEntity(
+                id = nextId++,
+                kind = FaunaKind.GEM_FISH,
+                x = sx,
+                y = sy,
+                vx = (if (Random.nextBoolean()) 1f else -1f) * 85f,
+                vy = 0f,
+                hp = 30f,
+                maxHp = 30f,
+                coinValue = 0,
+                xpValue = 60,
+                size = 28f,
+                color = Color(0xFF00E5FF),
+                phase = Random.nextFloat() * 6f
+            )
+        )
+        spawnFloatText(playerX, playerY - 90f, "💎 ¡PEZ DE GEMAS EN EL MAPA! (+10)", Color(0xFF80FFFF))
+        sound.playLevelUp()
     }
 
     private fun populateFauna() {
@@ -732,16 +762,28 @@ class GameWorldState(
     }
 
     private fun onKillFauna(f: FaunaEntity) {
+        if (f.kind == FaunaKind.GEM_FISH) {
+            gemsEarned += 10
+            xpEarned += f.xpValue
+            hp = min(maxHp, hp + 40f)
+            gemFishTimer = 300f
+            screenShake = max(screenShake, 12f)
+            sound.playLevelUp()
+            spawnRing(f.x, f.y, Color(0xFF00E5FF), 240f)
+            spawnBurst(f.x, f.y, Color(0xFFFFEA00), 24, 280f, "STAR")
+            spawnFloatText(f.x, f.y - 24f, "+10 💎 ¡PEZ DE GEMAS!", Color(0xFF80FFFF))
+            return
+        }
         val bonus = when {
-            sharkSpec.isGod -> 1.85f
-            sharkSpec.id == "golden" -> 1.35f
+            sharkSpec.isGod -> 1.45f
+            sharkSpec.id == "golden" -> 1.25f
             else -> 1f
         }
-        val gain = (f.coinValue * 0.40f * bonus).toInt().coerceAtLeast(3)
-        val xpGain = (f.xpValue * 0.35f).toInt().coerceAtLeast(2)
+        val gain = (f.coinValue * 0.28f * bonus).toInt().coerceAtLeast(2)
+        val xpGain = (f.xpValue * 0.30f).toInt().coerceAtLeast(2)
         coinsEarned += gain
         xpEarned += xpGain
-        hp = min(maxHp, hp + f.maxHp * 0.25f + 6f)
+        hp = min(maxHp, hp + f.maxHp * 0.22f + 5f)
         sound.playEat()
         spawnBurst(f.x, f.y, f.color, 10, 170f)
         spawnFloatText(f.x, f.y - 10f, "+$gain", Color(0xFFFFD54F))
@@ -764,21 +806,22 @@ class GameWorldState(
 
     private fun onKillRival(r: RivalShark) {
         kills++
-        coinsEarned += 65
-        if (kills % 3 == 0) gemsEarned += 1
-        xpEarned += 35
-        hp = min(maxHp, hp + maxHp * 0.3f)
-        screenShake = max(screenShake, 12f)
+        val botCoins = 18
+        coinsEarned += botCoins
+        // Regular bots drop 0 gems — gems come from the 5-minute Gem Fish (+10)!
+        xpEarned += 22
+        hp = min(maxHp, hp + maxHp * 0.25f)
+        screenShake = max(screenShake, 10f)
         sound.playCoin()
-        spawnNeonBloodSplash(r.x, r.y, count = 22, big = false)
-        spawnFloatText(r.x, r.y - 42f, "KO! +65 🪙", Color(0xFFFFD600))
+        spawnNeonBloodSplash(r.x, r.y, count = 20, big = false)
+        spawnFloatText(r.x, r.y - 42f, "KO! +$botCoins 🪙", Color(0xFFFFD600))
         val myName = account.displayName.ifBlank { account.username }
         pushKillFeed(
             killer = myName,
             victim = r.name,
             isPlayerKiller = true,
             isPlayerVictim = false,
-            coinBonus = 65
+            coinBonus = botCoins
         )
         // Respawn rival
         r.x = wrapX(playerX + 1800f + Random.nextFloat() * 3500f)
@@ -792,11 +835,10 @@ class GameWorldState(
         b.alive = false
         b.respawnTimer = 45f
         val spec = GameCatalog.bossById(b.bossId)
-        val bossCoins = (spec.rewardCoins * 0.35f).toInt().coerceAtLeast(150)
-        val bossXp = (spec.rewardXp * 0.35f).toInt().coerceAtLeast(80)
+        val bossCoins = (spec.rewardCoins * 0.25f).toInt().coerceAtLeast(90)
+        val bossXp = (spec.rewardXp * 0.30f).toInt().coerceAtLeast(60)
         bossKills++
         coinsEarned += bossCoins
-        gemsEarned += (spec.rewardGems / 2).coerceAtLeast(1)
         xpEarned += bossXp
         screenShake = 18f
         sound.playLevelUp()
@@ -833,11 +875,20 @@ class GameWorldState(
         if (doVenomTick) venomTickAccum = 0f
         screenShake = (screenShake - dt * 28f).coerceAtLeast(0f)
 
+        // Rare Gem Fish 5-minute countdown spawner
+        val hasGemFish = fauna.any { it.kind == FaunaKind.GEM_FISH }
+        if (!hasGemFish) {
+            gemFishTimer = (gemFishTimer - dt).coerceAtLeast(0f)
+            if (gemFishTimer <= 0f) {
+                spawnGemFish()
+            }
+        }
+
         // Ranked / Multi timer
         if (gameMode != GameMode.SINGLE_PLAYER) {
             timeLeft -= dt
             if (timeLeft <= 0f) {
-                finishMatch(victory = kills >= 2 || coinsEarned >= 1200)
+                finishMatch(victory = kills >= 2 || coinsEarned >= 600)
                 return
             }
         }
@@ -880,9 +931,8 @@ class GameWorldState(
         val currentSpeed = hypot(vx, vy)
         swimPhase += dt * (4.5f + currentSpeed * 0.022f)
 
-        // Update biome ambient audio
-        val biome = GameCatalog.biomeAt(playerX)
-        sound.setBiome(biome.id)
+        // Keep biome ambient audio locked to the selected room/match biome
+        sound.setBiome(lockedBiome.id)
 
         // Rich Trail particles matching equipped trail (Common, Rare, Legendary, Mythic, OP & Emoji!)
         val trailSpec = TrailRenderer.styleFor(account.selectedTrailId)
@@ -1423,7 +1473,20 @@ class GameWorldState(
                 isPlayerKiller = false,
                 isPlayerVictim = true
             )
-            finishMatch(victory = false)
+            if (matchType == "DEATHMATCH" && isOnlineMode && timeLeft > 3f) {
+                // Deathmatch: respawn multiple times with brief shield until timer ends
+                respawnsCount++
+                hp = maxHp
+                shieldTimer = 3.2f
+                val spawnBiome = GameCatalog.biomes.find { it.id == startBiomeId } ?: GameCatalog.biomes.first()
+                playerX = wrapX(spawnBiome.startX + 400f + Random.nextFloat() * 800f)
+                playerY = 380f
+                vx = 120f
+                vy = 0f
+                floatTexts.add(FloatingText(playerX, playerY - 60f, "¡REAPARICIÓN #$respawnsCount!", Color(0xFF00E5FF), 1.6f))
+            } else {
+                finishMatch(victory = false)
+            }
         }
     }
 
@@ -1437,9 +1500,8 @@ class GameWorldState(
             GameMode.SINGLE_PLAYER -> if (victory) (8 + kills.coerceAtMost(6)) else (kills / 2).coerceAtMost(4)
         }
         if (victory) {
-            coinsEarned += if (gameMode == GameMode.RANKED) 250 else 120
-            gemsEarned += if (gameMode == GameMode.RANKED) 3 else 1
-            xpEarned += 50
+            coinsEarned += if (gameMode == GameMode.RANKED) 110 else 65
+            xpEarned += 40
         }
         sound.playLevelUp()
     }
@@ -1452,7 +1514,7 @@ class GameWorldState(
     }
 
     fun toHudSnapshot(): HudSnapshot {
-        val biome = GameCatalog.biomeAt(playerX)
+        val biome = lockedBiome
         val nearBoss = bosses.firstOrNull { it.alive && wrapDist(playerX, playerY, it.x, it.y) < 1200f }
         val nearBossSpec = nearBoss?.let { GameCatalog.bossById(it.bossId) }
         val board = (rivals.map { it.name to it.kills } + (account.username to kills))
@@ -1529,7 +1591,9 @@ class GameWorldState(
             killFeed = killFeed.toList(),
             radarBlips = radarBlips,
             isOnlineMode = isOnlineMode,
-            realPlayerCount = 1 + rivals.count { it.isRemotePlayer }
+            realPlayerCount = 1 + rivals.count { it.isRemotePlayer },
+            gemFishTimerSec = gemFishTimer,
+            gemFishActive = fauna.any { it.kind == FaunaKind.GEM_FISH }
         )
     }
 

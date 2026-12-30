@@ -138,7 +138,6 @@ class CloudRepository(private val db: FirebaseFirestore) {
         val path = "rooms/$safeRoomId/players"
         emitAll(
             db.collection("rooms").document(safeRoomId).collection("players")
-                .whereEqualTo("roomVisibility", "PUBLIC")
                 .snapshots()
                 .map { snap ->
                     snap.toObjects(
@@ -153,6 +152,122 @@ class CloudRepository(private val db: FirebaseFirestore) {
         )
     }
 
+    fun observeAllCloudUsersForCreator(): Flow<List<CloudUserProfile>> = flow {
+        val uid = requireUserId()
+        if (!isVerifiedCreator()) {
+            emit(emptyList())
+            return@flow
+        }
+        val path = "users"
+        emitAll(
+            db.collection(path)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(
+                        CloudUserProfile::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedByDescending { it.updatedAt?.seconds ?: 0L }
+                }
+                .catch { error ->
+                    handleFlowError(error, OperationType.LIST, path, uid)
+                    throw error
+                }
+        )
+    }
+
+    suspend fun creatorUpdateCloudPlayer(
+        targetUid: String,
+        action: String,
+        amount: Int,
+        reason: String
+    ): Result<String> {
+        val safeUid = sanitizeId(targetUid)
+        val userRef = db.collection("users").document(safeUid)
+        val lbRef = db.collection("leaderboard").document(safeUid)
+        return try {
+            requireUserId()
+            if (!isVerifiedCreator()) {
+                return Result.failure(IllegalStateException("Solo el Creador verificado puede modificar jugadores en la nube."))
+            }
+            val snap = userRef.get().await()
+            val cur = snap.toObject(CloudUserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                ?: return Result.failure(IllegalStateException("Usuario no encontrado en la nube."))
+            val userUpdates = mutableMapOf<String, Any>("updatedAt" to FieldValue.serverTimestamp())
+            val lbUpdates = mutableMapOf<String, Any>("updatedAt" to FieldValue.serverTimestamp())
+            when (action) {
+                "GIVE_ADMIN" -> {
+                    val r = if (cur.role == "CREADOR") "CREADOR" else "STAFF"
+                    userUpdates["role"] = r; lbUpdates["role"] = r
+                }
+                "GIVE_GM" -> {
+                    val r = if (cur.role == "CREADOR") "CREADOR" else "GM"
+                    userUpdates["role"] = r; lbUpdates["role"] = r
+                }
+                "GIVE_MOD" -> {
+                    val r = if (cur.role == "CREADOR") "CREADOR" else "MOD"
+                    userUpdates["role"] = r; lbUpdates["role"] = r
+                }
+                "GIVE_VIP" -> {
+                    val r = if (cur.role == "CREADOR") "CREADOR" else "VIP"
+                    userUpdates["role"] = r; lbUpdates["role"] = r
+                }
+                "REMOVE_ADMIN", "REMOVE_STAFF", "REMOVE_GM", "REMOVE_VIP" -> {
+                    if (cur.role == "CREADOR") return Result.failure(IllegalStateException("No puedes quitar el rango al Creador."))
+                    userUpdates["role"] = "JUGADOR"; lbUpdates["role"] = "JUGADOR"
+                }
+                "SET_TAG" -> {
+                    val tag = reason.trim().removePrefix("@").take(30)
+                    if (tag.isBlank()) return Result.failure(IllegalArgumentException("Escribe un tag en Motivo/Tag."))
+                    userUpdates["customTag"] = tag; lbUpdates["customTag"] = tag
+                }
+                "GIVE_MONEY" -> userUpdates["coins"] = (cur.coins + amount.coerceAtLeast(0).toLong()).coerceAtMost(999999999L)
+                "TAKE_MONEY" -> userUpdates["coins"] = (cur.coins - amount.coerceAtLeast(0).toLong()).coerceAtLeast(0L)
+                "GIVE_GEMS" -> userUpdates["gems"] = (cur.gems + amount.coerceAtLeast(0).toLong()).coerceAtMost(999999999L)
+                "TAKE_GEMS" -> userUpdates["gems"] = (cur.gems - amount.coerceAtLeast(0).toLong()).coerceAtLeast(0L)
+                "GIVE_LEVEL" -> {
+                    val lv = (cur.level + amount.coerceAtLeast(1).toLong()).coerceAtMost(9999L)
+                    userUpdates["level"] = lv; lbUpdates["level"] = lv
+                }
+                "TAKE_LEVEL" -> {
+                    val lv = (cur.level - amount.coerceAtLeast(1).toLong()).coerceAtLeast(1L)
+                    userUpdates["level"] = lv; lbUpdates["level"] = lv
+                }
+                "KICK" -> {
+                    userUpdates["isKicked"] = true; userUpdates["status"] = "OFFLINE"; lbUpdates["status"] = "OFFLINE"
+                }
+                "SUSPEND" -> {
+                    val msg = reason.ifBlank { "Suspendido temporalmente" }.take(200)
+                    userUpdates["isKicked"] = true; userUpdates["banReason"] = msg; userUpdates["status"] = "OFFLINE"
+                    lbUpdates["banReason"] = msg; lbUpdates["status"] = "OFFLINE"
+                }
+                "MUTE" -> {
+                    val msg = reason.ifBlank { "Silenciado por Staff" }.take(200)
+                    userUpdates["banReason"] = msg; lbUpdates["banReason"] = msg
+                }
+                "BAN" -> {
+                    val msg = reason.ifBlank { "Sanción de Staff" }.take(200)
+                    userUpdates["isBanned"] = true; userUpdates["banReason"] = msg; userUpdates["status"] = "OFFLINE"
+                    lbUpdates["isBanned"] = true; lbUpdates["banReason"] = msg; lbUpdates["status"] = "OFFLINE"
+                }
+                "UNBAN" -> {
+                    userUpdates["isBanned"] = false; userUpdates["isKicked"] = false; userUpdates["banReason"] = ""; userUpdates["status"] = "ONLINE"
+                    lbUpdates["isBanned"] = false; lbUpdates["banReason"] = ""; lbUpdates["status"] = "ONLINE"
+                }
+                else -> return Result.failure(IllegalArgumentException("Acción desconocida."))
+            }
+            userRef.update(userUpdates).await()
+            if (lbUpdates.size > 1) {
+                runCatching { lbRef.update(lbUpdates).await() }
+            }
+            Result.success("Acción '$action' aplicada en la nube a ${cur.displayName.ifBlank { safeUid }}.")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, userRef.path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun syncProfileAndLeaderboard(account: AccountEntity, region: String): Result<Unit> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
         return try {
@@ -164,6 +279,8 @@ class CloudRepository(private val db: FirebaseFirestore) {
             } else {
                 account.displayName.ifBlank { account.username }.trim().take(40).ifBlank { "Tiburon" }
             }
+            val masked = maskEmail(auth.currentUser?.email).ifBlank { account.maskedEmail }.take(80)
+            val safeBanner64 = account.bannerBase64.takeIf { it.length <= 138000 }.orEmpty()
             val userRef = db.collection("users").document(uid)
             docPath = userRef.path
             val existingUser = userRef.get().await()
@@ -173,6 +290,15 @@ class CloudRepository(private val db: FirebaseFirestore) {
                     "displayName" to display,
                     "role" to role,
                     "customTag" to tag,
+                    "maskedEmail" to masked,
+                    "country" to account.country.trim().take(40),
+                    "selectedRankTitleId" to account.selectedRankTitleId.trim().take(40),
+                    "friendsCsv" to account.friendsCsv.take(2000),
+                    "bannerBase64" to safeBanner64,
+                    "isBanned" to account.isBanned,
+                    "isKicked" to account.isKicked,
+                    "banReason" to account.banReason.take(200),
+                    "status" to account.status.take(20).ifBlank { "ONLINE" },
                     "coins" to account.coins.coerceIn(0, 999999999).toLong(),
                     "gems" to account.gems.coerceIn(0, 999999999).toLong(),
                     "level" to account.level.coerceIn(1, 9999).toLong(),
@@ -202,6 +328,12 @@ class CloudRepository(private val db: FirebaseFirestore) {
                 val updateMap = mutableMapOf<String, Any>(
                     "displayName" to display,
                     "customTag" to tag,
+                    "maskedEmail" to masked,
+                    "country" to account.country.trim().take(40),
+                    "selectedRankTitleId" to account.selectedRankTitleId.trim().take(40),
+                    "friendsCsv" to account.friendsCsv.take(2000),
+                    "bannerBase64" to safeBanner64,
+                    "status" to account.status.take(20).ifBlank { "ONLINE" },
                     "coins" to account.coins.coerceIn(0, 999999999).toLong(),
                     "gems" to account.gems.coerceIn(0, 999999999).toLong(),
                     "level" to account.level.coerceIn(1, 9999).toLong(),
@@ -239,6 +371,18 @@ class CloudRepository(private val db: FirebaseFirestore) {
                         "displayName" to display,
                         "role" to role,
                         "customTag" to tag,
+                        "maskedEmail" to masked,
+                        "country" to account.country.trim().take(40),
+                        "selectedRankTitleId" to account.selectedRankTitleId.trim().take(40),
+                        "bannerUnlocked" to account.bannerUnlocked,
+                        "bannerBase64" to safeBanner64,
+                        "bossKills" to account.bossKills.coerceIn(0, 9999999).toLong(),
+                        "selectedSkinId" to account.selectedSkinId.take(40).ifBlank { "default" },
+                        "selectedTrailId" to account.selectedTrailId.take(40).ifBlank { "bubbles" },
+                        "selectedDecorId" to account.selectedDecorId.take(40).ifBlank { "none" },
+                        "isBanned" to account.isBanned,
+                        "banReason" to account.banReason.take(200),
+                        "status" to account.status.take(20).ifBlank { "ONLINE" },
                         "level" to account.level.coerceIn(1, 9999).toLong(),
                         "rankedMmr" to account.rankedMmr.coerceIn(0, 999999).toLong(),
                         "wins" to account.wins.coerceIn(0, 9999999).toLong(),
@@ -254,6 +398,16 @@ class CloudRepository(private val db: FirebaseFirestore) {
                 val lbUpdate = mutableMapOf<String, Any>(
                     "displayName" to display,
                     "customTag" to tag,
+                    "maskedEmail" to masked,
+                    "country" to account.country.trim().take(40),
+                    "selectedRankTitleId" to account.selectedRankTitleId.trim().take(40),
+                    "bannerUnlocked" to account.bannerUnlocked,
+                    "bannerBase64" to safeBanner64,
+                    "bossKills" to account.bossKills.coerceIn(0, 9999999).toLong(),
+                    "selectedSkinId" to account.selectedSkinId.take(40).ifBlank { "default" },
+                    "selectedTrailId" to account.selectedTrailId.take(40).ifBlank { "bubbles" },
+                    "selectedDecorId" to account.selectedDecorId.take(40).ifBlank { "none" },
+                    "status" to account.status.take(20).ifBlank { "ONLINE" },
                     "level" to account.level.coerceIn(1, 9999).toLong(),
                     "rankedMmr" to account.rankedMmr.coerceIn(0, 999999).toLong(),
                     "wins" to account.wins.coerceIn(0, 9999999).toLong(),
@@ -283,7 +437,8 @@ class CloudRepository(private val db: FirebaseFirestore) {
         maxPlayers: Int,
         isPrivate: Boolean,
         roomCode: String,
-        hostName: String
+        hostName: String,
+        matchType: String = "DEATHMATCH"
     ): Result<String> {
         var docPath = "rooms"
         return try {
@@ -292,6 +447,7 @@ class CloudRepository(private val db: FirebaseFirestore) {
             val docRef = db.collection("rooms").document(roomId)
             docPath = docRef.path
             val safeMode = if (mode in setOf("MULTIPLAYER", "RANKED", "SINGLE_PLAYER")) mode else "MULTIPLAYER"
+            val safeMatchType = if (matchType == "SUPERVIVENCIA") "SUPERVIVENCIA" else "DEATHMATCH"
             val payload = mapOf(
                 "hostUid" to uid,
                 "hostName" to hostName.trim().take(40).ifBlank { "SharkPlayer" },
@@ -299,6 +455,7 @@ class CloudRepository(private val db: FirebaseFirestore) {
                 "region" to region.trim().take(40).ifBlank { "EU-Oeste" },
                 "biomeId" to biomeId.trim().take(32).ifBlank { "coral" },
                 "mode" to safeMode,
+                "matchType" to safeMatchType,
                 "maxPlayers" to maxPlayers.coerceIn(2, 64).toLong(),
                 "currentPlayers" to 1L,
                 "visibility" to if (isPrivate) "PRIVATE" else "PUBLIC",
@@ -579,6 +736,125 @@ class CloudRepository(private val db: FirebaseFirestore) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    // --- TWO-WAY FRIEND REQUESTS ---
+    fun observeMyFriendRequests(): Flow<List<CloudFriendRequest>> = flow {
+        val uid = requireUserId()
+        val path = "friend_requests"
+        emitAll(
+            db.collection(path)
+                .whereArrayContains("memberUids", uid)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(
+                        CloudFriendRequest::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedByDescending { it.updatedAt?.seconds ?: it.createdAt?.seconds ?: 0L }
+                }
+                .catch { error ->
+                    handleFlowError(error, OperationType.LIST, path, uid)
+                    throw error
+                }
+        )
+    }
+
+    suspend fun sendFriendRequest(
+        targetUid: String,
+        targetName: String,
+        senderAccount: AccountEntity
+    ): Result<String> {
+        val uid = try { requireUserId() } catch (e: Exception) { return Result.failure(e) }
+        val safeTarget = sanitizeId(targetUid)
+        if (safeTarget.isBlank() || safeTarget == uid) {
+            return Result.failure(IllegalArgumentException("No puedes agregarte a ti mismo."))
+        }
+        val reqId = listOf(uid, safeTarget).sorted().joinToString("_").take(128)
+        val docPath = "friend_requests/$reqId"
+        return try {
+            val ref = db.document(docPath)
+            val snap = ref.get().await()
+            if (snap.exists()) {
+                val existing = snap.toObject(CloudFriendRequest::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                if (existing?.status == "ACCEPTED") {
+                    return Result.success("Ya son amigos.")
+                }
+                if (existing?.status == "PENDING" && existing.fromUid == uid) {
+                    return Result.success("Espera confirmación · No amigos")
+                }
+                if (existing?.status == "PENDING" && existing.toUid == uid) {
+                    ref.update(
+                        mapOf(
+                            "status" to "ACCEPTED",
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                    return Result.success("¡Solicitud aceptada! Ahora son amigos.")
+                }
+                // Re-open rejected request by deleting & recreating so rules stay strict
+                ref.delete().await()
+            }
+            val senderRole = safeCloudRole()
+            val senderTag = safeCloudTag(senderAccount.customTag)
+            val senderName = if (isVerifiedCreator()) "SharkDev" else senderAccount.displayName.ifBlank { senderAccount.username }.trim().take(40).ifBlank { "Jugador" }
+            ref.set(
+                mapOf(
+                    "fromUid" to uid,
+                    "fromName" to senderName,
+                    "fromTag" to senderTag,
+                    "fromRole" to senderRole,
+                    "fromSharkId" to senderAccount.selectedSharkId.take(40).ifBlank { "normal" },
+                    "toUid" to safeTarget,
+                    "toName" to targetName.trim().take(40).ifBlank { "Jugador" },
+                    "memberUids" to listOf(uid, safeTarget),
+                    "status" to "PENDING",
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success("Solicitud enviada · Espera confirmación (No amigos)")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun respondToFriendRequest(reqId: String, accept: Boolean): Result<String> {
+        val safeId = sanitizeId(reqId)
+        val docPath = "friend_requests/$safeId"
+        return try {
+            requireUserId()
+            val newStatus = if (accept) "ACCEPTED" else "REJECTED"
+            db.document(docPath).update(
+                mapOf(
+                    "status" to newStatus,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(if (accept) "¡Ahora son amigos!" else "Solicitud rechazada.")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun cancelOrRemoveFriend(reqId: String): Result<Unit> {
+        val safeId = sanitizeId(reqId)
+        val docPath = "friend_requests/$safeId"
+        return try {
+            requireUserId()
+            db.document(docPath).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
             Result.failure(e)
         }
     }

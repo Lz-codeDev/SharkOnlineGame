@@ -4,7 +4,7 @@ import androidx.compose.ui.graphics.Color
 import com.example.data.GameMode
 
 enum class FaunaKind {
-    FISH, TURTLE, CRAB, BIRD, DOLPHIN, WHALE, HUMAN, DIVER, FISHERMAN_BOAT
+    FISH, TURTLE, CRAB, BIRD, DOLPHIN, WHALE, HUMAN, DIVER, FISHERMAN_BOAT, GEM_FISH
 }
 
 data class FaunaEntity(
@@ -167,5 +167,7 @@ data class HudSnapshot(
     val killFeed: List<KillFeedEntry> = emptyList(),
     val radarBlips: List<RadarBlip> = emptyList(),
     val isOnlineMode: Boolean = false,
-    val realPlayerCount: Int = 1
+    val realPlayerCount: Int = 1,
+    val gemFishTimerSec: Float = 300f,
+    val gemFishActive: Boolean = false
 )

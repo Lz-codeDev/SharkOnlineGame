@@ -34,15 +34,16 @@ import kotlin.math.sin
 
 fun sharkDrawableRes(sharkId: String): Int = when (sharkId) {
     "normal" -> R.drawable.spr_shark_normal
+    "reef_neon", "cyber", "cyber_god", "god_cronos", "megagod_galaxy_titan" -> R.drawable.spr_shark_cyber
+    "coral_blade", "tiger", "tiger_omega", "god_sobek" -> R.drawable.spr_shark_tiger
+    "frost_pup", "ice", "god_odin" -> R.drawable.spr_shark_ice
+    "abyss_spark" -> R.drawable.spr_shark_venom_hammer
+    "shadow_fin", "ghost", "god_hades", "megagod_void_emperor" -> R.drawable.spr_shark_ghost
     "hammerhead", "hammer_storm", "god_zeus" -> R.drawable.spr_shark_hammerhead
-    "tiger", "tiger_omega", "god_sobek" -> R.drawable.spr_shark_tiger
     "white", "white_alpha", "god_ares" -> R.drawable.spr_shark_white
     "megalodon", "megalodon_abyss", "god_poseidon", "god_anubis", "megagod_leviathan" -> R.drawable.spr_shark_megalodon
-    "ghost", "god_hades", "megagod_void_emperor" -> R.drawable.spr_shark_ghost
     "lava", "lava_emperor", "god_kukulkan", "megagod_apocalypse" -> R.drawable.spr_shark_lava
-    "ice", "god_odin" -> R.drawable.spr_shark_ice
     "golden", "god_ra", "megagod_phoenix" -> R.drawable.spr_shark_golden
-    "cyber", "cyber_god", "god_cronos", "megagod_galaxy_titan" -> R.drawable.spr_shark_cyber
     "hammer_purple_venom" -> R.drawable.spr_shark_venom_hammer
     "leviathan_crystal" -> R.drawable.spr_shark_crystal_leviathan
     "kraken_abyss_king" -> R.drawable.spr_shark_abyss_kraken
@@ -66,7 +67,8 @@ object SharkSpriteCache {
 
     fun getAll(context: Context): Map<String, ImageBitmap> {
         val ids = listOf(
-            "normal", "hammerhead", "tiger", "white", "megalodon",
+            "normal", "reef_neon", "coral_blade", "frost_pup", "abyss_spark", "shadow_fin",
+            "hammerhead", "tiger", "white", "megalodon",
             "ghost", "lava", "ice", "golden", "cyber",
             "white_alpha", "hammer_storm", "tiger_omega",
             "megalodon_abyss", "lava_emperor", "cyber_god",

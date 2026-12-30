@@ -6,6 +6,8 @@ import com.example.data.SharkDatabase
 import com.example.data.SharkRepository
 import com.example.firebase.CloudRepository
 
+import com.google.firebase.FirebaseApp
+
 class SharkApplication : Application() {
     lateinit var database: SharkDatabase
         private set
@@ -18,6 +20,9 @@ class SharkApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        if (FirebaseApp.getApps(this).isEmpty()) {
+            runCatching { FirebaseApp.initializeApp(this) }
+        }
         database = SharkDatabase.getInstance(this)
         repository = SharkRepository(database)
         cloudRepository = CloudRepository(this)

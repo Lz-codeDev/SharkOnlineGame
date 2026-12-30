@@ -29,7 +29,7 @@ service cloud.firestore {
     }
 
     function isValidRole(role) {
-      return role is string && role in ['JUGADOR', 'VIP', 'MOD', 'STAFF', 'CREADOR'];
+      return role is string && role in ['JUGADOR', 'VIP', 'MOD', 'GM', 'STAFF', 'CREADOR'];
     }
 
     function isCreatorEmail() {
@@ -42,10 +42,19 @@ service cloud.firestore {
 
     // --- VALIDATION BLUEPRINTS ---
     function isValidUserProfile(data) {
-      return data.userId is string && data.userId == request.auth.uid &&
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
              data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 40 &&
              isValidRole(data.role) &&
              (!('customTag' in data) || (data.customTag is string && data.customTag.size() <= 30)) &&
+             (!('maskedEmail' in data) || (data.maskedEmail is string && data.maskedEmail.size() <= 80)) &&
+             (!('country' in data) || (data.country is string && data.country.size() <= 40)) &&
+             (!('selectedRankTitleId' in data) || (data.selectedRankTitleId is string && data.selectedRankTitleId.size() <= 40)) &&
+             (!('friendsCsv' in data) || (data.friendsCsv is string && data.friendsCsv.size() <= 2000)) &&
+             (!('bannerBase64' in data) || (data.bannerBase64 is string && data.bannerBase64.size() <= 140000)) &&
+             (!('isBanned' in data) || data.isBanned is bool) &&
+             (!('isKicked' in data) || data.isKicked is bool) &&
+             (!('banReason' in data) || (data.banReason is string && data.banReason.size() <= 200)) &&
+             (!('status' in data) || (data.status is string && data.status.size() <= 20)) &&
              data.coins is int && data.coins >= 0 && data.coins <= 999999999 &&
              data.gems is int && data.gems >= 0 && data.gems <= 999999999 &&
              data.level is int && data.level >= 1 && data.level <= 9999 &&
@@ -72,10 +81,22 @@ service cloud.firestore {
     }
 
     function isValidLeaderboardEntry(data) {
-      return data.userId is string && data.userId == request.auth.uid &&
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
              data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 40 &&
              isValidRole(data.role) &&
              (!('customTag' in data) || (data.customTag is string && data.customTag.size() <= 30)) &&
+             (!('maskedEmail' in data) || (data.maskedEmail is string && data.maskedEmail.size() <= 80)) &&
+             (!('country' in data) || (data.country is string && data.country.size() <= 40)) &&
+             (!('selectedRankTitleId' in data) || (data.selectedRankTitleId is string && data.selectedRankTitleId.size() <= 40)) &&
+             (!('bannerUnlocked' in data) || data.bannerUnlocked is bool) &&
+             (!('bannerBase64' in data) || (data.bannerBase64 is string && data.bannerBase64.size() <= 140000)) &&
+             (!('bossKills' in data) || (data.bossKills is int && data.bossKills >= 0 && data.bossKills <= 9999999)) &&
+             (!('selectedSkinId' in data) || (data.selectedSkinId is string && data.selectedSkinId.size() <= 40)) &&
+             (!('selectedTrailId' in data) || (data.selectedTrailId is string && data.selectedTrailId.size() <= 40)) &&
+             (!('selectedDecorId' in data) || (data.selectedDecorId is string && data.selectedDecorId.size() <= 40)) &&
+             (!('isBanned' in data) || data.isBanned is bool) &&
+             (!('banReason' in data) || (data.banReason is string && data.banReason.size() <= 200)) &&
+             (!('status' in data) || (data.status is string && data.status.size() <= 20)) &&
              data.level is int && data.level >= 1 && data.level <= 9999 &&
              data.rankedMmr is int && data.rankedMmr >= 0 && data.rankedMmr <= 999999 &&
              data.wins is int && data.wins >= 0 && data.wins <= 9999999 &&
@@ -94,6 +115,7 @@ service cloud.firestore {
              data.region is string && data.region.size() >= 1 && data.region.size() <= 40 &&
              data.biomeId is string && data.biomeId.size() >= 1 && data.biomeId.size() <= 32 &&
              data.mode is string && data.mode in ['MULTIPLAYER', 'RANKED', 'SINGLE_PLAYER'] &&
+             (!('matchType' in data) || (data.matchType is string && data.matchType in ['DEATHMATCH', 'SUPERVIVENCIA'])) &&
              data.maxPlayers is int && data.maxPlayers >= 2 && data.maxPlayers <= 64 &&
              data.currentPlayers is int && data.currentPlayers >= 1 && data.currentPlayers <= data.maxPlayers &&
              data.visibility is string && data.visibility in ['PUBLIC', 'PRIVATE'] &&
@@ -132,50 +154,58 @@ service cloud.firestore {
              isValidTimestamp(data.createdAt);
     }
 
-    // --- /users/{userId} (strictly owner-isolated) ---
+    // --- /users/{userId} (owner-isolated + verified Creator moderation) ---
     match /users/{userId} {
-      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
-      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isCreatorEmail());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isCreatorEmail());
 
       allow create: if isSignedIn() && isValidId(userId) &&
                        request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
                        incoming().keys().hasAll(['userId', 'displayName', 'role', 'coins', 'gems', 'level', 'xp', 'rankedMmr', 'wins', 'kills', 'selectedSharkId', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'displayName', 'role', 'customTag', 'coins', 'gems', 'level', 'xp', 'rankedMmr', 'wins', 'kills', 'bossKills', 'selectedSharkId', 'selectedSkinId', 'selectedTrailId', 'selectedDecorId', 'unlockedSharksCsv', 'sharkUpgradesCsv', 'unlockedSkinsCsv', 'unlockedTrailsCsv', 'unlockedDecorsCsv', 'redeemedCodesCsv', 'streakDay', 'lastStreakClaimAt', 'bannerUnlocked', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'role', 'customTag', 'maskedEmail', 'country', 'friendsCsv', 'bannerBase64', 'isBanned', 'isKicked', 'banReason', 'status', 'coins', 'gems', 'level', 'xp', 'rankedMmr', 'wins', 'kills', 'bossKills', 'selectedSharkId', 'selectedSkinId', 'selectedTrailId', 'selectedDecorId', 'unlockedSharksCsv', 'sharkUpgradesCsv', 'unlockedSkinsCsv', 'unlockedTrailsCsv', 'unlockedDecorsCsv', 'redeemedCodesCsv', 'streakDay', 'lastStreakClaimAt', 'bannerUnlocked', 'createdAt', 'updatedAt']) &&
                        isValidUserProfile(incoming()) &&
                        (incoming().role == 'JUGADOR' || isCreatorEmail());
 
       allow update: if isSignedIn() && isValidId(userId) &&
-                       request.auth.uid == userId &&
                        isValidUserProfile(incoming()) &&
                        incoming().userId == existing().userId &&
-                       incoming().createdAt == existing().createdAt &&
-                       (incoming().role == existing().role || isCreatorEmail()) &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'customTag', 'coins', 'gems', 'level', 'xp', 'rankedMmr', 'wins', 'kills', 'bossKills', 'selectedSharkId', 'selectedSkinId', 'selectedTrailId', 'selectedDecorId', 'unlockedSharksCsv', 'sharkUpgradesCsv', 'unlockedSkinsCsv', 'unlockedTrailsCsv', 'unlockedDecorsCsv', 'redeemedCodesCsv', 'streakDay', 'lastStreakClaimAt', 'bannerUnlocked', 'updatedAt']);
+                       incoming().createdAt == existing().createdAt && (
+                         (request.auth.uid == userId &&
+                          (incoming().role == existing().role || isCreatorEmail()) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'customTag', 'maskedEmail', 'country', 'friendsCsv', 'bannerBase64', 'status', 'coins', 'gems', 'level', 'xp', 'rankedMmr', 'wins', 'kills', 'bossKills', 'selectedSharkId', 'selectedSkinId', 'selectedTrailId', 'selectedDecorId', 'unlockedSharksCsv', 'sharkUpgradesCsv', 'unlockedSkinsCsv', 'unlockedTrailsCsv', 'unlockedDecorsCsv', 'redeemedCodesCsv', 'streakDay', 'lastStreakClaimAt', 'bannerUnlocked', 'updatedAt'])) ||
+                         (isCreatorEmail() &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['role', 'customTag', 'coins', 'gems', 'level', 'isBanned', 'isKicked', 'banReason', 'status', 'updatedAt']))
+                       );
 
       allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
     }
 
-    // --- /leaderboard/{userId} (public ranked summary, zero PII) ---
+    // --- /leaderboard/{userId} (public ranked summary & profile showcase, zero raw PII) ---
     match /leaderboard/{userId} {
       allow get: if isSignedIn() && isValidId(userId) &&
-                    (resource.data.visibility == 'PUBLIC' || resource.data.userId == request.auth.uid);
+                    (resource.data.visibility == 'PUBLIC' || resource.data.userId == request.auth.uid || isCreatorEmail());
       allow list: if isSignedIn() &&
-                     (resource.data.visibility == 'PUBLIC' || resource.data.userId == request.auth.uid);
+                     (resource.data.visibility == 'PUBLIC' || resource.data.userId == request.auth.uid || isCreatorEmail());
 
       allow create: if isSignedIn() && isValidId(userId) &&
                        request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
                        incoming().keys().hasAll(['userId', 'displayName', 'role', 'level', 'rankedMmr', 'wins', 'kills', 'selectedSharkId', 'visibility', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'displayName', 'role', 'customTag', 'level', 'rankedMmr', 'wins', 'kills', 'selectedSharkId', 'region', 'visibility', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'role', 'customTag', 'maskedEmail', 'country', 'bannerUnlocked', 'bannerBase64', 'bossKills', 'selectedSkinId', 'selectedTrailId', 'selectedDecorId', 'isBanned', 'banReason', 'status', 'level', 'rankedMmr', 'wins', 'kills', 'selectedSharkId', 'region', 'visibility', 'createdAt', 'updatedAt']) &&
                        isValidLeaderboardEntry(incoming()) &&
                        (incoming().role == 'JUGADOR' || isCreatorEmail());
 
       allow update: if isSignedIn() && isValidId(userId) &&
-                       request.auth.uid == userId &&
                        isValidLeaderboardEntry(incoming()) &&
                        incoming().userId == existing().userId &&
-                       incoming().createdAt == existing().createdAt &&
-                       (incoming().role == existing().role || isCreatorEmail()) &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'customTag', 'level', 'rankedMmr', 'wins', 'kills', 'selectedSharkId', 'region', 'visibility', 'updatedAt']);
+                       incoming().createdAt == existing().createdAt && (
+                         (request.auth.uid == userId &&
+                          (incoming().role == existing().role || isCreatorEmail()) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'customTag', 'maskedEmail', 'country', 'bannerUnlocked', 'bannerBase64', 'bossKills', 'selectedSkinId', 'selectedTrailId', 'selectedDecorId', 'status', 'level', 'rankedMmr', 'wins', 'kills', 'selectedSharkId', 'region', 'visibility', 'updatedAt'])) ||
+                         (isCreatorEmail() &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['role', 'customTag', 'level', 'isBanned', 'banReason', 'status', 'updatedAt']))
+                       );
 
       allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
     }
@@ -189,7 +219,7 @@ service cloud.firestore {
 
       allow create: if isSignedIn() && isValidId(roomId) &&
                        incoming().keys().hasAll(['hostUid', 'hostName', 'name', 'region', 'biomeId', 'mode', 'maxPlayers', 'currentPlayers', 'visibility', 'status', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['hostUid', 'hostName', 'name', 'region', 'biomeId', 'mode', 'maxPlayers', 'currentPlayers', 'visibility', 'roomCode', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['hostUid', 'hostName', 'name', 'region', 'biomeId', 'mode', 'matchType', 'maxPlayers', 'currentPlayers', 'visibility', 'roomCode', 'status', 'createdAt', 'updatedAt']) &&
                        incoming().hostUid == request.auth.uid &&
                        incoming().status == 'WAITING' &&
                        isValidOnlineRoom(incoming());
@@ -200,7 +230,7 @@ service cloud.firestore {
                        incoming().createdAt == existing().createdAt && (
                          isCreatorEmail() ||
                          (existing().hostUid == request.auth.uid &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'region', 'biomeId', 'mode', 'maxPlayers', 'currentPlayers', 'visibility', 'roomCode', 'status', 'updatedAt'])) ||
+                          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'region', 'biomeId', 'mode', 'matchType', 'maxPlayers', 'currentPlayers', 'visibility', 'roomCode', 'status', 'updatedAt'])) ||
                          (existing().visibility == 'PUBLIC' &&
                           incoming().diff(existing()).affectedKeys().hasOnly(['currentPlayers', 'updatedAt']))
                        );
@@ -208,16 +238,13 @@ service cloud.firestore {
       allow delete: if isSignedIn() && isValidId(roomId) &&
                        (existing().hostUid == request.auth.uid || isCreatorEmail());
 
-      // --- /rooms/{roomId}/players/{playerUid} (live shark presence inside room) ---
+      // --- /rooms/{roomId}/players/{playerUid} (live shark presence inside room & quick-play servers) ---
       match /players/{playerUid} {
-        allow get: if isSignedIn() && isValidId(roomId) && isValidId(playerUid) &&
-                      (resource.data.roomVisibility == 'PUBLIC' || request.auth.uid == playerUid);
-        allow list: if isSignedIn() &&
-                       (resource.data.roomVisibility == 'PUBLIC' || resource.data.playerUid == request.auth.uid);
+        allow get: if isSignedIn() && isValidId(roomId) && isValidId(playerUid);
+        allow list: if isSignedIn() && isValidId(roomId);
 
         allow create: if isSignedIn() && isValidId(roomId) && isValidId(playerUid) &&
                          request.auth.uid == playerUid &&
-                         exists(/databases/$(database)/documents/rooms/$(roomId)) &&
                          incoming().keys().hasAll(['playerUid', 'displayName', 'role', 'sharkId', 'roomVisibility', 'posX', 'posY', 'angleRad', 'hp', 'maxHp', 'score', 'createdAt', 'updatedAt']) &&
                          incoming().keys().hasOnly(['playerUid', 'displayName', 'role', 'customTag', 'sharkId', 'roomVisibility', 'posX', 'posY', 'angleRad', 'hp', 'maxHp', 'score', 'createdAt', 'updatedAt']) &&
                          isValidRoomPlayer(incoming()) &&
@@ -307,6 +334,50 @@ service cloud.firestore {
                        );
 
       allow delete: if isSignedIn() && isValidId(codeId) && isCreatorEmail();
+    }
+
+    // --- /friend_requests/{reqId} (two-way friend requests with confirmation) ---
+    function isValidFriendRequest(data) {
+      return data.fromUid is string && data.fromUid.size() >= 1 && data.fromUid.size() <= 128 &&
+             data.fromName is string && data.fromName.size() >= 1 && data.fromName.size() <= 40 &&
+             (!('fromTag' in data) || (data.fromTag is string && data.fromTag.size() <= 30)) &&
+             isValidRole(data.fromRole) &&
+             (!('fromSharkId' in data) || (data.fromSharkId is string && data.fromSharkId.size() <= 40)) &&
+             data.toUid is string && data.toUid.size() >= 1 && data.toUid.size() <= 128 &&
+             data.toName is string && data.toName.size() >= 1 && data.toName.size() <= 40 &&
+             data.fromUid != data.toUid &&
+             data.memberUids is list && data.memberUids.size() == 2 &&
+             data.fromUid in data.memberUids && data.toUid in data.memberUids &&
+             data.status is string && data.status in ['PENDING', 'ACCEPTED', 'REJECTED'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    match /friend_requests/{reqId} {
+      allow get: if isSignedIn() && isValidId(reqId) &&
+                    (request.auth.uid in resource.data.memberUids || isCreatorEmail());
+      allow list: if isSignedIn() &&
+                     (request.auth.uid in resource.data.memberUids || isCreatorEmail());
+
+      allow create: if isSignedIn() && isValidId(reqId) &&
+                       incoming().keys().hasAll(['fromUid', 'fromName', 'fromRole', 'toUid', 'toName', 'memberUids', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['fromUid', 'fromName', 'fromTag', 'fromRole', 'fromSharkId', 'toUid', 'toName', 'memberUids', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().fromUid == request.auth.uid &&
+                       incoming().status == 'PENDING' &&
+                       isValidFriendRequest(incoming());
+
+      allow update: if isSignedIn() && isValidId(reqId) &&
+                       (request.auth.uid in existing().memberUids) &&
+                       incoming().fromUid == existing().fromUid &&
+                       incoming().toUid == existing().toUid &&
+                       incoming().memberUids == existing().memberUids &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+                       (incoming().status == 'PENDING' || request.auth.uid == existing().toUid) &&
+                       isValidFriendRequest(incoming());
+
+      allow delete: if isSignedIn() && isValidId(reqId) &&
+                       (request.auth.uid in existing().memberUids || isCreatorEmail());
     }
   }
 }

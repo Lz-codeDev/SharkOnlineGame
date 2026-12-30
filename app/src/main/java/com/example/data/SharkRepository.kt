@@ -28,6 +28,7 @@ class SharkRepository(private val db: SharkDatabase) {
     val settings: Flow<SettingsEntity> = settingsDao.observeSettings().map { it ?: SettingsEntity() }
 
     fun observeAccount(id: Int): Flow<AccountEntity?> = accountDao.observeAccountById(id)
+    suspend fun findAccountById(id: Int): AccountEntity? = accountDao.findById(id)
     fun observeChat(channel: String): Flow<List<ChatMessageEntity>> = chatDao.observeByChannel(channel)
 
     private fun generateSalt(): String {
@@ -306,6 +307,11 @@ class SharkRepository(private val db: SharkDatabase) {
                         streakDay = max(existing.streakDay, cloudProfile.streakDay.toInt()),
                         lastStreakClaimAt = max(existing.lastStreakClaimAt, cloudProfile.lastStreakClaimAt),
                         bannerUnlocked = existing.bannerUnlocked || cloudProfile.bannerUnlocked,
+                        bannerBase64 = cloudProfile.bannerBase64.ifBlank { existing.bannerBase64 },
+                        maskedEmail = cloudProfile.maskedEmail.ifBlank { existing.maskedEmail },
+                        selectedRankTitleId = cloudProfile.selectedRankTitleId.ifBlank { existing.selectedRankTitleId },
+                        friendsCsv = (existing.friendsCsv.split(",") + cloudProfile.friendsCsv.split(","))
+                            .filter { it.isNotBlank() }.distinct().joinToString(","),
                         status = "ONLINE",
                         lastSeenAt = System.currentTimeMillis()
                     )
@@ -368,10 +374,10 @@ class SharkRepository(private val db: SharkDatabase) {
             val restored = if (cloudProfile != null) {
                 existing.copy(
                     displayName = cloudProfile.displayName.ifBlank { existing.displayName }.ifBlank { defaultDisplay },
-                    role = existing.role.ifBlank { cloudProfile.role },
+                    role = cloudProfile.role.ifBlank { existing.role },
                     customTag = cloudProfile.customTag.ifBlank { existing.customTag }.ifBlank { "Jugador" },
-                    coins = max(existing.coins, cloudProfile.coins.toInt()),
-                    gems = max(existing.gems, cloudProfile.gems.toInt()),
+                    coins = if (cloudProfile.coins > 0L) cloudProfile.coins.toInt() else existing.coins,
+                    gems = if (cloudProfile.gems > 0L || cloudProfile.updatedAt != null) cloudProfile.gems.toInt() else existing.gems,
                     level = max(existing.level, cloudProfile.level.toInt()),
                     xp = if (cloudProfile.level.toInt() > existing.level) cloudProfile.xp.toInt() else max(existing.xp, cloudProfile.xp.toInt()),
                     rankedMmr = max(existing.rankedMmr, cloudProfile.rankedMmr.toInt()),
@@ -396,6 +402,15 @@ class SharkRepository(private val db: SharkDatabase) {
                     streakDay = max(existing.streakDay, cloudProfile.streakDay.toInt()),
                     lastStreakClaimAt = max(existing.lastStreakClaimAt, cloudProfile.lastStreakClaimAt),
                     bannerUnlocked = existing.bannerUnlocked || cloudProfile.bannerUnlocked,
+                    bannerBase64 = cloudProfile.bannerBase64.ifBlank { existing.bannerBase64 },
+                    maskedEmail = cloudProfile.maskedEmail.ifBlank { existing.maskedEmail },
+                    country = cloudProfile.country.ifBlank { existing.country },
+                    selectedRankTitleId = cloudProfile.selectedRankTitleId.ifBlank { existing.selectedRankTitleId },
+                    friendsCsv = (existing.friendsCsv.split(",") + cloudProfile.friendsCsv.split(","))
+                        .filter { it.isNotBlank() }.distinct().joinToString(","),
+                    isBanned = cloudProfile.isBanned,
+                    isKicked = cloudProfile.isKicked,
+                    banReason = cloudProfile.banReason,
                     status = "ONLINE",
                     lastSeenAt = System.currentTimeMillis()
                 )
@@ -434,6 +449,13 @@ class SharkRepository(private val db: SharkDatabase) {
                 streakDay = cloudProfile?.streakDay?.toInt() ?: 0,
                 lastStreakClaimAt = cloudProfile?.lastStreakClaimAt ?: 0L,
                 bannerUnlocked = cloudProfile?.bannerUnlocked ?: false,
+                bannerBase64 = cloudProfile?.bannerBase64 ?: "",
+                maskedEmail = cloudProfile?.maskedEmail ?: "",
+                country = cloudProfile?.country ?: "",
+                friendsCsv = cloudProfile?.friendsCsv ?: "",
+                isBanned = cloudProfile?.isBanned ?: false,
+                isKicked = cloudProfile?.isKicked ?: false,
+                banReason = cloudProfile?.banReason ?: "",
                 status = "ONLINE",
                 lastSeenAt = System.currentTimeMillis()
             )
@@ -444,9 +466,10 @@ class SharkRepository(private val db: SharkDatabase) {
         }
     }
 
-    suspend fun saveCustomBanner(accountId: Int, localPath: String): ActionResult {
+    suspend fun saveCustomBanner(accountId: Int, localPath: String, bannerBase64: String = ""): ActionResult {
         val acc = accountDao.findById(accountId) ?: return ActionResult.Error("Cuenta no encontrada.")
         if (localPath.isBlank()) return ActionResult.Error("No se pudo cargar la imagen o GIF.")
+        val safeB64 = bannerBase64.takeIf { it.length <= 138000 }.orEmpty()
         return if (!acc.bannerUnlocked) {
             if (acc.gems < GameCatalog.BANNER_PRICE_GEMS) {
                 ActionResult.Error("Necesitas ${GameCatalog.BANNER_PRICE_GEMS} gemas para desbloquear el banner.")
@@ -455,14 +478,34 @@ class SharkRepository(private val db: SharkDatabase) {
                     acc.copy(
                         gems = acc.gems - GameCatalog.BANNER_PRICE_GEMS,
                         bannerUnlocked = true,
-                        bannerUri = localPath
+                        bannerUri = localPath,
+                        bannerBase64 = safeB64.ifBlank { acc.bannerBase64 }
                     )
                 )
-                ActionResult.Success("¡Banner desbloqueado y aplicado! (-${GameCatalog.BANNER_PRICE_GEMS} gemas)")
+                ActionResult.Success("¡Banner desbloqueado y visible para todos! (-${GameCatalog.BANNER_PRICE_GEMS} gemas)")
             }
         } else {
-            accountDao.update(acc.copy(bannerUri = localPath))
-            ActionResult.Success("¡Banner actualizado correctamente!")
+            accountDao.update(acc.copy(bannerUri = localPath, bannerBase64 = safeB64.ifBlank { acc.bannerBase64 }))
+            ActionResult.Success(
+                if (safeB64.isNotBlank()) "¡Banner actualizado y sincronizado!"
+                else "Banner guardado localmente (usa una imagen más liviana para nube)."
+            )
+        }
+    }
+
+    suspend fun toggleFriend(accountId: Int, friendKey: String, friendName: String): ActionResult {
+        val acc = accountDao.findById(accountId) ?: return ActionResult.Error("Cuenta no encontrada.")
+        val cleanKey = friendKey.trim().replace(",", "")
+        if (cleanKey.isBlank()) return ActionResult.Error("Jugador inválido.")
+        val current = acc.friendsCsv.split(",").filter { it.isNotBlank() }.toMutableList()
+        return if (current.contains(cleanKey)) {
+            current.remove(cleanKey)
+            accountDao.update(acc.copy(friendsCsv = current.joinToString(",")))
+            ActionResult.Success("$friendName eliminado de amigos.")
+        } else {
+            current.add(cleanKey)
+            accountDao.update(acc.copy(friendsCsv = current.joinToString(",")))
+            ActionResult.Success("¡$friendName agregado a tus amigos!")
         }
     }
 
@@ -506,6 +549,41 @@ class SharkRepository(private val db: SharkDatabase) {
         val acc = accountDao.findById(accountId) ?: return ActionResult.Error("Cuenta no encontrada.")
         accountDao.update(acc.copy(displayName = clean))
         return ActionResult.Success("Nombre actualizado: $clean")
+    }
+
+    suspend fun updateCountry(accountId: Int, country: String): ActionResult {
+        val clean = country.trim().take(40)
+        val acc = accountDao.findById(accountId) ?: return ActionResult.Error("Cuenta no encontrada.")
+        accountDao.update(acc.copy(country = clean))
+        return ActionResult.Success(if (clean.isNotBlank()) "País actualizado: $clean" else "País eliminado.")
+    }
+
+    suspend fun selectOrBuyRankTitle(accountId: Int, titleId: String): ActionResult {
+        val acc = accountDao.findById(accountId) ?: return ActionResult.Error("Cuenta no encontrada.")
+        val spec = GameCatalog.rankTitles.find { it.id == titleId }
+            ?: return ActionResult.Error("Rango no encontrado.")
+        val unlocked = GameCatalog.isRankTitleUnlocked(spec, acc)
+        if (unlocked) {
+            accountDao.update(acc.copy(selectedRankTitleId = spec.id))
+            return ActionResult.Success("¡Rango '${spec.nameEs}' equipado!")
+        }
+        if (spec.priceGems > 0) {
+            if (acc.gems < spec.priceGems) {
+                return ActionResult.Error("Necesitas ${spec.priceGems} 💎 para '${spec.nameEs}'.")
+            }
+            val ownedSet = acc.ownedRankTitlesCsv.split(",").map { it.trim() }.filter { it.isNotBlank() }.toMutableSet()
+            ownedSet.add(spec.id)
+            accountDao.update(
+                acc.copy(
+                    gems = acc.gems - spec.priceGems,
+                    ownedRankTitlesCsv = ownedSet.joinToString(","),
+                    selectedRankTitleId = spec.id
+                )
+            )
+            return ActionResult.Success("¡Comprado y equipado '${spec.nameEs}' (-${spec.priceGems} 💎)!")
+        }
+        val missing = (spec.requiredWins - acc.wins).coerceAtLeast(1)
+        return ActionResult.Error("Te faltan $missing victorias para '${spec.nameEs}'.")
     }
 
     suspend fun saveSettings(settings: SettingsEntity) = settingsDao.save(settings)
@@ -854,18 +932,23 @@ class SharkRepository(private val db: SharkDatabase) {
         maxPlayers: Int,
         isPrivate: Boolean,
         roomCode: String,
-        hostName: String
+        hostName: String,
+        matchType: String = "DEATHMATCH",
+        cloudRoomId: String = ""
     ): ActionResult {
         val cleanName = name.trim()
         if (cleanName.length < 3) return ActionResult.Error("El nombre de la sala debe tener al menos 3 letras.")
         val clampedMax = maxPlayers.coerceIn(2, 32)
         val finalCode = if (isPrivate) roomCode.trim().uppercase().ifBlank { "SHK-${(100..999).random()}" } else ""
+        val safeMatchType = if (matchType == "SUPERVIVENCIA") "SUPERVIVENCIA" else "DEATHMATCH"
         roomDao.insert(
             GameRoomEntity(
                 name = cleanName.take(28),
                 region = region,
                 biomeId = biomeId,
                 mode = mode,
+                matchType = safeMatchType,
+                cloudRoomId = cloudRoomId,
                 maxPlayers = clampedMax,
                 currentPlayers = 1,
                 isPrivate = isPrivate,
@@ -873,7 +956,7 @@ class SharkRepository(private val db: SharkDatabase) {
                 hostName = hostName
             )
         )
-        return ActionResult.Success("Sala '$cleanName' creada (${clampedMax} jug.)")
+        return ActionResult.Success("Sala '$cleanName' ($safeMatchType) creada (${clampedMax} jug.)")
     }
 
     suspend fun deleteRoom(roomId: Int) = roomDao.deleteById(roomId)

@@ -36,7 +36,13 @@ data class AccountEntity(
     val activeBoostersCsv: String = "",
     val redeemedCodesCsv: String = "",
     val bannerUri: String = "",
+    val bannerBase64: String = "",
     val bannerUnlocked: Boolean = false,
+    val maskedEmail: String = "",
+    val country: String = "",
+    val selectedRankTitleId: String = "",
+    val ownedRankTitlesCsv: String = "recluta",
+    val friendsCsv: String = "",
     val streakDay: Int = 0,
     val lastStreakClaimAt: Long = 0L,
     val isBanned: Boolean = false,
@@ -92,7 +98,9 @@ data class SettingsEntity(
     val controlMode: String = "JOYSTICK", // JOYSTICK, TOUCH
     val sensitivity: Float = 1.0f,
     val language: String = "ES", // ES, EN
-    val activeServerId: String = "eu_west"
+    val activeServerId: String = "eu_west",
+    val colorSaturation: Float = 1.28f,
+    val colorVibrance: Float = 1.08f
 )
 
 @Entity(tableName = "mod_logs")
@@ -112,6 +120,8 @@ data class GameRoomEntity(
     val region: String = "EU-Oeste",
     val biomeId: String = "coral",
     val mode: String = "MULTIPLAYER", // MULTIPLAYER, RANKED, SINGLE_PLAYER
+    val matchType: String = "DEATHMATCH", // DEATHMATCH, SUPERVIVENCIA
+    val cloudRoomId: String = "",
     val maxPlayers: Int = 12,
     val currentPlayers: Int = 1,
     val isPrivate: Boolean = false,

@@ -6,6 +6,18 @@ import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.ServerTimestamp
 
+fun maskEmail(email: String?): String {
+    val clean = email?.trim().orEmpty()
+    val atIdx = clean.indexOf('@')
+    if (atIdx <= 0) return ""
+    val local = clean.substring(0, atIdx)
+    val domain = clean.substring(atIdx)
+    val visibleCount = if (local.length <= 4) 1 else 4
+    val visibleSuffix = local.takeLast(visibleCount)
+    val starCount = (local.length - visibleCount).coerceIn(4, 8)
+    return "*".repeat(starCount) + visibleSuffix + domain
+}
+
 @Keep
 @IgnoreExtraProperties
 data class CloudUserProfile(
@@ -14,6 +26,15 @@ data class CloudUserProfile(
     val displayName: String = "",
     val role: String = "JUGADOR",
     val customTag: String = "Jugador",
+    val maskedEmail: String = "",
+    val country: String = "",
+    val selectedRankTitleId: String = "",
+    val friendsCsv: String = "",
+    val bannerBase64: String = "",
+    val isBanned: Boolean = false,
+    val isKicked: Boolean = false,
+    val banReason: String = "",
+    val status: String = "ONLINE",
     val coins: Long = 1000L,
     val gems: Long = 0L,
     val level: Long = 1L,
@@ -47,6 +68,18 @@ data class CloudLeaderboardEntry(
     val displayName: String = "",
     val role: String = "JUGADOR",
     val customTag: String = "Jugador",
+    val maskedEmail: String = "",
+    val country: String = "",
+    val selectedRankTitleId: String = "",
+    val bannerUnlocked: Boolean = false,
+    val bannerBase64: String = "",
+    val bossKills: Long = 0L,
+    val selectedSkinId: String = "default",
+    val selectedTrailId: String = "bubbles",
+    val selectedDecorId: String = "none",
+    val isBanned: Boolean = false,
+    val banReason: String = "",
+    val status: String = "ONLINE",
     val level: Long = 1L,
     val rankedMmr: Long = 100L,
     val wins: Long = 0L,
@@ -68,6 +101,7 @@ data class CloudOnlineRoom(
     val region: String = "EU-Oeste",
     val biomeId: String = "coral",
     val mode: String = "MULTIPLAYER",
+    val matchType: String = "DEATHMATCH",
     val maxPlayers: Long = 12L,
     val currentPlayers: Long = 1L,
     val visibility: String = "PUBLIC",
@@ -136,6 +170,23 @@ data class CloudPromoCode(
     val durationLabel: String = "PERM",
     val description: String = "",
     val createdBy: String = "SharkDev",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CloudFriendRequest(
+    @DocumentId val id: String = "",
+    val fromUid: String = "",
+    val fromName: String = "",
+    val fromTag: String = "Jugador",
+    val fromRole: String = "JUGADOR",
+    val fromSharkId: String = "normal",
+    val toUid: String = "",
+    val toName: String = "",
+    val memberUids: List<String> = emptyList(),
+    val status: String = "PENDING", // PENDING, ACCEPTED, REJECTED
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )

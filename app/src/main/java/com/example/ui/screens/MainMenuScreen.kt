@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -115,7 +116,9 @@ fun MainMenuScreen(
     onOpenCreatorPanel: () -> Unit,
     onOpenAuth: () -> Unit,
     onUpdateDisplayName: (String) -> Unit,
-    onSaveBanner: (String) -> Unit = {},
+    onUpdateCountry: (String) -> Unit = {},
+    onSaveBanner: (String, String) -> Unit = { _, _ -> },
+    onSelectOrBuyRankTitle: (String) -> Unit = {},
     onClaimStreak: () -> Unit = {},
     statusMessage: String? = null,
     connectedEmail: String? = null,
@@ -123,7 +126,18 @@ fun MainMenuScreen(
     availableUpdate: com.example.firebase.CloudAppUpdate? = null,
     onDismissUpdate: () -> Unit = {},
     staffConfig: com.example.game.StaffModeConfig = com.example.game.StaffModeConfig(),
-    onSaveStaffConfig: (com.example.game.StaffModeConfig) -> Unit = {}
+    onSaveStaffConfig: (com.example.game.StaffModeConfig) -> Unit = {},
+    selfUid: String? = null,
+    cloudFriendRequests: List<com.example.firebase.CloudFriendRequest> = emptyList(),
+    cloudUsers: List<com.example.firebase.CloudUserProfile> = emptyList(),
+    cloudLeaderboard: List<com.example.firebase.CloudLeaderboardEntry> = emptyList(),
+    globalChat: List<com.example.data.ChatMessageEntity> = emptyList(),
+    allAccounts: List<AccountEntity> = emptyList(),
+    onSendFriendRequest: (friendKey: String, friendName: String) -> Unit = { _, _ -> },
+    onRespondFriendRequest: (reqId: String, accept: Boolean) -> Unit = { _, _ -> },
+    onCancelOrRemoveFriend: (reqId: String, friendKey: String, friendName: String) -> Unit = { _, _, _ -> },
+    onSendChat: (String) -> Unit = {},
+    onViewProfile: (account: AccountEntity, friendKey: String, maskedEmail: String?) -> Unit = { _, _, _ -> }
 ) {
     val lang = settings.language
     val context = LocalContext.current
@@ -139,6 +153,10 @@ fun MainMenuScreen(
     var showProfileDialog by remember { mutableStateOf(false) }
     var showStreakDialog by remember { mutableStateOf(false) }
     var showStaffModal by remember { mutableStateOf(false) }
+    var showFriendsPanel by remember { mutableStateOf(false) }
+    val pendingIncomingCount = remember(cloudFriendRequests, selfUid) {
+        cloudFriendRequests.count { it.status == "PENDING" && !selfUid.isNullOrBlank() && it.toUid == selfUid }
+    }
     val streakReady = (account.lastStreakClaimAt == 0L) ||
         (System.currentTimeMillis() >= account.lastStreakClaimAt + GameCatalog.STREAK_COOLDOWN_MS)
 
@@ -267,16 +285,37 @@ fun MainMenuScreen(
                     ) {
                         Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = TextPrimary)
                     }
-                    IconButton(
-                        onClick = onOpenChat,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .background(GlassPanelBg)
-                            .border(1.5.dp, GlassPanelBorder, CircleShape)
-                            .testTag("btn_chat")
-                    ) {
-                        Icon(Icons.Rounded.Chat, contentDescription = "Chat", tint = SharkCyan)
+                    // Friends button with green incoming request count badge
+                    Box(modifier = Modifier.size(48.dp)) {
+                        IconButton(
+                            onClick = { showFriendsPanel = !showFriendsPanel },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(if (showFriendsPanel) Color(0xFF0A4B75) else GlassPanelBg)
+                                .border(1.5.dp, if (showFriendsPanel) SharkCyan else GlassPanelBorder, CircleShape)
+                                .testTag("btn_friends")
+                        ) {
+                            Icon(Icons.Rounded.Group, contentDescription = "Amigos", tint = Color.White)
+                        }
+                        if (pendingIncomingCount > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .size(19.dp)
+                                    .clip(CircleShape)
+                                    .background(SharkEmerald)
+                                    .border(1.5.dp, Color(0xFF021426), CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "$pendingIncomingCount",
+                                    color = Color(0xFF011B0C),
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                        }
                     }
                     // Discord Community Button
                     Row(
@@ -346,8 +385,32 @@ fun MainMenuScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Hero Logo Title + Equipped Shark tag (positioned cleanly in upper-left away from shark)
-                Column(
+                // Hero Logo Title + Equipped Shark tag OR Floating Friends/Chat Panel
+                if (showFriendsPanel) {
+                    com.example.ui.components.FriendsChatPanel(
+                        account = account,
+                        lang = lang,
+                        selfUid = selfUid,
+                        cloudFriendRequests = cloudFriendRequests,
+                        cloudUsers = cloudUsers,
+                        cloudLeaderboard = cloudLeaderboard,
+                        globalChat = globalChat,
+                        localAccounts = allAccounts,
+                        onSendFriendRequest = onSendFriendRequest,
+                        onRespondFriendRequest = onRespondFriendRequest,
+                        onCancelOrRemoveFriend = onCancelOrRemoveFriend,
+                        onSendChat = onSendChat,
+                        onInviteFriend = {
+                            showFriendsPanel = false
+                            onOpenServers()
+                        },
+                        onViewProfile = onViewProfile,
+                        onClose = { showFriendsPanel = false },
+                        modifier = Modifier
+                            .align(Alignment.CenterVertically)
+                            .padding(start = 2.dp, top = 4.dp, bottom = 4.dp)
+                    )
+                } else Column(
                     modifier = Modifier
                         .align(Alignment.Top)
                         .padding(start = 10.dp, top = 8.dp),
@@ -509,16 +572,11 @@ fun MainMenuScreen(
                         .padding(horizontal = 8.dp, vertical = 5.dp)
                         .clickable(onClick = onOpenSharks)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(Brush.verticalGradient(listOf(SharkCyan, SharkCyanDark)))
-                            .border(2.dp, Color.White, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("${account.level}", color = Color.White, fontFamily = SharkDisplayFont, fontSize = 15.sp)
-                    }
+                    com.example.ui.components.FlameLevelBadge(
+                        level = account.level,
+                        isCreator = account.role.equals("CREADOR", ignoreCase = true),
+                        size = 38.dp
+                    )
                     Spacer(Modifier.width(8.dp))
                     Column {
                         Text(
@@ -732,7 +790,9 @@ fun MainMenuScreen(
                 connectedEmail = connectedEmail,
                 feedbackMessage = statusMessage,
                 onSaveDisplayName = onUpdateDisplayName,
+                onSaveCountry = onUpdateCountry,
                 onSaveBanner = onSaveBanner,
+                onSelectOrBuyRankTitle = onSelectOrBuyRankTitle,
                 onSwitchId = onOpenAuth,
                 onSignOut = onSignOut,
                 onOpenSharks = onOpenSharks,

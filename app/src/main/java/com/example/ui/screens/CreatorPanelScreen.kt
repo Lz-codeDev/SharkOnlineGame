@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.Refresh
@@ -122,6 +123,10 @@ fun CreatorPanelScreen(
     onPublishUpdate: (versionCode: Int, versionName: String, downloadUrl: String, notes: String) -> Unit = { _, _, _, _ -> },
     onOpenCodes: () -> Unit,
     onOpenAuth: () -> Unit,
+    cloudUsers: List<com.example.firebase.CloudUserProfile> = emptyList(),
+    cloudLeaderboard: List<com.example.firebase.CloudLeaderboardEntry> = emptyList(),
+    onCloudStaffAction: (targetUid: String, action: String, amount: Int, reason: String) -> Unit = { _, _, _, _ -> },
+    onViewProfile: (account: AccountEntity, friendKey: String, maskedEmail: String?) -> Unit = { _, _, _ -> },
     onBack: () -> Unit
 ) {
     BackHandler { onBack() }
@@ -194,8 +199,132 @@ fun CreatorPanelScreen(
 
         var centerTab by remember { mutableStateOf("PLAYERS") } // PLAYERS, SERVERS, REPORTS, BROADCAST
         var searchQuery by remember { mutableStateOf("") }
-        var selectedPlayerId by remember(accounts) { mutableIntStateOf(accounts.firstOrNull { it.role != "CREADOR" }?.id ?: accounts.firstOrNull()?.id ?: 0) }
-        val selectedPlayer = accounts.find { it.id == selectedPlayerId } ?: accounts.firstOrNull()
+        var playerListOnlineOnly by remember(isCloudConnected) { mutableStateOf(isCloudConnected) }
+
+        val knownNpcBots = remember {
+            setOf(
+                "xx_destructor_xx", "shadowjaws", "lareinadelmar",
+                "marina_22", "elpaco", "alexshark", "tiburonking",
+                "sharkonline", "abismal_99", "neptuno_pro"
+            )
+        }
+
+        // Merge real Cloud Firestore users + Leaderboard entries (and local accounts ONLY in OFFLINE mode!)
+        val unifiedPlayers = remember(accounts, cloudUsers, cloudLeaderboard, playerListOnlineOnly) {
+            data class Merged(val key: String, val cloudUid: String?, val acc: AccountEntity, val hasCloud: Boolean)
+            val list = mutableListOf<Merged>()
+            val seenNames = mutableSetOf<String>()
+
+            cloudUsers.forEach { cu ->
+                val uid = cu.userId.ifBlank { cu.id }
+                if (uid.isBlank()) return@forEach
+                val disp = cu.displayName.ifBlank { "Jugador" }
+                if (disp.lowercase() in knownNpcBots) return@forEach
+                seenNames.add(disp.lowercase())
+                list.add(
+                    Merged(
+                        key = "cloud:$uid",
+                        cloudUid = uid,
+                        hasCloud = true,
+                        acc = AccountEntity(
+                            id = -(uid.hashCode().and(0x3FFFF) + 100),
+                            username = uid.take(12),
+                            displayName = disp,
+                            passwordSalt = "",
+                            passwordHash = "",
+                            role = cu.role.ifBlank { "JUGADOR" },
+                            customTag = cu.customTag,
+                            coins = cu.coins.toInt(),
+                            gems = cu.gems.toInt(),
+                            level = cu.level.toInt().coerceAtLeast(1),
+                            xp = cu.xp.toInt(),
+                            rankedMmr = cu.rankedMmr.toInt(),
+                            wins = cu.wins.toInt(),
+                            kills = cu.kills.toInt(),
+                            bossKills = cu.bossKills.toInt(),
+                            selectedSharkId = cu.selectedSharkId.ifBlank { "normal" },
+                            selectedSkinId = cu.selectedSkinId.ifBlank { "default" },
+                            selectedTrailId = cu.selectedTrailId.ifBlank { "bubbles" },
+                            selectedDecorId = cu.selectedDecorId.ifBlank { "none" },
+                            bannerUnlocked = cu.bannerUnlocked,
+                            bannerBase64 = cu.bannerBase64,
+                            maskedEmail = cu.maskedEmail,
+                            country = cu.country,
+                            isBanned = cu.isBanned,
+                            banReason = cu.banReason,
+                            isKicked = cu.isKicked,
+                            status = cu.status.ifBlank { "ONLINE" }
+                        )
+                    )
+                )
+            }
+            cloudLeaderboard.forEach { lb ->
+                val uid = lb.userId.ifBlank { lb.id }
+                if (uid.isBlank() || list.any { it.cloudUid == uid }) return@forEach
+                val disp = lb.displayName.ifBlank { "Jugador" }
+                if (disp.lowercase() in knownNpcBots) return@forEach
+                seenNames.add(disp.lowercase())
+                list.add(
+                    Merged(
+                        key = "cloud:$uid",
+                        cloudUid = uid,
+                        hasCloud = true,
+                        acc = AccountEntity(
+                            id = -(uid.hashCode().and(0x3FFFF) + 100),
+                            username = uid.take(12),
+                            displayName = disp,
+                            passwordSalt = "",
+                            passwordHash = "",
+                            role = lb.role.ifBlank { "JUGADOR" },
+                            customTag = lb.customTag,
+                            coins = 0,
+                            gems = 0,
+                            level = lb.level.toInt().coerceAtLeast(1),
+                            rankedMmr = lb.rankedMmr.toInt(),
+                            wins = lb.wins.toInt(),
+                            kills = lb.kills.toInt(),
+                            bossKills = lb.bossKills.toInt(),
+                            selectedSharkId = lb.selectedSharkId.ifBlank { "normal" },
+                            selectedSkinId = lb.selectedSkinId.ifBlank { "default" },
+                            selectedTrailId = lb.selectedTrailId.ifBlank { "bubbles" },
+                            selectedDecorId = lb.selectedDecorId.ifBlank { "none" },
+                            bannerUnlocked = lb.bannerUnlocked,
+                            bannerBase64 = lb.bannerBase64,
+                            maskedEmail = lb.maskedEmail,
+                            country = lb.country,
+                            isBanned = lb.isBanned,
+                            banReason = lb.banReason,
+                            status = lb.status.ifBlank { "ONLINE" }
+                        )
+                    )
+                )
+            }
+            if (!playerListOnlineOnly) {
+                accounts.forEach { a ->
+                    val keyName = a.displayName.ifBlank { a.username }.lowercase()
+                    if (keyName in seenNames && a.username.startsWith("g_")) return@forEach
+                    list.add(Merged(key = "local:${a.id}", cloudUid = null, acc = a, hasCloud = false))
+                }
+            } else {
+                // Always ensure the signed-in Creator account itself is searchable in ONLINE mode
+                val selfDisp = currentAccount.displayName.ifBlank { currentAccount.username }.lowercase()
+                if (selfDisp !in seenNames) {
+                    list.add(Merged(key = "local:${currentAccount.id}", cloudUid = null, acc = currentAccount, hasCloud = false))
+                }
+            }
+            list
+        }
+
+        var selectedPlayerKey by remember(unifiedPlayers) {
+            mutableStateOf(
+                unifiedPlayers.firstOrNull { it.hasCloud && it.acc.role != "CREADOR" }?.key
+                    ?: unifiedPlayers.firstOrNull { it.acc.role != "CREADOR" }?.key
+                    ?: unifiedPlayers.firstOrNull()?.key
+                    ?: ""
+            )
+        }
+        val selectedEntry = unifiedPlayers.find { it.key == selectedPlayerKey } ?: unifiedPlayers.firstOrNull()
+        val selectedPlayer = selectedEntry?.acc
 
         var selectedAction by remember { mutableStateOf("GIVE_MONEY") }
         var isGiveMode by remember { mutableStateOf(true) }
@@ -263,7 +392,7 @@ fun CreatorPanelScreen(
                         Box(Modifier.size(7.dp).clip(CircleShape).background(SharkEmerald))
                         Spacer(Modifier.width(4.dp))
                         Text(
-                            "${server.name} | ${accounts.size} ${if (lang == "EN") "ACC" else "CTAS"}",
+                            "${server.name} | ${unifiedPlayers.size} ${if (playerListOnlineOnly) "ONLINE" else "OFFLINE"}",
                             color = Color.White,
                             fontSize = 9.5.sp,
                             maxLines = 1
@@ -297,15 +426,15 @@ fun CreatorPanelScreen(
                     .weight(1f),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // LEFT COLUMN: Inline CREAR CÓDIGO (scrollable with visible scrollbar!)
+                // LEFT COLUMN: Inline CREAR CÓDIGO (neon-cyan glowing glass card)
                 val createCodeScroll = rememberScrollState()
                 Column(
                     modifier = Modifier
                         .weight(0.98f)
                         .fillMaxHeight()
                         .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0xD8041B2E))
-                        .border(1.4.dp, GlassPanelBorder, RoundedCornerShape(14.dp))
+                        .background(Brush.verticalGradient(listOf(Color(0xE005233B), Color(0xEC021426))))
+                        .border(1.8.dp, Brush.verticalGradient(listOf(SharkCyan, Color(0x880098D4), SharkCyan.copy(alpha = 0.7f))), RoundedCornerShape(14.dp))
                         .verticalScrollbar(createCodeScroll, thumbColor = SharkCyan)
                         .verticalScroll(createCodeScroll)
                         .padding(start = 9.dp, end = 12.dp, top = 7.dp, bottom = 12.dp),
@@ -559,14 +688,14 @@ fun CreatorPanelScreen(
                     )
                 }
 
-                // CENTER COLUMN: PLAYERS / SERVERS / REPORTS / STAFF GLOBAL CHAT
+                // CENTER COLUMN: PLAYERS / SERVERS / REPORTS / STAFF GLOBAL CHAT (neon-cyan glass)
                 Column(
                     modifier = Modifier
                         .weight(1.1f)
                         .fillMaxHeight()
                         .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0xD8041B2E))
-                        .border(1.4.dp, GlassPanelBorder, RoundedCornerShape(14.dp))
+                        .background(Brush.verticalGradient(listOf(Color(0xE005233B), Color(0xEC021426))))
+                        .border(1.8.dp, Brush.verticalGradient(listOf(SharkCyan, Color(0x880098D4), SharkCyan.copy(alpha = 0.7f))), RoundedCornerShape(14.dp))
                         .padding(10.dp)
                 ) {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
@@ -596,16 +725,82 @@ fun CreatorPanelScreen(
 
                     when (centerTab) {
                         "PLAYERS" -> {
-                            CompactField(
-                                value = searchQuery,
-                                onValueChange = { searchQuery = it },
-                                placeholder = if (lang == "EN") "Search player..." else "Buscar jugador..."
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                CompactField(
+                                    value = searchQuery,
+                                    onValueChange = { searchQuery = it },
+                                    placeholder = if (playerListOnlineOnly) "Buscar jugador real..." else "Buscar (offline)...",
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    listOf(true to "ON", false to "OFF").forEach { (isOn, lbl) ->
+                                        val act = playerListOnlineOnly == isOn
+                                        Box(
+                                            modifier = Modifier
+                                                .height(34.dp)
+                                                .clip(RoundedCornerShape(7.dp))
+                                                .background(if (act) (if (isOn) SharkEmerald else SharkCyan) else Color(0xFF061E31))
+                                                .border(1.dp, if (act) Color.White else Color(0x4438C8FF), RoundedCornerShape(7.dp))
+                                                .clickable { playerListOnlineOnly = isOn }
+                                                .padding(horizontal = 7.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(lbl, color = if (act) Color(0xFF021426) else TextPrimary, fontSize = 8.5.sp, fontWeight = FontWeight.ExtraBold)
+                                        }
+                                    }
+                                }
+                            }
                             Spacer(Modifier.height(6.dp))
-                            val filtered = accounts.filter { it.username.contains(searchQuery, ignoreCase = true) }
+                            val q = searchQuery.trim()
+                            val filtered = unifiedPlayers.filter { entry ->
+                                if (q.isBlank()) true
+                                else entry.acc.displayName.contains(q, ignoreCase = true) ||
+                                    entry.acc.username.contains(q, ignoreCase = true) ||
+                                    entry.acc.customTag.contains(q, ignoreCase = true) ||
+                                    entry.acc.role.contains(q, ignoreCase = true) ||
+                                    entry.acc.maskedEmail.contains(q, ignoreCase = true) ||
+                                    (entry.cloudUid?.contains(q, ignoreCase = true) == true)
+                            }
+                            if (filtered.isEmpty()) {
+                                Column(
+                                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Group,
+                                        contentDescription = null,
+                                        tint = SharkCyan.copy(alpha = 0.65f),
+                                        modifier = Modifier.size(40.dp)
+                                    )
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(
+                                        if (q.isBlank()) {
+                                            if (lang == "EN") "No players in list" else "No hay jugadores en la lista"
+                                        } else {
+                                            if (lang == "EN") "No real player found for '$q'." else "No se encontró '$q'."
+                                        },
+                                        color = TextSecondary,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    if (playerListOnlineOnly) {
+                                        Text(
+                                            "Bots ocultos en modo ONLINE",
+                                            color = SharkCyan.copy(alpha = 0.72f),
+                                            fontSize = 9.sp
+                                        )
+                                    }
+                                }
+                            } else {
                             LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                items(filtered, key = { it.id }) { p ->
-                                    val sel = p.id == selectedPlayer?.id
+                                items(filtered, key = { it.key }) { entry ->
+                                    val p = entry.acc
+                                    val sel = entry.key == selectedEntry?.key
                                     val dotColor = when {
                                         p.isBanned -> SharkRuby
                                         p.status == "ONLINE" -> SharkEmerald
@@ -620,7 +815,7 @@ fun CreatorPanelScreen(
                                             .clip(RoundedCornerShape(10.dp))
                                             .background(if (sel) Color(0xFF0A4B75) else Color(0xFF062138))
                                             .border(if (sel) 1.6.dp else 1.dp, if (sel) SharkCyan else Color(0x3338C8FF), RoundedCornerShape(10.dp))
-                                            .clickable { selectedPlayerId = p.id }
+                                            .clickable { selectedPlayerKey = entry.key }
                                             .padding(horizontal = 8.dp, vertical = 6.dp)
                                     ) {
                                         // Circular glowing avatar
@@ -646,15 +841,17 @@ fun CreatorPanelScreen(
                                         Column(Modifier.weight(1f)) {
                                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                                 Text(
-                                                    p.displayName.ifBlank { p.username },
+                                                    (if (entry.hasCloud) "☁ " else "") + p.displayName.ifBlank { p.username },
                                                     color = Color.White, fontFamily = SharkHeadingFont, fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                                                    maxLines = 1
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f, fill = false)
                                                 )
                                                 AnimatedRoleTagBadge(role = p.role, customTag = p.customTag, compact = true)
                                             }
                                             Text(
-                                                "Nv.${p.level} • 🪙${formatNumber(p.coins)} • ID:${p.username}",
-                                                color = TextSecondary, fontSize = 8.5.sp, maxLines = 1
+                                                "Nv.${p.level} • 🪙${formatNumber(p.coins)} • 💎${formatNumber(p.gems)}",
+                                                color = TextSecondary, fontSize = 8.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -664,6 +861,7 @@ fun CreatorPanelScreen(
                                         }
                                     }
                                 }
+                            }
                             }
                         }
                         "SERVERS" -> {
@@ -834,12 +1032,38 @@ fun CreatorPanelScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    selectedPlayer.displayName.ifBlank { selectedPlayer.username },
-                                    color = SharkGold, fontFamily = SharkDisplayFont, fontSize = 13.sp, maxLines = 1
+                                    (if (selectedEntry?.hasCloud == true) "☁ " else "") + selectedPlayer.displayName.ifBlank { selectedPlayer.username },
+                                    color = SharkGold, fontFamily = SharkDisplayFont, fontSize = 12.5.sp, maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
                                 )
+                                Spacer(Modifier.width(4.dp))
                                 AnimatedRoleTagBadge(role = selectedPlayer.role, customTag = selectedPlayer.customTag, compact = true)
                             }
-                            Text("Nv.${selectedPlayer.level} • ID:#${selectedPlayer.id} (${selectedPlayer.username})", color = TextSecondary, fontSize = 8.5.sp)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "Nv.${selectedPlayer.level} • 🪙${formatNumber(selectedPlayer.coins)} • 💎${formatNumber(selectedPlayer.gems)}",
+                                    color = TextSecondary, fontSize = 8.5.sp, maxLines = 1, modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    if (lang == "EN") "VIEW" else "VER PERFIL",
+                                    color = SharkCyan,
+                                    fontSize = 8.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(Color(0xFF052036))
+                                        .border(1.dp, SharkCyan.copy(alpha = 0.7f), RoundedCornerShape(6.dp))
+                                        .clickable {
+                                            val fKey = selectedEntry?.cloudUid ?: selectedPlayer.username
+                                            onViewProfile(selectedPlayer, fKey, selectedPlayer.maskedEmail)
+                                        }
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
                         }
 
                         // Quick role pills matching Menu_Creador_718c9ee2.jpg
@@ -1001,7 +1225,12 @@ fun CreatorPanelScreen(
                                     "GIVE_LEVEL", "TAKE_LEVEL" -> levelAmount.toIntOrNull() ?: 1
                                     else -> 0
                                 }
-                                onStaffAction(selectedPlayer.id, selectedAction, amt, reasonText)
+                                val cloudUid = selectedEntry?.cloudUid
+                                if (!cloudUid.isNullOrBlank()) {
+                                    onCloudStaffAction(cloudUid, selectedAction, amt, reasonText)
+                                } else {
+                                    onStaffAction(selectedPlayer.id, selectedAction, amt, reasonText)
+                                }
                             }
                         )
                     }

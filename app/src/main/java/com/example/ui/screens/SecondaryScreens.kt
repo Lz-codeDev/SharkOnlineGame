@@ -33,20 +33,32 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.Dangerous
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.LocationCity
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Sailing
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.SmartToy
+import androidx.compose.material.icons.rounded.Water
+import androidx.compose.material.icons.rounded.Waves
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -72,6 +84,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.geometry.Rect
+import com.example.game.ColorFilterHelper
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -146,25 +161,71 @@ fun MapsScreen(
                 )
             }
             Spacer(Modifier.height(10.dp))
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(9.dp), modifier = Modifier.weight(1f)) {
                 items(GameCatalog.biomes) { b ->
                     val boss = GameCatalog.bossById(b.bossId)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Brush.horizontalGradient(listOf(b.waterTop.copy(alpha = 0.65f), Color(0xCC031A30))))
-                            .border(1.5.dp, b.ambientAccent.copy(alpha = 0.8f), RoundedCornerShape(14.dp))
-                            .padding(horizontal = 14.dp, vertical = 10.dp)
-                    ) {
-                        Column {
-                            Text(if (lang == "EN") b.nameEn else b.nameEs, color = Color.White, fontFamily = SharkDisplayFont, fontSize = 16.sp)
-                            Text(
-                                "☠ ${if (lang == "EN") boss.nameEn else boss.nameEs}  •  🪙 +${formatNumber(boss.rewardCoins)}",
-                                color = SharkGold, fontSize = 11.sp, fontWeight = FontWeight.Bold
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(
+                                        b.waterMid.copy(alpha = 0.85f),
+                                        b.waterBottom.copy(alpha = 0.92f),
+                                        Color(0xEE031628)
+                                    )
+                                )
                             )
+                            .border(1.5.dp, b.ambientAccent.copy(alpha = 0.78f), RoundedCornerShape(16.dp))
+                            .clickable { onSelectBiomeAndPlay(b.id) }
+                            .padding(horizontal = 10.dp, vertical = 9.dp)
+                    ) {
+                        // Real photorealistic HD biome thumbnail
+                        Image(
+                            painter = painterResource(id = com.example.game.BiomeArt.drawableResForBiome(b.id)),
+                            contentDescription = if (lang == "EN") b.nameEn else b.nameEs,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(width = 108.dp, height = 62.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .border(1.4.dp, b.ambientAccent.copy(alpha = 0.92f), RoundedCornerShape(12.dp))
+                        )
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(
+                                if (lang == "EN") b.nameEn else b.nameEs,
+                                color = Color.White,
+                                fontFamily = SharkDisplayFont,
+                                fontSize = 16.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    "☠ ${if (lang == "EN") boss.nameEn else boss.nameEs}",
+                                    color = Color(0xFFFFD54F),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    "🪙 +${formatNumber(boss.rewardCoins)}",
+                                    color = SharkEmerald,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color(0x66002E1C))
+                                        .border(1.dp, SharkEmerald.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                                        .padding(horizontal = 6.dp, vertical = 1.dp)
+                                )
+                            }
                         }
                         GlossyMenuButton(
                             text = if (lang == "EN") "EXPLORE" else "EXPLORAR",
@@ -189,7 +250,7 @@ fun ServersScreen(
     isCloudConnected: Boolean = false,
     staffConfig: com.example.game.StaffModeConfig = com.example.game.StaffModeConfig(),
     onSaveStaffConfig: (com.example.game.StaffModeConfig) -> Unit = {},
-    onCreateRoom: (name: String, region: String, biomeId: String, mode: String, maxPlayers: Int, isPrivate: Boolean, roomCode: String) -> Unit,
+    onCreateRoom: (name: String, region: String, biomeId: String, mode: String, maxPlayers: Int, isPrivate: Boolean, roomCode: String, matchType: String) -> Unit,
     onJoinRoom: (GameRoomEntity) -> Unit,
     onDeleteRoom: (Int) -> Unit,
     onSelectServer: (String) -> Unit,
@@ -201,9 +262,11 @@ fun ServersScreen(
     var selectedRegion by remember { mutableStateOf(GameCatalog.serverById(settings.activeServerId).name) }
     var selectedBiome by remember { mutableStateOf("beach") }
     var selectedMode by remember { mutableStateOf("MULTIPLAYER") }
+    var selectedMatchType by remember { mutableStateOf("DEATHMATCH") }
     var maxPlayers by remember { mutableFloatStateOf(12f) }
     var isPrivate by remember { mutableStateOf(false) }
     var roomCode by remember { mutableStateOf("SHK-${(100..999).random()}") }
+    var roomSearch by remember { mutableStateOf("") }
     var showStaffModal by remember { mutableStateOf(false) }
     val isStaff = com.example.ui.components.isPrivilegedRole(account.role)
 
@@ -296,282 +359,366 @@ fun ServersScreen(
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // LEFT: CREATE & CUSTOMIZE ROOM PANEL (weight 0.42f so right side ALWAYS has plenty of width!)
+                // LEFT: REDESIGNED SLEEK CREAR SALA PANEL (spacious, balanced, fits cleanly without clutter!)
                 Column(
                     modifier = Modifier
-                        .weight(0.42f)
+                        .weight(0.46f)
                         .clip(RoundedCornerShape(18.dp))
                         .background(
                             Brush.verticalGradient(
-                                listOf(Color(0xE8073052), Color(0xEB031629))
+                                listOf(Color(0xF2062440), Color(0xF5031324))
                             )
                         )
                         .border(
-                            1.8.dp,
-                            Brush.verticalGradient(listOf(SharkCyan, Color(0x880098D4), SharkCyan.copy(alpha = 0.65f))),
+                            1.5.dp,
+                            Brush.verticalGradient(listOf(SharkCyan.copy(alpha = 0.9f), Color(0x881A78B8), SharkGold.copy(alpha = 0.45f))),
                             RoundedCornerShape(18.dp)
                         )
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 12.dp, vertical = 9.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(
-                        if (lang == "EN") "CREATE CUSTOM ROOM" else "CREAR SALA PERSONALIZADA",
-                        color = SharkCyan,
-                        fontFamily = SharkDisplayFont,
-                        fontSize = 12.5.sp,
-                        letterSpacing = 0.4.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    OutlinedTextField(
-                        value = roomName,
-                        onValueChange = { roomName = it },
-                        label = {
-                            Text(
-                                if (lang == "EN") "Room Name" else "Nombre de sala",
-                                color = Color(0xFFAAD8F5),
-                                fontSize = 10.sp
-                            )
-                        },
-                        singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
-                            focusedBorderColor = SharkCyan,
-                            unfocusedBorderColor = Color(0xAA4EC9F5),
-                            focusedContainerColor = Color(0xCC021526),
-                            unfocusedContainerColor = Color(0xCC021526),
-                            cursorColor = SharkCyan
-                        ),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth().testTag("room_name_input")
-                    )
-
-                    // Region Chips
-                    Text(
-                        if (lang == "EN") "Region" else "Región",
-                        color = Color(0xFFC5DFF2),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-                    ) {
-                        GameCatalog.servers.forEach { s ->
-                            val active = selectedRegion == s.name
-                            Box(
-                                modifier = Modifier
-                                    .then(
-                                        if (active) Modifier.shadow(6.dp, RoundedCornerShape(9.dp), ambientColor = SharkCyan, spotColor = SharkCyan)
-                                        else Modifier
-                                    )
-                                    .clip(RoundedCornerShape(9.dp))
-                                    .background(
-                                        if (active) Brush.horizontalGradient(listOf(Color(0xFF39E8FF), Color(0xFF00B8E6)))
-                                        else Brush.verticalGradient(listOf(Color(0xCC062846), Color(0xCC041B30)))
-                                    )
-                                    .border(
-                                        1.2.dp,
-                                        if (active) Color(0xFF9DF4FF) else Color(0x6641A4D6),
-                                        RoundedCornerShape(9.dp)
-                                    )
-                                    .clickable {
-                                        selectedRegion = s.name
-                                        onSelectServer(s.id)
-                                    }
-                                    .padding(horizontal = 9.dp, vertical = 6.dp)
-                            ) {
-                                Text(
-                                    s.name,
-                                    color = if (active) Color(0xFF011627) else Color(0xFFEAF7FF),
-                                    fontSize = 9.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                    }
-
-                    // Max Players Header + Neon Dotted Slider (2..32)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            if (lang == "EN") "Max Players:" else "Cantidad de Jugadores:",
-                            color = Color(0xFFC5DFF2),
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Text(
-                            "${maxPlayers.toInt()} / 32",
-                            color = SharkGold,
-                            fontFamily = SharkDisplayFont,
-                            fontSize = 13.sp
-                        )
-                    }
-                    NeonDottedPlayerSlider(
-                        value = maxPlayers,
-                        onValueChange = { maxPlayers = it },
+                    Column(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .height(30.dp)
-                            .testTag("room_players_slider")
-                    )
-
-                    // Quick player count presets (2, 6, 12, 20, 32)
-                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
-                        listOf(2, 6, 12, 20, 32).forEach { qty ->
-                            val active = maxPlayers.toInt() == qty
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(30.dp)
-                                    .then(
-                                        if (active) Modifier.shadow(6.dp, RoundedCornerShape(8.dp), ambientColor = SharkGold, spotColor = SharkGold)
-                                        else Modifier
-                                    )
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(
-                                        if (active) Brush.verticalGradient(listOf(Color(0xFFFFDE5A), Color(0xFFD69A00)))
-                                        else Brush.verticalGradient(listOf(Color(0xCC062846), Color(0xCC041B30)))
-                                    )
-                                    .border(
-                                        1.1.dp,
-                                        if (active) Color(0xFFFFF3A1) else Color(0x6641A4D6),
-                                        RoundedCornerShape(8.dp)
-                                    )
-                                    .clickable { maxPlayers = qty.toFloat() },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    "$qty",
-                                    color = if (active) Color(0xFF1A1200) else Color(0xFFEAF7FF),
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.ExtraBold
-                                )
-                            }
-                        }
-                    }
-
-                    // Mode Selector: ONLINE (real players only!), RANKED, BOTS (offline bots!)
-                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
-                        listOf("MULTIPLAYER" to "ONLINE", "RANKED" to "RANKED", "SINGLE_PLAYER" to "BOTS").forEach { (id, label) ->
-                            val active = selectedMode == id
-                            val activeBrush = when (id) {
-                                "MULTIPLAYER" -> Brush.horizontalGradient(listOf(Color(0xFF28E06A), Color(0xFF00B84D)))
-                                "RANKED" -> Brush.horizontalGradient(listOf(Color(0xFFFFD54F), Color(0xFFD69A00)))
-                                else -> Brush.horizontalGradient(listOf(Color(0xFF42C5FF), Color(0xFF0088CC)))
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(9.dp))
-                                    .background(if (active) activeBrush else Brush.verticalGradient(listOf(Color(0xBB06233C), Color(0xBB041A30))))
-                                    .border(1.dp, if (active) Color.White.copy(alpha = 0.8f) else Color(0x5541A4D6), RoundedCornerShape(9.dp))
-                                    .clickable { selectedMode = id }
-                                    .padding(vertical = 6.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    label,
-                                    color = if (active) Color(0xFF011627) else Color(0xFFE0F4FF),
-                                    fontSize = 9.5.sp,
-                                    fontWeight = FontWeight.ExtraBold
-                                )
-                            }
-                        }
-                    }
-
-                    // Map / Biome Picker
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        GameCatalog.biomes.forEach { b ->
-                            val active = selectedBiome == b.id
-                            Box(
+                        // Header row + live summary badge
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                if (lang == "EN") "CREATE ROOM" else "CREAR SALA",
+                                color = Color.White,
+                                fontFamily = SharkDisplayFont,
+                                fontSize = 14.sp,
+                                letterSpacing = 0.6.sp
+                            )
+                            Text(
+                                "${if (selectedMode == "MULTIPLAYER") "ONLINE" else if (selectedMode == "RANKED") "RANKED" else "BOTS"} • ${maxPlayers.toInt()}",
+                                color = SharkCyan,
+                                fontFamily = SharkHeadingFont,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(if (active) Color(0xFFFF4D6D) else Color(0xBB06233C))
-                                    .border(1.dp, if (active) Color(0xFFFFB3C1) else Color(0x5541A4D6), RoundedCornerShape(8.dp))
-                                    .clickable { selectedBiome = b.id }
-                                    .padding(horizontal = 8.dp, vertical = 5.dp)
+                                    .background(Color(0xAA032B49))
+                                    .border(1.dp, SharkCyan.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                                    .padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
+
+                        // Compact sleek Room Name input (36dp)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(36.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xCC02111F))
+                                .border(1.2.dp, SharkCyan.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+                                .padding(horizontal = 10.dp)
+                        ) {
+                            Icon(Icons.Rounded.Edit, contentDescription = null, tint = SharkCyan, modifier = Modifier.size(14.dp))
+                            androidx.compose.foundation.text.BasicTextField(
+                                value = roomName,
+                                onValueChange = { roomName = it.take(36) },
+                                singleLine = true,
+                                cursorBrush = androidx.compose.ui.graphics.SolidColor(SharkCyan),
+                                textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                                modifier = Modifier.weight(1f).testTag("room_name_input"),
+                                decorationBox = { inner ->
+                                    Box(contentAlignment = Alignment.CenterStart) {
+                                        if (roomName.isEmpty()) {
+                                            Text(
+                                                if (lang == "EN") "Room name..." else "Nombre de la sala...",
+                                                color = Color(0xFF7CA7C4),
+                                                fontSize = 11.sp
+                                            )
+                                        }
+                                        inner()
+                                    }
+                                }
+                            )
+                        }
+
+                        // Region selector (clean compact pills, zero truncation!)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            GameCatalog.servers.forEach { s ->
+                                val active = selectedRegion == s.name
+                                val label = when {
+                                    s.name.contains("OCE", ignoreCase = true) -> "OCE"
+                                    s.name.contains("LATAM", ignoreCase = true) -> "LATAM"
+                                    s.name.contains("ASIA", ignoreCase = true) -> "ASIA"
+                                    s.name.contains("EU", ignoreCase = true) -> "EU"
+                                    s.name.contains("NA", ignoreCase = true) -> "NA"
+                                    else -> s.name.take(5).uppercase()
+                                }
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(28.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(
+                                            if (active) Brush.horizontalGradient(listOf(Color(0xFF28D8FF), Color(0xFF0090D4)))
+                                            else Brush.horizontalGradient(listOf(Color(0xCC06223B), Color(0xCC04182C)))
+                                        )
+                                        .border(
+                                            1.dp,
+                                            if (active) Color(0xFFD8FAFF) else Color(0x4441A4D6),
+                                            RoundedCornerShape(8.dp)
+                                        )
+                                        .clickable {
+                                            selectedRegion = s.name
+                                            onSelectServer(s.id)
+                                        }
+                                ) {
+                                    Text(
+                                        label,
+                                        color = if (active) Color(0xFF011627) else Color(0xFFDDF3FF),
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+
+                        // Players count header + quick presets on one tight line + sleek slider
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                "${maxPlayers.toInt()} ${if (lang == "EN") "PL." else "JUG."}",
+                                color = SharkGold,
+                                fontFamily = SharkDisplayFont,
+                                fontSize = 11.5.sp,
+                                modifier = Modifier.padding(end = 3.dp)
+                            )
+                            listOf(4, 8, 12, 20, 32).forEach { qty ->
+                                val active = maxPlayers.toInt() == qty
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(24.dp)
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .background(
+                                            if (active) Brush.verticalGradient(listOf(Color(0xFFFFE066), Color(0xFFD69A00)))
+                                            else Brush.verticalGradient(listOf(Color(0xAA06223B), Color(0xAA04182C)))
+                                        )
+                                        .border(1.dp, if (active) Color(0xFFFFF6B3) else Color(0x4441A4D6), RoundedCornerShape(7.dp))
+                                        .clickable { maxPlayers = qty.toFloat() }
+                                ) {
+                                    Text(
+                                        "$qty",
+                                        color = if (active) Color(0xFF1A1200) else Color(0xFFDDF3FF),
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                }
+                            }
+                        }
+                        NeonDottedPlayerSlider(
+                            value = maxPlayers,
+                            onValueChange = { maxPlayers = it },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(22.dp)
+                                .testTag("room_players_slider")
+                        )
+
+                        // Mode + Rules cleanly segmented (side by side rows)
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                            listOf("MULTIPLAYER" to "ONLINE", "RANKED" to "RANKED", "SINGLE_PLAYER" to "BOTS").forEach { (id, label) ->
+                                val active = selectedMode == id
+                                val bg = when {
+                                    !active -> Brush.horizontalGradient(listOf(Color(0xCC06223B), Color(0xCC04182C)))
+                                    id == "MULTIPLAYER" -> Brush.horizontalGradient(listOf(Color(0xFF28E06A), Color(0xFF00B84D)))
+                                    id == "RANKED" -> Brush.horizontalGradient(listOf(Color(0xFFFFD54F), Color(0xFFD69A00)))
+                                    else -> Brush.horizontalGradient(listOf(Color(0xFF42C5FF), Color(0xFF0088CC)))
+                                }
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(28.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(bg)
+                                        .border(1.dp, if (active) Color.White.copy(alpha = 0.85f) else Color(0x4441A4D6), RoundedCornerShape(8.dp))
+                                        .clickable { selectedMode = id }
+                                ) {
+                                    Text(
+                                        label,
+                                        color = if (active) Color(0xFF011627) else Color(0xFFE0F4FF),
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                }
+                            }
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                            listOf(
+                                Triple("DEATHMATCH", "⚔ DEATHMATCH", Color(0xFF9C27B0)),
+                                Triple("SUPERVIVENCIA", "🛡 SUPERV.", Color(0xFF00C853)),
+                                Triple("CLAN", "👑 CLAN", Color(0xFFFFAB00))
+                            ).forEach { (id, label, tint) ->
+                                val active = selectedMatchType == id
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(27.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (active) tint.copy(alpha = 0.88f) else Color(0xAA061F35))
+                                        .border(1.dp, if (active) Color.White.copy(alpha = 0.9f) else tint.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                                        .clickable { selectedMatchType = id }
+                                        .testTag("submode_${id.lowercase()}")
+                                ) {
+                                    Text(
+                                        label,
+                                        color = if (active && id == "CLAN") Color(0xFF1A1200) else Color.White,
+                                        fontSize = 8.4.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+
+                        // Compact biome swatch row with vibrant map colors
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                        ) {
+                            GameCatalog.biomes.forEach { b ->
+                                val active = selectedBiome == b.id
+                                val shortName = when (b.id) {
+                                    "beach" -> if (lang == "EN") "BEACH" else "PLAYA"
+                                    "coral" -> if (lang == "EN") "REEF" else "ARRECIFE"
+                                    "city" -> if (lang == "EN") "CITY" else "CIUDAD"
+                                    "sunken" -> if (lang == "EN") "SUNKEN" else "HUNDIDA"
+                                    "ocean" -> if (lang == "EN") "OCEAN" else "OCÉANO"
+                                    "arctic" -> if (lang == "EN") "POLE" else "POLO"
+                                    "volcano" -> if (lang == "EN") "VOLCANO" else "VOLCÁN"
+                                    "islands" -> if (lang == "EN") "ISLANDS" else "ISLAS"
+                                    else -> b.nameEs.uppercase().take(7)
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier
+                                        .height(27.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(
+                                            if (active) Brush.horizontalGradient(listOf(b.waterTop, b.waterMid))
+                                            else Brush.horizontalGradient(listOf(Color(0xCC06223A), Color(0xCC031526)))
+                                        )
+                                        .border(
+                                            if (active) 1.5.dp else 1.dp,
+                                            if (active) Color.White else b.ambientAccent.copy(alpha = 0.55f),
+                                            RoundedCornerShape(8.dp)
+                                        )
+                                        .clickable { selectedBiome = b.id }
+                                        .padding(horizontal = 8.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(b.ambientAccent)
+                                    )
+                                    Text(
+                                        shortName,
+                                        color = Color.White,
+                                        fontSize = 8.8.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+
+                        // Public / Private + inline code input
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(28.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (!isPrivate) SharkCyan else Color(0xBB06223A))
+                                    .border(1.dp, if (!isPrivate) Color(0xFFBDF7FF) else Color(0x4441A4D6), RoundedCornerShape(8.dp))
+                                    .clickable { isPrivate = false }
                             ) {
                                 Text(
-                                    (if (lang == "EN") b.nameEn else b.nameEs).split(" ").first(),
+                                    if (lang == "EN") "🌐 PUBLIC" else "🌐 PÚBLICA",
+                                    color = if (!isPrivate) Color(0xFF011627) else Color.White,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(28.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (isPrivate) SharkRuby else Color(0xBB06223A))
+                                    .border(1.dp, if (isPrivate) Color(0xFFFFA3B1) else Color(0x4441A4D6), RoundedCornerShape(8.dp))
+                                    .clickable { isPrivate = true }
+                            ) {
+                                Text(
+                                    if (lang == "EN") "🔒 PRIVATE" else "🔒 PRIVADA",
                                     color = Color.White,
-                                    fontSize = 9.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                            if (isPrivate) {
+                                androidx.compose.foundation.text.BasicTextField(
+                                    value = roomCode,
+                                    onValueChange = { roomCode = it.uppercase().take(8) },
+                                    singleLine = true,
+                                    cursorBrush = androidx.compose.ui.graphics.SolidColor(SharkGold),
+                                    textStyle = androidx.compose.ui.text.TextStyle(color = SharkGold, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold),
+                                    modifier = Modifier
+                                        .width(78.dp)
+                                        .height(28.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color(0xCC02111F))
+                                        .border(1.dp, SharkRuby, RoundedCornerShape(8.dp))
+                                        .padding(horizontal = 7.dp, vertical = 6.dp)
                                 )
                             }
                         }
                     }
 
-                    // Public vs Private Toggle
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(if (!isPrivate) SharkCyan else Color(0xBB06233C))
-                                .border(1.dp, if (!isPrivate) Color(0xFFB5F7FF) else Color(0x5541A4D6), RoundedCornerShape(9.dp))
-                                .clickable { isPrivate = false }
-                                .padding(vertical = 5.dp)
-                        ) {
-                            Icon(Icons.Rounded.Public, contentDescription = null, tint = if (!isPrivate) Color(0xFF011627) else Color.White, modifier = Modifier.size(12.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(if (lang == "EN") "PUBLIC" else "PÚBLICA", color = if (!isPrivate) Color(0xFF011627) else Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                        }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(if (isPrivate) SharkRuby else Color(0xBB06233C))
-                                .border(1.dp, if (isPrivate) Color(0xFFFFA3B1) else Color(0x5541A4D6), RoundedCornerShape(9.dp))
-                                .clickable { isPrivate = true }
-                                .padding(vertical = 5.dp)
-                        ) {
-                            Icon(Icons.Rounded.Lock, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(if (lang == "EN") "PRIVATE" else "PRIVADA", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
+                    Spacer(Modifier.height(6.dp))
 
-                    if (isPrivate) {
-                        OutlinedTextField(
-                            value = roomCode,
-                            onValueChange = { roomCode = it.uppercase().take(8) },
-                            label = { Text(if (lang == "EN") "Room Code" else "Código de sala", color = TextSecondary, fontSize = 9.sp) },
-                            singleLine = true,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedTextColor = SharkGold,
-                                unfocusedTextColor = SharkGold,
-                                focusedBorderColor = SharkRuby,
-                                unfocusedBorderColor = GlassPanelBorder,
-                                focusedContainerColor = Color(0xCC021222),
-                                unfocusedContainerColor = Color(0xCC021222)
-                            ),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-
-                    // Bright golden CREAR SALA button matching Nuevo_Servidor_ada70336.jpg
+                    // Always-visible golden CREATE ROOM CTA button
                     GlossyMenuButton(
                         text = if (lang == "EN") "CREATE ROOM" else "CREAR SALA",
                         icon = Icons.Rounded.Add,
-                        topColor = Color(0xFFFFDF5C),
+                        topColor = Color(0xFFFFE266),
                         bottomColor = Color(0xFFD69300),
-                        borderColor = Color(0xFFFFF5B8),
+                        borderColor = Color(0xFFFFF6B8),
                         height = 42.dp,
                         fontSize = 13.sp,
                         modifier = Modifier.fillMaxWidth(),
@@ -579,23 +726,71 @@ fun ServersScreen(
                         onClick = {
                             onCreateRoom(
                                 roomName, selectedRegion, selectedBiome, selectedMode,
-                                maxPlayers.toInt(), isPrivate, roomCode
+                                maxPlayers.toInt(), isPrivate, roomCode, selectedMatchType
                             )
                         }
                     )
                 }
 
-                // RIGHT: ACTIVE ROOMS LIST (weight 0.58f — wide, clean horizontal cards!)
-                Column(modifier = Modifier.weight(0.58f)) {
-                    Text(
-                        "${if (lang == "EN") "ACTIVE ROOMS" else "SALAS ACTIVAS"} (${rooms.size})",
-                        color = SharkGold,
-                        fontFamily = SharkHeadingFont,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 0.5.sp,
-                        modifier = Modifier.padding(start = 2.dp, bottom = 5.dp)
-                    )
+                // RIGHT: ACTIVE ROOMS LIST (weight 0.58f — wide, clean horizontal cards + search bar!)
+                val filteredRooms = remember(rooms, roomSearch) {
+                    val q = roomSearch.trim()
+                    if (q.isBlank()) rooms
+                    else rooms.filter {
+                        it.name.contains(q, ignoreCase = true) ||
+                            it.region.contains(q, ignoreCase = true) ||
+                            it.biomeId.contains(q, ignoreCase = true) ||
+                            it.mode.contains(q, ignoreCase = true)
+                    }
+                }
+                Column(modifier = Modifier.weight(0.54f)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(start = 2.dp, bottom = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            "${if (lang == "EN") "ACTIVE ROOMS" else "SALAS ACTIVAS"} (${filteredRooms.size})",
+                            color = SharkGold,
+                            fontFamily = SharkHeadingFont,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 0.5.sp
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .width(170.dp)
+                                .height(30.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(Color(0xCC021526))
+                                .border(1.dp, Color(0x6638C8FF), RoundedCornerShape(9.dp))
+                                .padding(horizontal = 8.dp)
+                        ) {
+                            Icon(Icons.Rounded.Search, contentDescription = null, tint = SharkCyan, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(5.dp))
+                            androidx.compose.foundation.text.BasicTextField(
+                                value = roomSearch,
+                                onValueChange = { roomSearch = it },
+                                singleLine = true,
+                                cursorBrush = androidx.compose.ui.graphics.SolidColor(SharkCyan),
+                                textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 10.5.sp),
+                                modifier = Modifier.weight(1f).testTag("room_search_input"),
+                                decorationBox = { inner ->
+                                    Box(contentAlignment = Alignment.CenterStart) {
+                                        if (roomSearch.isEmpty()) {
+                                            Text(
+                                                if (lang == "EN") "Search room..." else "Buscar sala...",
+                                                color = Color(0xFF7EA9C4),
+                                                fontSize = 9.5.sp
+                                            )
+                                        }
+                                        inner()
+                                    }
+                                }
+                            )
+                        }
+                    }
                     LazyColumn(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier
@@ -606,7 +801,7 @@ fun ServersScreen(
                             .border(1.2.dp, Color(0x6638C8FF), RoundedCornerShape(16.dp))
                             .padding(8.dp)
                     ) {
-                        items(rooms, key = { it.id }) { room ->
+                        items(filteredRooms, key = { it.id }) { room ->
                             val isCloudRoom = room.hostName.contains("☁")
                             val biomeSpec = GameCatalog.biomes.find { it.id == room.biomeId } ?: GameCatalog.biomes.first()
                             val biomeLabel = (if (lang == "EN") biomeSpec.nameEn else biomeSpec.nameEs).split(" ").first()
@@ -874,6 +1069,8 @@ fun RankedScreen(
     account: AccountEntity,
     settings: SettingsEntity,
     accounts: List<AccountEntity>,
+    cloudLeaderboard: List<com.example.firebase.CloudLeaderboardEntry> = emptyList(),
+    onViewProfile: (account: AccountEntity, friendKey: String, maskedEmail: String?) -> Unit = { _, _, _ -> },
     onPlayRanked: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -881,7 +1078,42 @@ fun RankedScreen(
     val lang = settings.language
     val current = GameCatalog.leagueForMmr(account.rankedMmr)
     val next = GameCatalog.nextLeagueForMmr(account.rankedMmr)
-    val top = accounts.sortedByDescending { it.rankedMmr }.take(6)
+    val top = remember(accounts, cloudLeaderboard) {
+        val merged = linkedMapOf<String, Triple<AccountEntity, String, String?>>()
+        cloudLeaderboard.forEach { ce ->
+            val key = ce.userId.ifBlank { ce.displayName }
+            val entity = AccountEntity(
+                id = -1,
+                username = ce.userId.ifBlank { ce.displayName }.take(18),
+                displayName = ce.displayName.ifBlank { ce.userId.take(12) },
+                passwordHash = "",
+                passwordSalt = "",
+                role = ce.role,
+                customTag = ce.customTag,
+                level = ce.level.toInt().coerceAtLeast(1),
+                xp = 0,
+                rankedMmr = ce.rankedMmr.toInt(),
+                wins = ce.wins.toInt(),
+                kills = ce.kills.toInt(),
+                bossKills = ce.bossKills.toInt(),
+                selectedSharkId = ce.selectedSharkId.ifBlank { "normal" },
+                selectedSkinId = ce.selectedSkinId,
+                selectedTrailId = ce.selectedTrailId,
+                selectedDecorId = ce.selectedDecorId,
+                bannerUnlocked = ce.bannerUnlocked,
+                bannerBase64 = ce.bannerBase64,
+                maskedEmail = ce.maskedEmail
+            )
+            merged[entity.displayName.lowercase()] = Triple(entity, key, ce.maskedEmail.takeIf { it.isNotBlank() })
+        }
+        accounts.forEach { acc ->
+            val k = acc.displayName.ifBlank { acc.username }.lowercase()
+            if (k !in merged) {
+                merged[k] = Triple(acc, acc.username, acc.maskedEmail.takeIf { it.isNotBlank() })
+            }
+        }
+        merged.values.sortedByDescending { it.first.rankedMmr }.take(10)
+    }
 
     OceanBackdrop {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -919,13 +1151,14 @@ fun RankedScreen(
                         }
                     }
                 }
-                // Right: Player card + Top Ranking
+                // Right: Player card + Top Ranking (tap any player to view profile!)
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(16.dp))
                         .background(GlassPanelBg)
                         .border(1.5.dp, current.color, RoundedCornerShape(16.dp))
+                        .verticalScroll(rememberScrollState())
                         .padding(12.dp)
                 ) {
                     Text("${account.username} — ${if (lang == "EN") current.nameEn else current.nameEs}", color = current.color, fontFamily = SharkDisplayFont, fontSize = 16.sp)
@@ -934,12 +1167,29 @@ fun RankedScreen(
                         color = TextSecondary, fontSize = 11.sp
                     )
                     Spacer(Modifier.height(10.dp))
-                    Text("TOP GLOBAL", color = SharkCyan, fontFamily = SharkHeadingFont, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        if (lang == "EN") "TOP GLOBAL (tap to view profile)" else "TOP GLOBAL (toca para ver perfil)",
+                        color = SharkCyan, fontFamily = SharkHeadingFont, fontSize = 11.5.sp, fontWeight = FontWeight.Bold
+                    )
                     Spacer(Modifier.height(6.dp))
-                    top.forEachIndexed { idx, p ->
-                        Row(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("#${idx + 1} ${p.username}", color = Color.White, fontSize = 12.sp)
-                            Text("${p.rankedMmr} MMR", color = SharkGold, fontFamily = SharkHeadingFont, fontSize = 12.sp)
+                    top.forEachIndexed { idx, (p, fKey, mEmail) ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 2.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0x6606243D))
+                                .border(1.dp, GlassPanelBorder.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                                .clickable { onViewProfile(p, fKey, mEmail) }
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.weight(1f)) {
+                                Text("#${idx + 1}", color = if (idx < 3) SharkGold else TextSecondary, fontFamily = SharkDisplayFont, fontSize = 11.5.sp)
+                                Text(p.displayName.ifBlank { p.username }, color = Color.White, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Text("${p.rankedMmr} MMR", color = SharkGold, fontFamily = SharkHeadingFont, fontSize = 11.5.sp)
                         }
                     }
                 }
@@ -957,6 +1207,7 @@ fun ChatScreen(
     isCloudConnected: Boolean = false,
     onSendChat: (channel: String, text: String, isBroadcast: Boolean) -> Unit,
     onSubmitReport: (target: String, category: String, desc: String) -> Unit,
+    onViewSenderProfile: (senderName: String, senderRole: String) -> Unit = { _, _ -> },
     onBack: () -> Unit
 ) {
     BackHandler { onBack() }
@@ -1090,14 +1341,24 @@ fun ChatScreen(
                                 .border(1.dp, if (m.isBroadcast) SharkGold else GlassPanelBorder, RoundedCornerShape(10.dp))
                                 .padding(horizontal = 12.dp, vertical = 6.dp)
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        val cleanSender = m.senderName.replace(" ☁", "").trim()
+                                        if (cleanSender.isNotBlank()) onViewSenderProfile(cleanSender, m.senderRole)
+                                    }
+                                    .padding(vertical = 2.dp, horizontal = 2.dp)
+                            ) {
                                 if (m.isBroadcast) {
                                     Text("📢", fontSize = 12.sp)
                                 }
                                 AnimatedRoleTagBadge(role = m.senderRole, customTag = "", compact = true)
                                 Text(
                                     m.senderName,
-                                    color = if (m.isBroadcast) SharkGold else Color.White,
+                                    color = if (m.isBroadcast) SharkGold else SharkCyan,
                                     fontFamily = SharkHeadingFont, fontSize = 11.sp, fontWeight = FontWeight.Bold
                                 )
                             }
@@ -1153,7 +1414,13 @@ fun SettingsScreen(
             Spacer(Modifier.height(10.dp))
             Row(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(
-                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(GlassPanelBg).border(1.5.dp, GlassPanelBorder, RoundedCornerShape(16.dp)).padding(14.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(GlassPanelBg)
+                        .border(1.5.dp, GlassPanelBorder, RoundedCornerShape(16.dp))
+                        .verticalScroll(rememberScrollState())
+                        .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text("${if (lang == "EN") "Music (Submerged Intent)" else "Música (Submerged Intent)"}: ${(settings.musicVolume * 100).toInt()}%", color = Color.White, fontSize = 13.sp)
@@ -1190,15 +1457,96 @@ fun SettingsScreen(
                     )
                 }
                 Column(
-                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(GlassPanelBg).border(1.5.dp, GlassPanelBorder, RoundedCornerShape(16.dp)).padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(GlassPanelBg)
+                        .border(1.5.dp, GlassPanelBorder, RoundedCornerShape(16.dp))
+                        .verticalScroll(rememberScrollState())
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    Text(if (lang == "EN") "HD Color & Saturation" else "Color y Saturación HD", color = SharkGold, fontFamily = SharkHeadingFont, fontSize = 13.sp)
+                    val previewPaint = remember(settings.colorSaturation, settings.colorVibrance) {
+                        ColorFilterHelper.buildPaint(settings.colorSaturation, settings.colorVibrance)
+                    }
+                    Canvas(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(26.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .border(1.dp, Color(0x55FFFFFF), RoundedCornerShape(8.dp))
+                    ) {
+                        if (size.width <= 1f || size.height <= 1f) return@Canvas
+                        drawIntoCanvas { canvas ->
+                            val rect = Rect(0f, 0f, size.width, size.height)
+                            canvas.saveLayer(rect, previewPaint)
+                            drawRect(
+                                brush = Brush.horizontalGradient(
+                                    listOf(
+                                        Color(0xFF004E7C),
+                                        Color(0xFF0088B8),
+                                        Color(0xFFFF6D3B),
+                                        Color(0xFFFFD54F),
+                                        Color(0xFF28E05A),
+                                        Color(0xFF7C4DFF)
+                                    )
+                                )
+                            )
+                            drawCircle(Color(0xFFFF8A50), radius = size.height * 0.30f, center = Offset(size.width * 0.28f, size.height * 0.52f))
+                            drawCircle(Color(0xFF4FC3F7), radius = size.height * 0.26f, center = Offset(size.width * 0.62f, size.height * 0.52f))
+                            canvas.restore()
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ColorFilterHelper.presets.forEach { preset ->
+                            val active = kotlin.math.abs(settings.colorSaturation - preset.saturation) < 0.06f &&
+                                kotlin.math.abs(settings.colorVibrance - preset.vibrance) < 0.04f
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (active) SharkGold else Color(0xFF06253E))
+                                    .border(1.dp, if (active) Color(0xFFFFF59D) else GlassPanelBorder, RoundedCornerShape(10.dp))
+                                    .testTag("preset_${preset.label.lowercase().replace(" ", "_")}")
+                                    .clickable {
+                                        onSaveSettings(
+                                            settings.copy(
+                                                colorSaturation = preset.saturation,
+                                                colorVibrance = preset.vibrance
+                                            )
+                                        )
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(preset.label, color = if (active) Color(0xFF021426) else Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                    Text("${if (lang == "EN") "Saturation" else "Saturación"}: ${(settings.colorSaturation * 100).toInt()}%", color = Color.White, fontSize = 12.sp)
+                    Slider(
+                        value = settings.colorSaturation,
+                        valueRange = 0.6f..2.0f,
+                        onValueChange = { onSaveSettings(settings.copy(colorSaturation = it)) },
+                        modifier = Modifier.testTag("slider_saturation"),
+                        colors = SliderDefaults.colors(thumbColor = Color(0xFFFF6D3B), activeTrackColor = Color(0xFFFF6D3B))
+                    )
+                    Text("${if (lang == "EN") "Color / Contrast" else "Contraste / Color"}: ${(settings.colorVibrance * 100).toInt()}%", color = Color.White, fontSize = 12.sp)
+                    Slider(
+                        value = settings.colorVibrance,
+                        valueRange = 0.85f..1.40f,
+                        onValueChange = { onSaveSettings(settings.copy(colorVibrance = it)) },
+                        modifier = Modifier.testTag("slider_vibrance"),
+                        colors = SliderDefaults.colors(thumbColor = SharkCyan, activeTrackColor = SharkCyan)
+                    )
+                    Spacer(Modifier.height(2.dp))
                     Text(if (lang == "EN") "Graphics Quality" else "Calidad Gráfica", color = SharkCyan, fontFamily = SharkHeadingFont, fontSize = 13.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("ALTA", "MEDIA", "BAJA").forEach { q ->
                             val act = settings.graphicsQuality == q
                             Box(
-                                modifier = Modifier.weight(1f).height(38.dp).clip(RoundedCornerShape(10.dp))
+                                modifier = Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(10.dp))
                                     .background(if (act) SharkCyan else Color(0xFF06253E)).clickable { onSaveSettings(settings.copy(graphicsQuality = q)) },
                                 contentAlignment = Alignment.Center
                             ) { Text(q, color = if (act) Color(0xFF021426) else Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
@@ -1209,7 +1557,7 @@ fun SettingsScreen(
                         listOf("JOYSTICK" to "JOYSTICK", "TOUCH" to (if (lang == "EN") "TOUCH" else "TOQUE")).forEach { (id, label) ->
                             val act = settings.controlMode == id
                             Box(
-                                modifier = Modifier.weight(1f).height(38.dp).clip(RoundedCornerShape(10.dp))
+                                modifier = Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(10.dp))
                                     .background(if (act) SharkEmerald else Color(0xFF06253E)).clickable { onSaveSettings(settings.copy(controlMode = id)) },
                                 contentAlignment = Alignment.Center
                             ) { Text(label, color = if (act) Color(0xFF021426) else Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
@@ -1222,7 +1570,7 @@ fun SettingsScreen(
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.Center,
-                                modifier = Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(10.dp))
+                                modifier = Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(10.dp))
                                     .background(if (act) SharkGold else Color(0xFF06253E)).clickable { onSaveSettings(settings.copy(language = code)) }
                             ) {
                                 Icon(Icons.Rounded.Language, contentDescription = null, tint = if (act) Color(0xFF021426) else Color.White, modifier = Modifier.size(16.dp))
