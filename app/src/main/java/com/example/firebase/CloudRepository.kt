@@ -197,23 +197,32 @@ class CloudRepository(private val db: FirebaseFirestore) {
             when (action) {
                 "GIVE_ADMIN" -> {
                     val r = if (cur.role == "CREADOR") "CREADOR" else "STAFF"
+                    val t = if (cur.role == "CREADOR") "Creador" else "STAFF"
                     userUpdates["role"] = r; lbUpdates["role"] = r
+                    userUpdates["customTag"] = t; lbUpdates["customTag"] = t
                 }
                 "GIVE_GM" -> {
                     val r = if (cur.role == "CREADOR") "CREADOR" else "GM"
+                    val t = if (cur.role == "CREADOR") "Creador" else "GM"
                     userUpdates["role"] = r; lbUpdates["role"] = r
+                    userUpdates["customTag"] = t; lbUpdates["customTag"] = t
                 }
                 "GIVE_MOD" -> {
                     val r = if (cur.role == "CREADOR") "CREADOR" else "MOD"
+                    val t = if (cur.role == "CREADOR") "Creador" else "MOD"
                     userUpdates["role"] = r; lbUpdates["role"] = r
+                    userUpdates["customTag"] = t; lbUpdates["customTag"] = t
                 }
                 "GIVE_VIP" -> {
                     val r = if (cur.role == "CREADOR") "CREADOR" else "VIP"
+                    val t = if (cur.role == "CREADOR") "Creador" else "VIP"
                     userUpdates["role"] = r; lbUpdates["role"] = r
+                    userUpdates["customTag"] = t; lbUpdates["customTag"] = t
                 }
                 "REMOVE_ADMIN", "REMOVE_STAFF", "REMOVE_GM", "REMOVE_VIP" -> {
                     if (cur.role == "CREADOR") return Result.failure(IllegalStateException("No puedes quitar el rango al Creador."))
                     userUpdates["role"] = "JUGADOR"; lbUpdates["role"] = "JUGADOR"
+                    userUpdates["customTag"] = "Jugador"; lbUpdates["customTag"] = "Jugador"
                 }
                 "SET_TAG" -> {
                     val tag = reason.trim().removePrefix("@").take(30)

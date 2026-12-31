@@ -859,25 +859,25 @@ fun ProfileModal(
                     )
                 }
 
-                // 3 STAT TILES: Kills, Victorias, Tiburón Equipado
+                // STATS TILES: Kills, Victorias, Oro, Gemas, Tiburón Equipado
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     // Kills tile
                     ProfileStatTile(
-                        modifier = Modifier.weight(0.85f),
+                        modifier = Modifier.weight(0.76f),
                         label = "Kills",
                         value = numFmt.format(account.kills),
                         accentColor = Color(0xFFFF5A52),
                         iconContent = {
-                            CrossedSwordsIcon(modifier = Modifier.size(30.dp))
+                            CrossedSwordsIcon(modifier = Modifier.size(18.dp))
                         }
                     )
 
                     // Victorias tile
                     ProfileStatTile(
-                        modifier = Modifier.weight(0.85f),
+                        modifier = Modifier.weight(0.8f),
                         label = if (lang == "EN") "Wins" else "Victorias",
                         value = numFmt.format(account.wins),
                         accentColor = SharkGold,
@@ -886,8 +886,30 @@ fun ProfileModal(
                                 imageVector = Icons.Rounded.EmojiEvents,
                                 contentDescription = null,
                                 tint = SharkGold,
-                                modifier = Modifier.size(30.dp)
+                                modifier = Modifier.size(18.dp)
                             )
+                        }
+                    )
+
+                    // Oro (Coins) tile
+                    ProfileStatTile(
+                        modifier = Modifier.weight(0.88f),
+                        label = if (lang == "EN") "Gold" else "Oro",
+                        value = numFmt.format(account.coins),
+                        accentColor = Color(0xFFFFD54F),
+                        iconContent = {
+                            Text("🪙", fontSize = 14.sp)
+                        }
+                    )
+
+                    // Gemas (Gems) tile
+                    ProfileStatTile(
+                        modifier = Modifier.weight(0.78f),
+                        label = if (lang == "EN") "Gems" else "Gemas",
+                        value = numFmt.format(account.gems),
+                        accentColor = SharkCyan,
+                        iconContent = {
+                            Text("💎", fontSize = 14.sp)
                         }
                     )
 
@@ -896,7 +918,7 @@ fun ProfileModal(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier
-                            .weight(1.35f)
+                            .weight(1.24f)
                             .height(64.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .background(
@@ -909,25 +931,25 @@ fun ProfileModal(
                                 onDismiss()
                                 onOpenSharks()
                             }
-                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                            .padding(horizontal = 7.dp, vertical = 6.dp)
                             .testTag("profile_equipped_shark_card")
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier.weight(1f)
                         ) {
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .size(width = 62.dp, height = 46.dp)
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .size(width = 48.dp, height = 38.dp)
+                                    .clip(RoundedCornerShape(9.dp))
                                     .background(
                                         Brush.radialGradient(
                                             listOf(Color(0xFF0E5380), Color(0xFF03182B))
                                         )
                                     )
-                                    .border(1.dp, SharkCyan.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                                    .border(1.dp, SharkCyan.copy(alpha = 0.45f), RoundedCornerShape(9.dp))
                             ) {
                                 Image(
                                     painter = painterResource(id = sharkDrawableRes(activeShark.id)),
@@ -940,17 +962,18 @@ fun ProfileModal(
                             }
                             Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                                 Text(
-                                    text = if (lang == "EN") "Equipped Shark" else "Tiburón Equipado",
+                                    text = if (lang == "EN") "Shark" else "Tiburón",
                                     color = TextSecondary,
                                     fontFamily = SharkHeadingFont,
-                                    fontSize = 10.sp,
-                                    maxLines = 1
+                                    fontSize = 9.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = sharkName,
                                     color = TextPrimary,
                                     fontFamily = SharkDisplayFont,
-                                    fontSize = 12.5.sp,
+                                    fontSize = 11.5.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -960,7 +983,7 @@ fun ProfileModal(
                             imageVector = Icons.Rounded.ChevronRight,
                             contentDescription = null,
                             tint = Color(0xFF8CD9FF),
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                     }
                 }
@@ -1258,7 +1281,7 @@ private fun ProfileStatTile(
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
         modifier = modifier
             .height(64.dp)
             .clip(RoundedCornerShape(14.dp))
@@ -1268,31 +1291,33 @@ private fun ProfileStatTile(
                 )
             )
             .border(1.2.dp, SharkCyan.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
-            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .padding(horizontal = 7.dp, vertical = 6.dp)
     ) {
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(36.dp)
+                .size(28.dp)
                 .clip(CircleShape)
-                .background(accentColor.copy(alpha = 0.14f))
+                .background(accentColor.copy(alpha = 0.16f))
         ) {
             iconContent()
         }
-        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(1.dp), modifier = Modifier.weight(1f)) {
             Text(
                 text = label,
                 color = TextSecondary,
                 fontFamily = SharkHeadingFont,
-                fontSize = 10.5.sp,
-                maxLines = 1
+                fontSize = 9.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = value,
                 color = Color.White,
                 fontFamily = SharkDisplayFont,
-                fontSize = 18.sp,
-                maxLines = 1
+                fontSize = 14.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

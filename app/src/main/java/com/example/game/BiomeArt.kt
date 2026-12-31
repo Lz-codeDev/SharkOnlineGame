@@ -47,8 +47,15 @@ object BiomeArt {
     fun loadBiomeBitmap(context: Context, biomeId: String): ImageBitmap? {
         val resId = drawableResForBiome(biomeId)
         return runCatching {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeResource(context.resources, resId, bounds)
+            var sample = 1
+            while (bounds.outWidth / sample > 1280 || bounds.outHeight / sample > 768) {
+                sample *= 2
+            }
             val opts = BitmapFactory.Options().apply {
                 inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+                inSampleSize = sample
             }
             BitmapFactory.decodeResource(context.resources, resId, opts)?.asImageBitmap()
         }.getOrNull()
@@ -251,11 +258,16 @@ object BiomeArt {
 }
 
 @Composable
-fun rememberBiomeBitmaps(): Map<String, ImageBitmap> {
+fun rememberBiomeBitmaps(activeBiomeId: String? = null): Map<String, ImageBitmap> {
     val context = LocalContext.current
-    return remember(context) {
-        GameCatalog.biomes.mapNotNull { b ->
-            BiomeArt.loadBiomeBitmap(context, b.id)?.let { b.id to it }
-        }.toMap()
+    return remember(context, activeBiomeId) {
+        if (!activeBiomeId.isNullOrBlank()) {
+            val target = BiomeArt.loadBiomeBitmap(context, activeBiomeId)
+            if (target != null) mapOf(activeBiomeId to target) else emptyMap()
+        } else {
+            GameCatalog.biomes.mapNotNull { b ->
+                BiomeArt.loadBiomeBitmap(context, b.id)?.let { b.id to it }
+            }.toMap()
+        }
     }
 }

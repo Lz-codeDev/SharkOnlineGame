@@ -151,6 +151,7 @@ fun MainMenuScreen(
     )
     var showModeDialog by remember { mutableStateOf(false) }
     var showProfileDialog by remember { mutableStateOf(false) }
+    var showLevelModal by remember { mutableStateOf(false) }
     var showStreakDialog by remember { mutableStateOf(false) }
     var showStaffModal by remember { mutableStateOf(false) }
     var showFriendsPanel by remember { mutableStateOf(false) }
@@ -569,8 +570,9 @@ fun MainMenuScreen(
                         .clip(RoundedCornerShape(16.dp))
                         .background(GlassPanelBg)
                         .border(1.5.dp, GlassPanelBorder, RoundedCornerShape(16.dp))
+                        .clickable { showLevelModal = true }
                         .padding(horizontal = 8.dp, vertical = 5.dp)
-                        .clickable(onClick = onOpenSharks)
+                        .testTag("menu_level_badge")
                 ) {
                     com.example.ui.components.FlameLevelBadge(
                         level = account.level,
@@ -825,6 +827,14 @@ fun MainMenuScreen(
                 inGame = false,
                 onSaveConfig = onSaveStaffConfig,
                 onDismiss = { showStaffModal = false }
+            )
+        }
+        // NEON LEVEL & XP PROGRESS MODAL
+        if (showLevelModal) {
+            com.example.ui.components.LevelProgressModal(
+                account = account,
+                lang = lang,
+                onDismiss = { showLevelModal = false }
             )
         }
     }

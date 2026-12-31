@@ -228,6 +228,59 @@ class SharkViewModel(
                 it.displayName.equals(account.displayName, ignoreCase = true)
         }
         val mergedAccount = account.copy(
+            role = cloudUserMatch?.role?.takeIf { it.isNotBlank() }
+                ?: cloudLbMatch?.role?.takeIf { it.isNotBlank() }
+                ?: localMatch?.role?.takeIf { it.isNotBlank() }
+                ?: account.role,
+            customTag = cloudUserMatch?.customTag?.takeIf { it.isNotBlank() }
+                ?: cloudLbMatch?.customTag?.takeIf { it.isNotBlank() }
+                ?: localMatch?.customTag?.takeIf { it.isNotBlank() }
+                ?: account.customTag,
+            level = maxOf(
+                account.level,
+                cloudUserMatch?.level?.toInt() ?: 1,
+                cloudLbMatch?.level?.toInt() ?: 1,
+                localMatch?.level ?: 1
+            ),
+            xp = maxOf(
+                account.xp,
+                cloudUserMatch?.xp?.toInt() ?: 0,
+                localMatch?.xp ?: 0
+            ),
+            coins = cloudUserMatch?.coins?.toInt()
+                ?: localMatch?.coins
+                ?: account.coins,
+            gems = cloudUserMatch?.gems?.toInt()
+                ?: localMatch?.gems
+                ?: account.gems,
+            wins = maxOf(
+                account.wins,
+                cloudUserMatch?.wins?.toInt() ?: 0,
+                cloudLbMatch?.wins?.toInt() ?: 0,
+                localMatch?.wins ?: 0
+            ),
+            kills = maxOf(
+                account.kills,
+                cloudUserMatch?.kills?.toInt() ?: 0,
+                cloudLbMatch?.kills?.toInt() ?: 0,
+                localMatch?.kills ?: 0
+            ),
+            bossKills = maxOf(
+                account.bossKills,
+                cloudUserMatch?.bossKills?.toInt() ?: 0,
+                cloudLbMatch?.bossKills?.toInt() ?: 0,
+                localMatch?.bossKills ?: 0
+            ),
+            rankedMmr = maxOf(
+                account.rankedMmr,
+                cloudUserMatch?.rankedMmr?.toInt() ?: 0,
+                cloudLbMatch?.rankedMmr?.toInt() ?: 0,
+                localMatch?.rankedMmr ?: 0
+            ),
+            selectedRankTitleId = cloudUserMatch?.selectedRankTitleId?.takeIf { it.isNotBlank() }
+                ?: cloudLbMatch?.selectedRankTitleId?.takeIf { it.isNotBlank() }
+                ?: localMatch?.selectedRankTitleId?.takeIf { it.isNotBlank() }
+                ?: account.selectedRankTitleId,
             bannerUri = account.bannerUri.ifBlank { localMatch?.bannerUri.orEmpty() },
             bannerBase64 = account.bannerBase64
                 .ifBlank { cloudUserMatch?.bannerBase64.orEmpty() }

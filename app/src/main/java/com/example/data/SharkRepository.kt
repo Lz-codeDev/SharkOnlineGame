@@ -894,13 +894,13 @@ class SharkRepository(private val db: SharkDatabase) {
     ): ActionResult {
         val target = accountDao.findById(targetId) ?: return ActionResult.Error("Jugador no encontrado.")
         val updated = when (action) {
-            "GIVE_ADMIN" -> target.copy(role = if (target.role == "CREADOR") "CREADOR" else "STAFF")
-            "GIVE_GM" -> target.copy(role = if (target.role == "CREADOR") "CREADOR" else "GM")
-            "GIVE_MOD" -> target.copy(role = if (target.role == "CREADOR") "CREADOR" else "MOD")
-            "GIVE_VIP" -> target.copy(role = if (target.role == "CREADOR") "CREADOR" else "VIP")
+            "GIVE_ADMIN" -> if (target.role == "CREADOR") target else target.copy(role = "STAFF", customTag = "STAFF")
+            "GIVE_GM" -> if (target.role == "CREADOR") target else target.copy(role = "GM", customTag = "GM")
+            "GIVE_MOD" -> if (target.role == "CREADOR") target else target.copy(role = "MOD", customTag = "MOD")
+            "GIVE_VIP" -> if (target.role == "CREADOR") target else target.copy(role = "VIP", customTag = "VIP")
             "REMOVE_ADMIN", "REMOVE_STAFF", "REMOVE_GM", "REMOVE_VIP" ->
                 if (target.role == "CREADOR") return ActionResult.Error("No puedes quitar el rango al Creador.")
-                else target.copy(role = "JUGADOR")
+                else target.copy(role = "JUGADOR", customTag = "Jugador")
             "SET_TAG" -> {
                 val tag = reason.trim().removePrefix("@").take(16)
                 if (tag.isBlank()) return ActionResult.Error("Escribe un tag en el campo Motivo/Tag.")

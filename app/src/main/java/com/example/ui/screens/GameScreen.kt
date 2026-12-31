@@ -148,7 +148,7 @@ fun GameScreen(
     }
 
     val sharkSprites = rememberSharkSprites()
-    val biomeBitmaps = rememberBiomeBitmaps()
+    val biomeBitmaps = rememberBiomeBitmaps(effectiveStartBiomeId)
     var tick by remember { mutableIntStateOf(0) }
     var hud by remember { mutableStateOf(world.toHudSnapshot()) }
     var rewardSaved by remember { mutableStateOf(false) }

@@ -50,41 +50,45 @@ fun isPrivilegedRole(role: String): Boolean {
 
 fun roleTagStyle(role: String, customTag: String = ""): RoleTagStyle {
     val cleanTag = customTag.trim().removePrefix("@")
-    return when (role.uppercase()) {
+    val upperRole = role.trim().uppercase()
+    val hasRealCustom = cleanTag.isNotBlank() &&
+        !cleanTag.equals("Jugador", ignoreCase = true) &&
+        !cleanTag.equals("Player", ignoreCase = true)
+    return when (upperRole) {
         "CREADOR" -> RoleTagStyle(
-            label = cleanTag.ifBlank { "Creador" },
+            label = if (hasRealCustom) cleanTag else "Creador",
             primary = Color(0xFFFFD700),
-            secondary = Color(0xFFFF8F00),
-            highlight = Color(0xFFFFFFB3),
-            darkBg = Color(0xEE361E00)
+            secondary = Color(0xFFFF6D00),
+            highlight = Color(0xFFFFFFD6),
+            darkBg = Color(0xEE3A1D00)
         )
         "GM" -> RoleTagStyle(
-            label = cleanTag.ifBlank { "GM" },
+            label = if (hasRealCustom) cleanTag else "GM",
             primary = Color(0xFF00FFB7),
-            secondary = Color(0xFF009688),
-            highlight = Color(0xFFB9FFF0),
-            darkBg = Color(0xEE002A26)
+            secondary = Color(0xFF00897B),
+            highlight = Color(0xFFD6FFF4),
+            darkBg = Color(0xEE002F27)
         )
         "STAFF" -> RoleTagStyle(
-            label = cleanTag.ifBlank { "Staff" },
-            primary = Color(0xFF00E5FF),
-            secondary = Color(0xFF0077B6),
-            highlight = Color(0xFFB3FFFF),
-            darkBg = Color(0xEE002438)
+            label = if (hasRealCustom) cleanTag else "STAFF",
+            primary = Color(0xFFFF4081),
+            secondary = Color(0xFFD50000),
+            highlight = Color(0xFFFFD6E7),
+            darkBg = Color(0xEE380416)
         )
         "MOD" -> RoleTagStyle(
-            label = cleanTag.ifBlank { "MOD" },
-            primary = Color(0xFF00E676),
-            secondary = Color(0xFF008E46),
-            highlight = Color(0xFFB9F6CA),
-            darkBg = Color(0xEE002A14)
+            label = if (hasRealCustom) cleanTag else "MOD",
+            primary = Color(0xFF40C4FF),
+            secondary = Color(0xFF1565C0),
+            highlight = Color(0xFFE0F7FA),
+            darkBg = Color(0xEE042240)
         )
         "VIP" -> RoleTagStyle(
-            label = cleanTag.ifBlank { "VIP" },
+            label = if (hasRealCustom) cleanTag else "VIP",
             primary = Color(0xFFE040FB),
-            secondary = Color(0xFF7B1FA2),
-            highlight = Color(0xFFF8BBD0),
-            darkBg = Color(0xEE2B0938)
+            secondary = Color(0xFFFFAB00),
+            highlight = Color(0xFFFFE6FF),
+            darkBg = Color(0xEE2D083D)
         )
         else -> RoleTagStyle(
             label = cleanTag.ifBlank { "Jugador" },
@@ -108,50 +112,70 @@ fun AnimatedRoleTagBadge(
     compact: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val style = roleTagStyle(role, customTag)
-    val isCreator = role.equals("CREADOR", ignoreCase = true)
-    val infinite = rememberInfiniteTransition(label = "tag_shimmer_$role")
+    val upperRole = role.trim().uppercase()
+    val style = roleTagStyle(upperRole, customTag)
+    val isSpecial = upperRole in setOf("CREADOR", "GM", "STAFF", "MOD", "VIP")
+    val isCreator = upperRole == "CREADOR"
+    val infinite = rememberInfiniteTransition(label = "tag_shimmer_$upperRole")
     val shift by infinite.animateFloat(
-        initialValue = -60f,
-        targetValue = 180f,
+        initialValue = -70f,
+        targetValue = 210f,
         animationSpec = infiniteRepeatable(
-            animation = tween(if (isCreator) 1350 else 2200, easing = LinearEasing),
+            animation = tween(
+                durationMillis = when (upperRole) {
+                    "CREADOR" -> 1250
+                    "STAFF", "GM" -> 1500
+                    "VIP", "MOD" -> 1700
+                    else -> 2600
+                },
+                easing = LinearEasing
+            ),
             repeatMode = RepeatMode.Restart
         ),
         label = "shimmer_shift"
     )
     val pulse by infinite.animateFloat(
-        initialValue = 0.65f,
+        initialValue = 0.58f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(if (isCreator) 700 else 1100, easing = LinearEasing),
+            animation = tween(if (isSpecial) 780 else 1300, easing = LinearEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "border_pulse"
     )
 
     val shimmerBrush = Brush.linearGradient(
-        colors = listOf(style.darkBg, style.secondary.copy(alpha = 0.65f), style.highlight.copy(alpha = 0.35f), style.darkBg),
-        start = Offset(shift - 40f, 0f),
-        end = Offset(shift + 50f, 36f)
+        colors = if (isSpecial) {
+            listOf(
+                style.darkBg,
+                style.secondary.copy(alpha = 0.72f),
+                style.primary.copy(alpha = 0.52f),
+                style.highlight.copy(alpha = 0.45f),
+                style.darkBg
+            )
+        } else {
+            listOf(style.darkBg, style.secondary.copy(alpha = 0.45f), style.darkBg)
+        },
+        start = Offset(shift - 45f, 0f),
+        end = Offset(shift + 55f, 38f)
     )
     val borderBrush = Brush.horizontalGradient(
         colors = listOf(
             style.primary.copy(alpha = pulse),
-            style.highlight.copy(alpha = pulse),
+            style.highlight.copy(alpha = if (isSpecial) (0.75f + 0.25f * pulse) else pulse),
             style.secondary.copy(alpha = pulse)
         )
     )
-    val icon = when (role.uppercase()) {
+    val icon = when (upperRole) {
         "CREADOR" -> Icons.Rounded.AutoAwesome
-        "GM" -> Icons.Rounded.Verified
+        "GM" -> Icons.Rounded.AutoAwesome
         "STAFF" -> Icons.Rounded.Security
         "MOD" -> Icons.Rounded.Shield
         "VIP" -> Icons.Rounded.Verified
         else -> Icons.Rounded.Person
     }
-    val iconSize = if (compact) 11.dp else 13.dp
-    val fontSize = if (compact) 9.sp else 10.5.sp
+    val iconSize = if (compact) 11.5.dp else 13.5.dp
+    val fontSize = if (compact) 9.2.sp else 10.8.sp
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -159,17 +183,31 @@ fun AnimatedRoleTagBadge(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
             .background(shimmerBrush)
-            .border(if (isCreator) 1.6.dp else 1.1.dp, borderBrush, RoundedCornerShape(10.dp))
-            .padding(horizontal = if (compact) 6.dp else 8.dp, vertical = if (compact) 2.dp else 3.dp)
+            .border(
+                width = when {
+                    isCreator -> 1.8.dp
+                    isSpecial -> 1.5.dp
+                    else -> 1.0.dp
+                },
+                brush = borderBrush,
+                shape = RoundedCornerShape(10.dp)
+            )
+            .padding(horizontal = if (compact) 7.dp else 9.dp, vertical = if (compact) 2.5.dp else 3.5.dp)
     ) {
-        Icon(icon, contentDescription = role, tint = style.highlight, modifier = Modifier.size(iconSize))
+        Icon(
+            imageVector = icon,
+            contentDescription = role,
+            tint = if (isSpecial) style.highlight.copy(alpha = 0.78f + 0.22f * pulse) else style.highlight,
+            modifier = Modifier.size(iconSize)
+        )
         Spacer(Modifier.width(3.dp))
         Text(
             text = "@${style.label}",
-            color = if (isCreator) style.highlight else style.primary,
+            color = if (isSpecial) style.highlight else style.primary,
             fontFamily = SharkHeadingFont,
             fontSize = fontSize,
             fontWeight = FontWeight.ExtraBold,
+            letterSpacing = if (isSpecial) 0.4.sp else 0.sp,
             maxLines = 1
         )
     }
