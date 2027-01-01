@@ -72,6 +72,30 @@ class CloudRepository(private val db: FirebaseFirestore) {
         }
     }
 
+    fun observeMyUserProfile(): Flow<CloudUserProfile?> = flow {
+        val uid = auth.currentUser?.uid
+        if (uid.isNullOrBlank()) {
+            emit(null)
+            return@flow
+        }
+        val path = "users/$uid"
+        emitAll(
+            db.document(path)
+                .snapshots()
+                .map { snap ->
+                    if (!snap.exists()) null
+                    else snap.toObject(
+                        CloudUserProfile::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    )
+                }
+                .catch { error ->
+                    handleFlowError(error, OperationType.GET, path, uid)
+                    throw error
+                }
+        )
+    }
+
     fun observePublicRooms(): Flow<List<CloudOnlineRoom>> = flow {
         val uid = requireUserId()
         val path = "rooms"
@@ -306,6 +330,16 @@ class CloudRepository(private val db: FirebaseFirestore) {
                 (existingUser.getBoolean("bannerUnlocked") == true) ||
                 (existingLb?.getBoolean("bannerUnlocked") == true) ||
                 preservedBanner64.isNotBlank()
+            val existingUserTag = existingUser.getString("customTag").orEmpty().trim().removePrefix("@")
+            val existingLbTag = existingLb?.getString("customTag").orEmpty().trim().removePrefix("@")
+            val isLocalDefaultTag = tag.isBlank() || tag.equals("Jugador", ignoreCase = true) || tag.equals("Player", ignoreCase = true)
+            val effectiveTag = if (!isVerifiedCreator() && isLocalDefaultTag) {
+                existingUserTag.takeIf { it.isNotBlank() && !it.equals("Jugador", ignoreCase = true) }
+                    ?: existingLbTag.takeIf { it.isNotBlank() && !it.equals("Jugador", ignoreCase = true) }
+                    ?: tag
+            } else {
+                tag
+            }
             if (!existingUser.exists()) {
                 val createMap = mapOf(
                     "userId" to uid,
@@ -349,7 +383,7 @@ class CloudRepository(private val db: FirebaseFirestore) {
             } else {
                 val updateMap = mutableMapOf<String, Any>(
                     "displayName" to display,
-                    "customTag" to tag,
+                    "customTag" to effectiveTag,
                     "maskedEmail" to masked,
                     "country" to account.country.trim().take(40),
                     "selectedRankTitleId" to account.selectedRankTitleId.trim().take(40),
@@ -417,7 +451,7 @@ class CloudRepository(private val db: FirebaseFirestore) {
             } else {
                 val lbUpdate = mutableMapOf<String, Any>(
                     "displayName" to display,
-                    "customTag" to tag,
+                    "customTag" to effectiveTag,
                     "maskedEmail" to masked,
                     "country" to account.country.trim().take(40),
                     "selectedRankTitleId" to account.selectedRankTitleId.trim().take(40),

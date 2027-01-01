@@ -85,7 +85,10 @@ object SharkSpriteCache {
             "mut_speed" to R.drawable.spr_mut_speed,
             "mut_brutal" to R.drawable.spr_mut_brutal,
             "mut_arctic" to R.drawable.spr_mut_arctic,
-            "mut_magma" to R.drawable.spr_mut_magma
+            "mut_magma" to R.drawable.spr_mut_magma,
+            "mut_void" to R.drawable.spr_mut_void,
+            "mut_prism" to R.drawable.spr_mut_prism,
+            "mut_ancient" to R.drawable.spr_mut_ancient
         )
         mutRes.forEach { (key, resId) ->
             cache[resId]?.let { map[key] = it } ?: runCatching {
@@ -446,17 +449,20 @@ object SharkRenderer {
     ) {
         val mutSpriteKey = when (mutationId) {
             "mut_toxic_spore" -> "mut_toxic"
-            "mut_reef_glow", "mut_storm_volt", "mut_prism_tide" -> "mut_speed"
-            "mut_coral_bloom", "mut_void_abyss", "mut_ancient_rune" -> "mut_brutal"
+            "mut_reef_glow", "mut_storm_volt" -> "mut_speed"
+            "mut_coral_bloom" -> "mut_brutal"
             "mut_cryo_frost" -> "mut_arctic"
             "mut_magma_vein", "mut_solar_gold" -> "mut_magma"
+            "mut_void_abyss" -> "mut_void"
+            "mut_prism_tide" -> "mut_prism"
+            "mut_ancient_rune" -> "mut_ancient"
             else -> null
         }
         val bitmap = mutSpriteKey?.let { sprites[it] } ?: sprites[spec.id]
         val baseAlpha = (if (spec.stripeStyle == "ghost") 0.88f else 1f) * ghostAlpha
         val mut = if (mutationId != "none") OceanEvolutionCatalog.mutationById(mutationId) else null
-        // Use natural art colors for the 5 exact mutated shark forms; apply clean tint matrix only for color variants.
-        val needsTintVariant = mutationId in setOf("mut_reef_glow", "mut_storm_volt", "mut_prism_tide", "mut_void_abyss", "mut_ancient_rune", "mut_solar_gold")
+        // Use natural art colors for the 8 exact mutated shark forms; apply clean tint matrix only for color variants.
+        val needsTintVariant = mutationId in setOf("mut_reef_glow", "mut_storm_volt", "mut_solar_gold")
         val filter = if (needsTintVariant && mut?.tintMatrix != null && !frozen && !venomized) {
             ColorFilter.colorMatrix(ColorMatrix(mut.tintMatrix))
         } else {
@@ -707,13 +713,7 @@ object SharkRenderer {
                     drawPath(horn, color = Color(0xFFFF5722), style = Stroke(width = 2.2f))
                 }
                 "visor" -> {
-                    drawRoundRect(
-                        color = Color(0xDD00E5FF),
-                        topLeft = Offset(66f, -18f),
-                        size = Size(24f, 12f),
-                        cornerRadius = CornerRadius(3f, 3f)
-                    )
-                    drawLine(Color(0xFFFF1744), Offset(70f, -12f), Offset(86f, -12f), strokeWidth = 2.6f)
+                    // Disabled flat cyan/red rectangle overlay that rendered as a visual scratch on the shark head.
                 }
             }
 

@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -38,15 +39,84 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 enum class AppScreen {
-    MENU, GAME, SHOP, CODES, MAPS, SERVERS, RANKED, CHAT, SETTINGS, CREATOR, AUTH, LAB
+    MENU, GAME, SHOP, CODES, MAPS, SERVERS, RANKED, CHAT, SETTINGS, CREATOR, GM_PANEL, STAFF_PANEL, AUTH, LAB
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SharkViewModel(
     private val repository: SharkRepository,
     val soundManager: SoundManager,
-    private val cloudRepository: CloudRepository? = null
+    private val cloudRepository: CloudRepository? = null,
+    private val governancePrefs: com.example.data.GovernancePrefs? = null
 ) : ViewModel() {
+
+    private val _ownerTheme = MutableStateFlow(governancePrefs?.loadTheme("OWNER") ?: com.example.data.defaultPanelTheme("OWNER"))
+    val ownerTheme: StateFlow<com.example.data.PanelThemeConfig> = _ownerTheme.asStateFlow()
+
+    private val _staffTheme = MutableStateFlow(governancePrefs?.loadTheme("STAFF") ?: com.example.data.defaultPanelTheme("STAFF"))
+    val staffTheme: StateFlow<com.example.data.PanelThemeConfig> = _staffTheme.asStateFlow()
+
+    private val _gmTheme = MutableStateFlow(governancePrefs?.loadTheme("GM") ?: com.example.data.defaultPanelTheme("GM"))
+    val gmTheme: StateFlow<com.example.data.PanelThemeConfig> = _gmTheme.asStateFlow()
+
+    private val _gemPromoEndsAtMs = MutableStateFlow(governancePrefs?.getGemPromoEndsAtMs() ?: 0L)
+    val gemPromoEndsAtMs: StateFlow<Long> = _gemPromoEndsAtMs.asStateFlow()
+
+    private val _purchases = MutableStateFlow(governancePrefs?.loadPurchases() ?: emptyList())
+    val purchases: StateFlow<List<com.example.data.StorePurchaseRecord>> = _purchases.asStateFlow()
+
+    private val _gmEvents = MutableStateFlow(governancePrefs?.loadEvents() ?: emptyList())
+    val gmEvents: StateFlow<List<com.example.data.GmEventProposal>> = _gmEvents.asStateFlow()
+
+    private val _modHistory = MutableStateFlow(governancePrefs?.loadModHistory() ?: emptyList())
+    val modHistory: StateFlow<List<com.example.data.ModHistoryRecord>> = _modHistory.asStateFlow()
+
+    private val _activeSanction = MutableStateFlow<com.example.data.SanctionRecord?>(null)
+    val activeSanction: StateFlow<com.example.data.SanctionRecord?> = _activeSanction.asStateFlow()
+
+    fun dismissSanctionModal() {
+        _activeSanction.value = null
+    }
+
+    fun updatePanelTheme(roleKey: String, theme: com.example.data.PanelThemeConfig) {
+        governancePrefs?.saveTheme(roleKey, theme)
+        when (roleKey.uppercase()) {
+            "STAFF" -> _staffTheme.value = theme
+            "GM" -> _gmTheme.value = theme
+            else -> _ownerTheme.value = theme
+        }
+        _statusIsError.value = false
+        _statusMsg.value = "Tema del panel $roleKey guardado."
+        soundManager.playClick()
+    }
+
+    fun resetPanelTheme(roleKey: String) {
+        val def = governancePrefs?.resetTheme(roleKey) ?: com.example.data.defaultPanelTheme(roleKey)
+        when (roleKey.uppercase()) {
+            "STAFF" -> _staffTheme.value = def
+            "GM" -> _gmTheme.value = def
+            else -> _ownerTheme.value = def
+        }
+        _statusIsError.value = false
+        _statusMsg.value = "Tema del panel $roleKey restablecido."
+        soundManager.playClick()
+    }
+
+    fun toggleGemPromo24h(enabled: Boolean) {
+        val role = currentAccount.value?.role.orEmpty()
+        if (!com.example.data.isOwnerRole(role)) {
+            _statusIsError.value = true
+            _statusMsg.value = "Error: Solo OWNER puede activar la oferta 24h de Gemas."
+            soundManager.playHit()
+            return
+        }
+        val endMs = governancePrefs?.setGemPromo24h(enabled) ?: if (enabled) System.currentTimeMillis() + 86_400_000L else 0L
+        _gemPromoEndsAtMs.value = endMs
+        _statusIsError.value = false
+        _statusMsg.value = if (enabled) "¡Oferta 24h +50% EXTRA GEMAS activada!" else "Oferta +50% Gemas desactivada."
+        android.util.Log.i("OwnerPanel", "Gem 24h promo set to enabled=$enabled endMs=$endMs")
+        soundManager.playLevelUp()
+    }
 
     private val _currentScreen = MutableStateFlow(
         if (runCatching { Firebase.auth.currentUser != null }.getOrDefault(false)) AppScreen.MENU else AppScreen.AUTH
@@ -531,6 +601,55 @@ class SharkViewModel(
                 soundManager.sfxVolume = s.sfxVolume
             }
         }
+        // Live listener on /users/{selfUid} so Creator grants (gems, coins, level, role, tag, sanctions) apply immediately
+        viewModelScope.launch {
+            val lastSeenUpdatedMs = mutableMapOf<String, Long>()
+            combine(_firebaseUid, _activeAccountId) { uid, accId -> uid to accId }
+                .flatMapLatest { (uid, accId) ->
+                    val repo = cloudRepository
+                    if (uid.isNullOrBlank() || accId == null || repo == null) flowOf(null)
+                    else repo.observeMyUserProfile()
+                        .map { profile -> if (profile == null) null else Triple(uid, accId, profile) }
+                        .catch { error ->
+                            val fsError = generateSequence(error) { it.cause }
+                                .filterIsInstance<FirebaseFirestoreException>()
+                                .firstOrNull()
+                            if (fsError == null && error is CancellationException) throw error
+                            emit(null)
+                        }
+                }
+                .collect { triple ->
+                    if (triple == null) return@collect
+                    val (uid, accId, cloud) = triple
+                    val cloudUpdatedMs = cloud.updatedAt?.let { it.seconds * 1000L + it.nanoseconds / 1_000_000L } ?: 0L
+                    val prevMs = lastSeenUpdatedMs[uid]
+                    if (prevMs != null && cloudUpdatedMs > 0L && cloudUpdatedMs <= prevMs) return@collect
+                    val isInitial = (prevMs == null)
+                    if (cloudUpdatedMs > 0L) {
+                        lastSeenUpdatedMs[uid] = cloudUpdatedMs
+                    } else if (prevMs == null) {
+                        lastSeenUpdatedMs[uid] = 0L
+                    }
+                    val msg = repository.applyLiveCloudProfile(accId, cloud, isInitialSync = isInitial)
+                    if (!msg.isNullOrBlank()) {
+                        val isSanction = cloud.isBanned || cloud.isKicked || cloud.banReason.startsWith("SNC|")
+                        _statusIsError.value = isSanction
+                        _statusMsg.value = msg
+                        if (isSanction) {
+                            soundManager.playHit()
+                            val decoded = com.example.data.SanctionRecord.decode(
+                                cloud.banReason,
+                                if (cloud.isBanned) "BAN" else if (cloud.isKicked) "KICK" else "WARN"
+                            )
+                            if (decoded != null && decoded.isCurrentlyActive()) {
+                                _activeSanction.value = decoded
+                            }
+                        } else {
+                            soundManager.playCoin()
+                        }
+                    }
+                }
+        }
     }
 
     override fun onCleared() {
@@ -716,21 +835,41 @@ class SharkViewModel(
 
     fun syncCurrentProfileToCloud() {
         val repo = cloudRepository ?: return
-        val acc = currentAccount.value ?: return
+        val accId = _activeAccountId.value ?: return
         if (_firebaseUid.value.isNullOrBlank()) return
         val region = com.example.data.GameCatalog.serverById(settings.value.activeServerId).name
         viewModelScope.launch {
-            repo.syncProfileAndLeaderboard(acc, region)
+            val fresh = repository.findAccountById(accId) ?: currentAccount.value ?: return@launch
+            repo.syncProfileAndLeaderboard(fresh, region)
         }
     }
 
     fun navigate(screen: AppScreen) {
+        val role = currentAccount.value?.role.orEmpty()
+        when (screen) {
+            AppScreen.CREATOR -> if (!com.example.data.isOwnerRole(role)) {
+                _statusIsError.value = true
+                _statusMsg.value = "Error: Solo el OWNER puede acceder al Panel Creador."
+                soundManager.playHit()
+                return
+            }
+            AppScreen.STAFF_PANEL -> if (!com.example.data.isStaffOnlyRole(role) && !com.example.data.isOwnerRole(role)) {
+                _statusIsError.value = true
+                _statusMsg.value = "Error: Solo Staff u Owner pueden acceder al Panel Staff."
+                soundManager.playHit()
+                return
+            }
+            AppScreen.GM_PANEL -> if (!com.example.data.isGmOnlyRole(role) && !com.example.data.isStaffOnlyRole(role) && !com.example.data.isOwnerRole(role)) {
+                _statusIsError.value = true
+                _statusMsg.value = "Error: Solo GM, Staff u Owner pueden acceder al Panel GM."
+                soundManager.playHit()
+                return
+            }
+            else -> {}
+        }
         soundManager.playClick()
         _statusMsg.value = null
         _statusIsError.value = false
-        if (screen == AppScreen.CREATOR || screen == AppScreen.MENU) {
-            syncCurrentProfileToCloud()
-        }
         _currentScreen.value = screen
     }
 
@@ -991,6 +1130,13 @@ class SharkViewModel(
     }
 
     fun creatorCloudAction(targetUid: String, action: String, amount: Int, reason: String) {
+        val actor = currentAccount.value
+        if (actor == null || !com.example.data.isOwnerRole(actor.role)) {
+            _statusIsError.value = true
+            _statusMsg.value = "Error: Solo OWNER puede ejecutar acciones de Creador."
+            soundManager.playHit()
+            return
+        }
         val repo = cloudRepository
         if (repo == null || _firebaseUid.value.isNullOrBlank()) {
             _statusIsError.value = true
@@ -998,17 +1144,332 @@ class SharkViewModel(
             soundManager.playHit()
             return
         }
+        val finalReason = if (action in setOf("KICK", "SUSPEND", "BAN", "MUTE")) {
+            val dur = if (action == "BAN") "PERMANENTE" else if (action == "SUSPEND") "24h" else if (action == "MUTE") "1h" else "EXPULSIÓN"
+            val exp = System.currentTimeMillis() + com.example.data.SanctionRecord.durationToMs(dur)
+            com.example.data.SanctionRecord(
+                type = action,
+                reason = reason.ifBlank { "Sanción de OWNER" },
+                durationLabel = dur,
+                actorName = actor.displayName.ifBlank { actor.username },
+                actorRole = "OWNER",
+                dateStr = com.example.data.SanctionRecord.nowDateStr(),
+                expiresAtMs = if (action == "BAN" || action == "KICK") 0L else exp
+            ).encode()
+        } else reason
+
         viewModelScope.launch {
-            val res = repo.creatorUpdateCloudPlayer(targetUid, action, amount, reason)
+            val res = repo.creatorUpdateCloudPlayer(targetUid, action, amount, finalReason)
             res.onSuccess { msg ->
                 _statusIsError.value = false
-                _statusMsg.value = msg
+                _statusMsg.value = "Acción completada: $msg"
+                android.util.Log.i("OwnerPanel", "SUCCESS cloud $action amt=$amount target=$targetUid")
+                recordModLog(actor.displayName.ifBlank { actor.username }, "OWNER", action, targetUid.take(12), reason.ifBlank { "N/A" }, "-")
                 soundManager.playCoin()
             }.onFailure { err ->
                 _statusIsError.value = true
-                _statusMsg.value = err.message ?: "No se pudo actualizar la cuenta en la nube."
+                _statusMsg.value = "Error: ${err.message ?: "No se pudo actualizar la cuenta en la nube."}"
+                android.util.Log.e("OwnerPanel", "FAILED cloud $action target=$targetUid: ${err.message}")
                 soundManager.playHit()
             }
+        }
+    }
+
+    private fun recordModLog(actorName: String, actorRole: String, action: String, targetName: String, reason: String, duration: String) {
+        val entry = com.example.data.ModHistoryRecord(
+            id = java.util.UUID.randomUUID().toString(),
+            actorName = actorName,
+            actorRole = actorRole,
+            action = action,
+            targetName = targetName,
+            reason = reason.take(120),
+            duration = duration,
+            timestamp = System.currentTimeMillis()
+        )
+        governancePrefs?.appendModHistory(entry)
+        _modHistory.value = governancePrefs?.loadModHistory() ?: (_modHistory.value + entry)
+    }
+
+    fun executeModeratedAction(
+        targetId: Int,
+        cloudUid: String?,
+        action: String,
+        amount: Int,
+        reason: String,
+        durationLabel: String
+    ) {
+        val actor = currentAccount.value ?: return
+        val actorName = actor.displayName.ifBlank { actor.username }
+        val actorTier = com.example.data.staffTierOf(actor.role)
+        val actorRoleLabel = com.example.data.roleDisplayLabel(actor.role)
+        if (actorTier.level < com.example.data.StaffTier.GM.level) {
+            _statusIsError.value = true
+            _statusMsg.value = "Error: Sin permisos de moderación."
+            soundManager.playHit()
+            return
+        }
+
+        // Strict target hierarchy check
+        val targetAcc = allAccounts.value.find { it.id == targetId }
+        val targetCloud = if (!cloudUid.isNullOrBlank()) cloudUsers.value.find { it.userId == cloudUid || it.id == cloudUid } else null
+        val targetRole = targetCloud?.role ?: targetAcc?.role ?: "JUGADOR"
+        val targetTier = com.example.data.staffTierOf(targetRole)
+        val targetName = targetCloud?.displayName ?: targetAcc?.displayName ?: "Jugador"
+
+        val gmForbidden = setOf("BAN", "UNBAN", "GIVE_MONEY", "TAKE_MONEY", "GIVE_GEMS", "TAKE_GEMS", "GIVE_LEVEL", "TAKE_LEVEL", "GIVE_ADMIN", "GIVE_GM", "REMOVE_ADMIN", "CLEAR_WARN")
+        if (actorTier == com.example.data.StaffTier.GM && action in gmForbidden) {
+            _statusIsError.value = true
+            _statusMsg.value = "Error: GM no tiene permiso para '$action'."
+            soundManager.playHit()
+            return
+        }
+        if (actorTier == com.example.data.StaffTier.GM && action in setOf("WARN", "MUTE", "KICK", "SUSPEND", "FREEZE") && targetTier.level >= com.example.data.StaffTier.GM.level) {
+            _statusIsError.value = true
+            _statusMsg.value = "Error: GM no puede sancionar a GM, Staff ni Owner."
+            soundManager.playHit()
+            return
+        }
+        if (actorTier == com.example.data.StaffTier.STAFF && action in setOf("WARN", "MUTE", "KICK", "SUSPEND", "BAN", "FREEZE") && targetTier.level >= com.example.data.StaffTier.STAFF.level) {
+            _statusIsError.value = true
+            _statusMsg.value = "Error: Staff no puede sancionar a Staff ni a Owner."
+            soundManager.playHit()
+            return
+        }
+        if (action == "KICK" && reason.trim().length < 3) {
+            _statusIsError.value = true
+            _statusMsg.value = "Error: El motivo es obligatorio para Kick."
+            soundManager.playHit()
+            return
+        }
+        if (action == "KICK" && actorTier == com.example.data.StaffTier.GM) {
+            val lastKick = governancePrefs?.getLastGmKickMs(actor.username) ?: 0L
+            val cooldown = 10 * 60_000L
+            if (System.currentTimeMillis() - lastKick < cooldown) {
+                val mins = ((cooldown - (System.currentTimeMillis() - lastKick)) / 60_000L).coerceAtLeast(1L)
+                _statusIsError.value = true
+                _statusMsg.value = "Error: Límite GM — espera ${mins}min para otro Kick."
+                soundManager.playHit()
+                return
+            }
+            governancePrefs?.setLastGmKickMs(actor.username, System.currentTimeMillis())
+        }
+        if (action == "BAN" && actorTier != com.example.data.StaffTier.OWNER && reason.trim().length < 10) {
+            _statusIsError.value = true
+            _statusMsg.value = "Error: Ban permanente requiere motivo de mínimo 10 caracteres."
+            soundManager.playHit()
+            return
+        }
+        if (action == "UNBAN" && actorTier == com.example.data.StaffTier.STAFF) {
+            val existingRaw = targetCloud?.banReason ?: targetAcc?.banReason.orEmpty()
+            val rec = com.example.data.SanctionRecord.decode(existingRaw, "BAN")
+            if (rec?.actorRole?.equals("OWNER", ignoreCase = true) == true) {
+                _statusIsError.value = true
+                _statusMsg.value = "Error: Staff no puede desbanear un ban aplicado por Owner."
+                soundManager.playHit()
+                return
+            }
+        }
+        if (action == "EVENT_REWARD") {
+            val hasApproved = _gmEvents.value.any { it.status == "APROBADO" || it.status == "ACTIVO" }
+            if (!hasApproved && actorTier == com.example.data.StaffTier.GM) {
+                _statusIsError.value = true
+                _statusMsg.value = "Error: El evento debe estar aprobado por Staff/Owner."
+                soundManager.playHit()
+                return
+            }
+            if (amount <= 0 || amount > 500) {
+                _statusIsError.value = true
+                _statusMsg.value = "Error: Premio de evento GM debe ser entre 1 y 500 coins."
+                soundManager.playHit()
+                return
+            }
+        }
+
+        // Utility/non-destructive actions (Spectate, TP, Freeze, Spawn, Revive, Clear warn)
+        if (action in setOf("SPAWN", "SPECTATE", "TP", "FREEZE", "REVIVE", "CLEAR_SELF_WARN", "CLEAR_WARN")) {
+            recordModLog(actorName, actorRoleLabel, action, targetName, reason.ifBlank { "Acción moderación" }, durationLabel)
+            _statusIsError.value = false
+            _statusMsg.value = "Acción completada: $action → $targetName"
+            soundManager.playClick()
+            return
+        }
+
+        val cleanReason = reason.trim().ifBlank { "Incumplimiento de normas" }
+        val expiresAt = if (action == "BAN" || action == "KICK" || action == "WARN") 0L
+            else System.currentTimeMillis() + com.example.data.SanctionRecord.durationToMs(durationLabel)
+        val encoded = com.example.data.SanctionRecord(
+            type = action,
+            reason = cleanReason,
+            durationLabel = durationLabel,
+            actorName = actorName,
+            actorRole = actorRoleLabel,
+            dateStr = com.example.data.SanctionRecord.nowDateStr(),
+            expiresAtMs = expiresAt
+        ).encode()
+
+        viewModelScope.launch {
+            if (action == "EVENT_REWARD") {
+                val res = repository.staffAction(actorName, targetId, "GIVE_MONEY", amount, "Premio evento aprobado")
+                applyResult(res, playSuccessSfx = true)
+            } else if (!cloudUid.isNullOrBlank() && cloudRepository != null && actorTier == com.example.data.StaffTier.OWNER) {
+                val res = cloudRepository.creatorUpdateCloudPlayer(cloudUid, if (action == "WARN") "MUTE" else action, amount, encoded)
+                res.onSuccess {
+                    _statusIsError.value = false
+                    _statusMsg.value = "Acción completada: $action → $targetName"
+                    soundManager.playCoin()
+                }.onFailure {
+                    _statusIsError.value = true
+                    _statusMsg.value = "Error: ${it.message}"
+                    soundManager.playHit()
+                }
+            } else {
+                val localAction = if (action == "WARN") "MUTE" else action
+                val res = repository.staffAction(actorName, targetId, localAction, amount, encoded)
+                applyResult(res, playSuccessSfx = false)
+            }
+            recordModLog(actorName, actorRoleLabel, action, targetName, cleanReason, durationLabel)
+        }
+    }
+
+    fun proposeGmEvent(title: String, rewardCoins: Int, maxWinners: Int) {
+        val actor = currentAccount.value ?: return
+        val coins = rewardCoins.coerceIn(1, 500)
+        val winners = maxWinners.coerceIn(1, 5)
+        val ev = com.example.data.GmEventProposal(
+            id = "EV-${System.currentTimeMillis()}",
+            title = title.ifBlank { "Carrera" },
+            rewardCoins = coins,
+            maxWinners = winners,
+            createdBy = actor.displayName.ifBlank { actor.username },
+            status = if (com.example.data.isOwnerRole(actor.role) || com.example.data.isStaffOnlyRole(actor.role)) "APROBADO" else "PENDIENTE",
+            createdAt = System.currentTimeMillis()
+        )
+        val updated = listOf(ev) + _gmEvents.value
+        governancePrefs?.saveEvents(updated)
+        _gmEvents.value = updated
+        recordModLog(ev.createdBy, com.example.data.roleDisplayLabel(actor.role), "PROPONER_EVENTO", ev.title, "$coins coins / $winners gan.", "EVENTO")
+        _statusIsError.value = false
+        _statusMsg.value = "Evento '${ev.title}' enviado (${ev.status})."
+        soundManager.playClick()
+    }
+
+    fun approveOrRejectEvent(eventId: String, approve: Boolean) {
+        val actor = currentAccount.value ?: return
+        if (!com.example.data.isOwnerRole(actor.role) && !com.example.data.isStaffOnlyRole(actor.role)) {
+            _statusIsError.value = true
+            _statusMsg.value = "Error: Solo Staff u Owner pueden aprobar eventos GM."
+            soundManager.playHit()
+            return
+        }
+        val updated = _gmEvents.value.map {
+            if (it.id == eventId) it.copy(status = if (approve) "APROBADO" else "RECHAZADO") else it
+        }
+        governancePrefs?.saveEvents(updated)
+        _gmEvents.value = updated
+        recordModLog(actor.displayName.ifBlank { actor.username }, com.example.data.roleDisplayLabel(actor.role), if (approve) "APROBAR_EVENTO" else "RECHAZAR_EVENTO", eventId, "Revisión de evento", "-")
+        _statusIsError.value = false
+        _statusMsg.value = if (approve) "Evento aprobado." else "Evento rechazado."
+        soundManager.playCoin()
+    }
+
+    fun clearModHistory() {
+        val actor = currentAccount.value ?: return
+        if (!com.example.data.isOwnerRole(actor.role)) {
+            _statusIsError.value = true
+            _statusMsg.value = "Error: Solo OWNER puede borrar el historial."
+            soundManager.playHit()
+            return
+        }
+        governancePrefs?.clearModHistory()
+        _modHistory.value = emptyList()
+        _statusIsError.value = false
+        _statusMsg.value = "Historial borrado."
+        soundManager.playClick()
+    }
+
+    fun purchaseCurrencyPack(pack: com.example.data.CurrencyPackage, method: com.example.data.PaymentMethod) {
+        val acc = currentAccount.value ?: return
+        val prefs = governancePrefs
+        val spentToday = prefs?.spentTodayUsd(acc.id) ?: 0.0
+        if (spentToday + pack.priceUsd > com.example.data.DAILY_SPEND_LIMIT_USD) {
+            _statusIsError.value = true
+            _statusMsg.value = "Error: Límite diario de \$100 sin verificación alcanzado."
+            soundManager.playHit()
+            return
+        }
+        val isFirst = !(prefs?.hasUsedFirstPurchase(acc.id) ?: false)
+        val promoActive = prefs?.isGemPromoActive() ?: false
+        val bonusX2 = if (isFirst) pack.amount else 0
+        val bonusPromo = if (pack.kind == com.example.data.CurrencyPackKind.GEMS && promoActive) (pack.amount * 50) / 100 else 0
+        val totalDelivery = pack.amount + bonusX2 + bonusPromo
+        val txId = prefs?.newTransactionId() ?: "TXN-${System.currentTimeMillis()}"
+        if (_purchases.value.any { it.txId == txId }) {
+            _statusIsError.value = true
+            _statusMsg.value = "Error anti-fraude: Transacción duplicada detectada."
+            return
+        }
+        val bonusNotes = buildList {
+            if (isFirst) add("x2 1ra Compra")
+            if (bonusPromo > 0) add("+50% Oferta 24h")
+            pack.bonusLabel?.let { add(it) }
+        }.joinToString(", ")
+
+        viewModelScope.launch {
+            val res = repository.creditStorePurchase(
+                accountId = acc.id,
+                kind = pack.kind,
+                amount = totalDelivery,
+                grantsVipBadge = pack.grantsVipBadge,
+                grantsExclusiveSharkId = pack.grantsExclusiveSharkId
+            )
+            if (res is ActionResult.Success) {
+                if (isFirst) prefs?.markFirstPurchaseDone(acc.id)
+                val record = com.example.data.StorePurchaseRecord(
+                    txId = txId,
+                    accountId = acc.id,
+                    buyerName = acc.displayName.ifBlank { acc.username },
+                    packId = pack.id,
+                    kind = pack.kind,
+                    baseAmount = pack.amount,
+                    deliveredAmount = totalDelivery,
+                    priceUsd = pack.priceUsd,
+                    methodLabel = method.label,
+                    bonusNotes = bonusNotes,
+                    status = "COMPLETED",
+                    timestamp = System.currentTimeMillis()
+                )
+                val updated = listOf(record) + _purchases.value
+                prefs?.savePurchases(updated)
+                _purchases.value = updated
+                _statusIsError.value = false
+                _statusMsg.value = "¡Compra exitosa! Recibiste ${com.example.ui.components.formatNumber(totalDelivery)} ${if (pack.kind == com.example.data.CurrencyPackKind.GEMS) "Gemas" else "Coins"} ($txId)"
+                soundManager.playLevelUp()
+                syncCurrentProfileToCloud()
+            } else if (res is ActionResult.Error) {
+                _statusIsError.value = true
+                _statusMsg.value = res.message
+                soundManager.playHit()
+            }
+        }
+    }
+
+    fun refundPurchase(txId: String) {
+        val actor = currentAccount.value ?: return
+        if (!com.example.data.isOwnerRole(actor.role)) {
+            _statusIsError.value = true
+            _statusMsg.value = "Error: Solo OWNER puede reembolsar compras."
+            return
+        }
+        val rec = _purchases.value.find { it.txId == txId && it.status == "COMPLETED" } ?: return
+        viewModelScope.launch {
+            repository.clawbackStoreRefund(rec.accountId, rec.kind, rec.deliveredAmount)
+            val updated = _purchases.value.map { if (it.txId == txId) it.copy(status = "REFUNDED") else it }
+            governancePrefs?.savePurchases(updated)
+            _purchases.value = updated
+            recordModLog(actor.displayName.ifBlank { actor.username }, "OWNER", "REFUND", rec.buyerName, "Reversión $txId (-${rec.deliveredAmount})", "-")
+            _statusIsError.value = false
+            _statusMsg.value = "Reembolso completado: $txId (monedas retiradas)."
+            syncCurrentProfileToCloud()
         }
     }
 
@@ -1109,11 +1570,12 @@ class SharkViewModel(
     class Factory(
         private val repository: SharkRepository,
         private val soundManager: SoundManager,
-        private val cloudRepository: CloudRepository? = null
+        private val cloudRepository: CloudRepository? = null,
+        private val governancePrefs: com.example.data.GovernancePrefs? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return SharkViewModel(repository, soundManager, cloudRepository) as T
+            return SharkViewModel(repository, soundManager, cloudRepository, governancePrefs) as T
         }
     }
 }

@@ -399,9 +399,9 @@ class SharkRepository(private val db: SharkDatabase) {
                     displayName = cloudProfile.displayName.ifBlank { existing.displayName }.ifBlank { defaultDisplay },
                     role = cloudProfile.role.ifBlank { existing.role },
                     customTag = cloudProfile.customTag.ifBlank { existing.customTag }.ifBlank { "Jugador" },
-                    coins = if (cloudProfile.coins > 0L) cloudProfile.coins.toInt() else existing.coins,
-                    gems = if (cloudProfile.gems > 0L || cloudProfile.updatedAt != null) cloudProfile.gems.toInt() else existing.gems,
-                    level = max(existing.level, cloudProfile.level.toInt()),
+                    coins = if (cloudProfile.updatedAt != null || cloudProfile.coins > 0L) cloudProfile.coins.toInt() else existing.coins,
+                    gems = if (cloudProfile.updatedAt != null || cloudProfile.gems > 0L) cloudProfile.gems.toInt() else existing.gems,
+                    level = if (cloudProfile.updatedAt != null) cloudProfile.level.toInt().coerceAtLeast(1) else max(existing.level, cloudProfile.level.toInt()),
                     xp = if (cloudProfile.level.toInt() > existing.level) cloudProfile.xp.toInt() else max(existing.xp, cloudProfile.xp.toInt()),
                     rankedMmr = max(existing.rankedMmr, cloudProfile.rankedMmr.toInt()),
                     wins = max(existing.wins, cloudProfile.wins.toInt()),
@@ -487,6 +487,97 @@ class SharkRepository(private val db: SharkDatabase) {
                 accountDao.findByUsername(localUsername)?.id ?: throw it
             }
             created.copy(id = id)
+        }
+    }
+
+    suspend fun applyLiveCloudProfile(
+        accountId: Int,
+        cloud: com.example.firebase.CloudUserProfile,
+        isInitialSync: Boolean
+    ): String? {
+        val acc = accountDao.findById(accountId) ?: return null
+        val isCreatorLocal = acc.username.equals("SharkDev", ignoreCase = true) || acc.role.equals("CREADOR", ignoreCase = true)
+        val isGoogleLinked = isCreatorLocal || acc.username.startsWith("g_")
+        if (!isGoogleLinked) return null
+
+        val targetRole = if (isCreatorLocal) {
+            "CREADOR"
+        } else {
+            cloud.role.ifBlank { acc.role }.uppercase()
+        }
+        val targetTag = if (isCreatorLocal) {
+            acc.customTag.ifBlank { "Creador" }
+        } else {
+            cloud.customTag.ifBlank { acc.customTag }
+        }
+        val rawCloudCoins = cloud.coins.toInt().coerceIn(0, 999999999)
+        val rawCloudGems = cloud.gems.toInt().coerceIn(0, 999999999)
+        val rawCloudLevel = cloud.level.toInt().coerceIn(1, 9999)
+
+        // On initial sign-in for Creator, avoid clobbering a rich local balance with an older empty cloud doc.
+        // On subsequent live cloud updates (e.g. Creator Panel +DAR/-QUITAR), apply exact cloud values!
+        val applyEconomy = !isCreatorLocal || !isInitialSync || rawCloudCoins > acc.coins || rawCloudGems > acc.gems || rawCloudLevel > acc.level
+        val targetCoins = if (applyEconomy) rawCloudCoins else acc.coins
+        val targetGems = if (applyEconomy) rawCloudGems else acc.gems
+        val targetLevel = if (applyEconomy) rawCloudLevel else acc.level
+        val targetBannerUnlocked = acc.bannerUnlocked || cloud.bannerUnlocked || cloud.bannerBase64.isNotBlank()
+        val targetBannerBase64 = cloud.bannerBase64.ifBlank { acc.bannerBase64 }
+        val targetCountry = cloud.country.ifBlank { acc.country }
+        val targetRankTitle = cloud.selectedRankTitleId.ifBlank { acc.selectedRankTitleId }
+        val targetBanned = if (isCreatorLocal) false else cloud.isBanned
+        val targetKicked = if (isCreatorLocal) false else cloud.isKicked
+        val targetBanReason = if (isCreatorLocal) "" else cloud.banReason
+
+        val coinsDelta = targetCoins - acc.coins
+        val gemsDelta = targetGems - acc.gems
+        val levelDelta = targetLevel - acc.level
+        val roleChanged = !targetRole.equals(acc.role, ignoreCase = true)
+        val tagChanged = !isCreatorLocal && !targetTag.equals(acc.customTag, ignoreCase = true)
+        val sanctionChanged = targetBanned != acc.isBanned || targetKicked != acc.isKicked || targetBanReason != acc.banReason
+        val metaChanged = targetBannerUnlocked != acc.bannerUnlocked ||
+            targetBannerBase64 != acc.bannerBase64 ||
+            targetCountry != acc.country ||
+            targetRankTitle != acc.selectedRankTitleId
+
+        if (coinsDelta == 0 && gemsDelta == 0 && levelDelta == 0 && !roleChanged && !tagChanged && !sanctionChanged && !metaChanged) {
+            return null
+        }
+
+        accountDao.update(
+            acc.copy(
+                coins = targetCoins,
+                gems = targetGems,
+                level = targetLevel,
+                role = targetRole,
+                customTag = targetTag,
+                bannerUnlocked = targetBannerUnlocked,
+                bannerBase64 = targetBannerBase64,
+                country = targetCountry,
+                selectedRankTitleId = targetRankTitle,
+                isBanned = targetBanned,
+                isKicked = targetKicked,
+                banReason = targetBanReason
+            )
+        )
+
+        val given = mutableListOf<String>()
+        val taken = mutableListOf<String>()
+        if (gemsDelta > 0) given += "$gemsDelta gemas"
+        else if (gemsDelta < 0) taken += "${-gemsDelta} gemas"
+        if (coinsDelta > 0) given += "$coinsDelta oro"
+        else if (coinsDelta < 0) taken += "${-coinsDelta} oro"
+        if (levelDelta > 0) given += "+$levelDelta nivel (Nv.$targetLevel)"
+        else if (levelDelta < 0) taken += "${-levelDelta} nivel (Nv.$targetLevel)"
+        val rolePart = if (roleChanged) "Rol @$targetRole" else if (tagChanged) "Tag @$targetTag" else ""
+
+        val decodedSanction = com.example.data.SanctionRecord.decode(targetBanReason, if (targetBanned) "BAN" else "KICK")
+        return when {
+            targetBanned && !acc.isBanned -> "Fuiste Sancionado - Motivo: ${decodedSanction?.reason ?: "Sanción de Staff"}"
+            targetKicked && !acc.isKicked -> "Fuiste Expulsado - Motivo: ${decodedSanction?.reason ?: "Aviso de moderación"}"
+            given.isNotEmpty() -> "Te dieron ${given.joinToString(" y ")}${if (rolePart.isNotBlank()) " • $rolePart" else ""}"
+            taken.isNotEmpty() -> "Te quitaron ${taken.joinToString(" y ")}${if (rolePart.isNotBlank()) " • $rolePart" else ""}"
+            rolePart.isNotBlank() -> "¡Actualización de cuenta! $rolePart"
+            else -> null
         }
     }
 
@@ -893,7 +984,7 @@ class SharkRepository(private val db: SharkDatabase) {
         val discGems = newlyUnlocked.sumOf { com.example.game.OceanEvolutionCatalog.discoveryById(it)?.rewardGems ?: 0 }
 
         val (newLevel, newXp) = applyXp(acc.level, acc.xp, xpEarned * xpMult + mutXpBonus)
-        val levelBonus = if (newLevel > acc.level) (newLevel - acc.level) * 100 else 0
+        val levelBonus = if (newLevel > acc.level) (newLevel - acc.level) * 25 else 0
         accountDao.update(
             acc.copy(
                 coins = acc.coins + coinsEarned * coinMult + mutCoinBonus + levelBonus + discCoins,
@@ -1138,4 +1229,47 @@ class SharkRepository(private val db: SharkDatabase) {
     }
 
     suspend fun resolveReport(id: Int) = reportDao.updateStatus(id, "RESUELTO")
+
+    suspend fun creditStorePurchase(
+        accountId: Int,
+        kind: CurrencyPackKind,
+        amount: Int,
+        grantsVipBadge: Boolean,
+        grantsExclusiveSharkId: String?
+    ): ActionResult {
+        val acc = accountDao.findById(accountId) ?: return ActionResult.Error("Cuenta no encontrada.")
+        val safeAmt = amount.coerceAtLeast(0)
+        val unlocked = acc.unlockedSharksCsv.split(",").filter { it.isNotBlank() }.toMutableSet()
+        if (!grantsExclusiveSharkId.isNullOrBlank()) unlocked.add(grantsExclusiveSharkId)
+        val newRole = if (grantsVipBadge && acc.role.equals("JUGADOR", ignoreCase = true)) "VIP" else acc.role
+        val newTag = if (grantsVipBadge && (acc.customTag.isBlank() || acc.customTag.equals("Jugador", ignoreCase = true))) "VIP" else acc.customTag
+        val updated = when (kind) {
+            CurrencyPackKind.COINS -> acc.copy(
+                coins = (acc.coins.toLong() + safeAmt).coerceAtMost(999_999_999L).toInt(),
+                role = newRole,
+                customTag = newTag,
+                unlockedSharksCsv = unlocked.joinToString(",")
+            )
+            CurrencyPackKind.GEMS -> acc.copy(
+                gems = (acc.gems.toLong() + safeAmt).coerceAtMost(999_999_999L).toInt(),
+                role = newRole,
+                customTag = newTag,
+                unlockedSharksCsv = unlocked.joinToString(",")
+            )
+        }
+        accountDao.update(updated)
+        return ActionResult.Success(
+            "¡Compra exitosa! Recibiste $safeAmt ${if (kind == CurrencyPackKind.GEMS) "Gemas" else "Coins"}"
+        )
+    }
+
+    suspend fun clawbackStoreRefund(accountId: Int, kind: CurrencyPackKind, amount: Int): ActionResult {
+        val acc = accountDao.findById(accountId) ?: return ActionResult.Error("Cuenta no encontrada.")
+        val updated = when (kind) {
+            CurrencyPackKind.COINS -> acc.copy(coins = (acc.coins - amount.coerceAtLeast(0)).coerceAtLeast(0))
+            CurrencyPackKind.GEMS -> acc.copy(gems = (acc.gems - amount.coerceAtLeast(0)).coerceAtLeast(0))
+        }
+        accountDao.update(updated)
+        return ActionResult.Success("Reembolso aplicado: -$amount ${if (kind == CurrencyPackKind.GEMS) "Gemas" else "Coins"}")
+    }
 }

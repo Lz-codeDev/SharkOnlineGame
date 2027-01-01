@@ -50,7 +50,12 @@ class MainActivity : ComponentActivity() {
         setContent {
             SharkOnlineTheme {
                 val vm: SharkViewModel = viewModel(
-                    factory = SharkViewModel.Factory(app.repository, app.soundManager, app.cloudRepository)
+                    factory = SharkViewModel.Factory(
+                        app.repository,
+                        app.soundManager,
+                        app.cloudRepository,
+                        com.example.data.GovernancePrefs(app)
+                    )
                 )
                 activeVm = vm
                 SharkOnlineApp(vm)
@@ -123,6 +128,14 @@ private fun SharkOnlineApp(vm: SharkViewModel) {
     val roomPlayers by vm.activeRoomPlayers.collectAsStateWithLifecycle()
     val statusMsg by vm.statusMsg.collectAsStateWithLifecycle()
     val statusIsError by vm.statusIsError.collectAsStateWithLifecycle()
+    val ownerTheme by vm.ownerTheme.collectAsStateWithLifecycle()
+    val staffTheme by vm.staffTheme.collectAsStateWithLifecycle()
+    val gmTheme by vm.gmTheme.collectAsStateWithLifecycle()
+    val gemPromoEndsAtMs by vm.gemPromoEndsAtMs.collectAsStateWithLifecycle()
+    val purchases by vm.purchases.collectAsStateWithLifecycle()
+    val gmEvents by vm.gmEvents.collectAsStateWithLifecycle()
+    val modHistory by vm.modHistory.collectAsStateWithLifecycle()
+    val activeSanction by vm.activeSanction.collectAsStateWithLifecycle()
 
     val mergedRooms = androidx.compose.runtime.remember(rooms, cloudRooms) {
         val cloudAsEntities = cloudRooms.mapIndexed { idx, cr ->
@@ -196,6 +209,8 @@ private fun SharkOnlineApp(vm: SharkViewModel) {
                 onOpenChat = { vm.navigate(AppScreen.CHAT) },
                 onOpenSettings = { vm.navigate(AppScreen.SETTINGS) },
                 onOpenCreatorPanel = { vm.navigate(AppScreen.CREATOR) },
+                onOpenStaffPanel = { vm.navigate(AppScreen.STAFF_PANEL) },
+                onOpenGmPanel = { vm.navigate(AppScreen.GM_PANEL) },
                 onOpenAuth = { vm.navigate(AppScreen.AUTH) },
                 onOpenLab = { vm.navigate(AppScreen.LAB) },
                 onUpdateDisplayName = vm::updateDisplayName,
@@ -261,6 +276,14 @@ private fun SharkOnlineApp(vm: SharkViewModel) {
                 onUpgradeShark = vm::upgradeShark,
                 onBuyCosmetic = vm::buyCosmetic,
                 onOpenLab = { vm.navigate(AppScreen.LAB) },
+                firstPurchaseAvailable = purchases.none { it.accountId == activeAccount.id && it.status == "COMPLETED" },
+                gemPromoActive = gemPromoEndsAtMs > System.currentTimeMillis(),
+                gemPromoEndsAtMs = gemPromoEndsAtMs,
+                spentTodayUsd = purchases.filter {
+                    it.accountId == activeAccount.id && it.status == "COMPLETED" && it.timestamp >= System.currentTimeMillis() - 86_400_000L
+                }.sumOf { it.priceUsd },
+                myPurchases = purchases.filter { it.accountId == activeAccount.id },
+                onPurchaseCurrencyPack = vm::purchaseCurrencyPack,
                 onBack = { vm.navigate(AppScreen.MENU) }
             )
             AppScreen.LAB -> MarineLabScreen(
@@ -430,6 +453,48 @@ private fun SharkOnlineApp(vm: SharkViewModel) {
                 cloudLeaderboard = cloudLeaderboard,
                 onCloudStaffAction = vm::creatorCloudAction,
                 onViewProfile = vm::openViewedProfile,
+                themeConfig = ownerTheme,
+                gemPromoActive = gemPromoEndsAtMs > System.currentTimeMillis(),
+                purchases = purchases,
+                gmEvents = gmEvents,
+                modHistory = modHistory,
+                onUpdateTheme = { vm.updatePanelTheme("OWNER", it) },
+                onResetTheme = { vm.resetPanelTheme("OWNER") },
+                onToggleGemPromo24h = vm::toggleGemPromo24h,
+                onRefundPurchase = vm::refundPurchase,
+                onApproveOrRejectEvent = vm::approveOrRejectEvent,
+                onClearModHistory = vm::clearModHistory,
+                onBack = { vm.navigate(AppScreen.MENU) }
+            )
+            AppScreen.GM_PANEL -> com.example.ui.screens.GmPanelScreen(
+                currentAccount = activeAccount,
+                themeConfig = gmTheme,
+                accounts = allAccounts,
+                cloudUsers = cloudUsers,
+                cloudLeaderboard = cloudLeaderboard,
+                gmEvents = gmEvents,
+                statusMessage = statusMsg,
+                statusIsError = statusIsError,
+                onExecuteAction = vm::executeModeratedAction,
+                onProposeEvent = vm::proposeGmEvent,
+                onUpdateTheme = { vm.updatePanelTheme("GM", it) },
+                onResetTheme = { vm.resetPanelTheme("GM") },
+                onBack = { vm.navigate(AppScreen.MENU) }
+            )
+            AppScreen.STAFF_PANEL -> com.example.ui.screens.StaffPanelScreen(
+                currentAccount = activeAccount,
+                themeConfig = staffTheme,
+                accounts = allAccounts,
+                cloudUsers = cloudUsers,
+                cloudLeaderboard = cloudLeaderboard,
+                gmEvents = gmEvents,
+                modHistory = modHistory,
+                statusMessage = statusMsg,
+                statusIsError = statusIsError,
+                onExecuteAction = vm::executeModeratedAction,
+                onApproveOrRejectEvent = vm::approveOrRejectEvent,
+                onUpdateTheme = { vm.updatePanelTheme("STAFF", it) },
+                onResetTheme = { vm.resetPanelTheme("STAFF") },
                 onBack = { vm.navigate(AppScreen.MENU) }
             )
             AppScreen.AUTH -> AuthScreen(
@@ -517,6 +582,18 @@ private fun SharkOnlineApp(vm: SharkViewModel) {
             } else null,
             maskedEmailOverride = viewed.maskedEmail,
             onDismiss = vm::closeViewedProfile
+        )
+    }
+
+    // Global Big Sanction Modal (Mute, Warn, Kick, Suspend, Ban)
+    val sanction = activeSanction ?: if (activeAccount.isBanned && !com.example.data.isOwnerRole(activeAccount.role)) {
+        com.example.data.SanctionRecord.decode(activeAccount.banReason, "BAN")
+    } else null
+    if (sanction != null) {
+        com.example.ui.components.SanctionOverlayModal(
+            record = sanction,
+            isBlockingBan = activeAccount.isBanned && !com.example.data.isOwnerRole(activeAccount.role),
+            onDismiss = vm::dismissSanctionModal
         )
     }
 }

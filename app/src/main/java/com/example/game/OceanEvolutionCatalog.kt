@@ -346,14 +346,14 @@ object OceanEvolutionCatalog {
     )
 
     val discoveries: List<OceanDiscoverySpec> = listOf(
-        OceanDiscoverySpec("disc_cave_coral", "Cueva del Tesoro Coral", "Coral Treasure Cave", "Entra a una cueva secreta y abre su cofre.", "Enter a secret cave & claim its chest.", "🗝️", Color(0xFFFFD54F), 220, 2),
-        OceanDiscoverySpec("disc_current_ride", "Corriente Oceánica", "Ocean Current", "Navega dentro de una fuerte corriente marina.", "Ride through a strong marine current.", "🌊", Color(0xFF00E5FF), 120, 0),
-        OceanDiscoverySpec("disc_whirlpool", "Vórtice Abisal", "Abyss Whirlpool", "Sobrevive a la succión de un remolino marino.", "Survive the pull of a sea whirlpool.", "🌀", Color(0xFF7C4DFF), 180, 1),
-        OceanDiscoverySpec("disc_volcano", "Erupción Submarina", "Submarine Eruption", "Acércate a un volcán activo en erupción.", "Approach an active erupting volcano.", "🌋", Color(0xFFFF5722), 200, 1),
-        OceanDiscoverySpec("disc_geyser", "Géiser de Burbujas", "Bubble Geyser", "Impúlsate con una columna ascendente de burbujas.", "Boost inside an ascending bubble vent.", "🫧", Color(0xFF80D8FF), 120, 0),
-        OceanDiscoverySpec("disc_jelly_field", "Picadura de Medusa", "Jellyfish Sting", "Sobrevive al encuentro con una medusa bioluminiscente.", "Survive a glowing jellyfish encounter.", "🪼", Color(0xFFEA80FC), 140, 0),
-        OceanDiscoverySpec("disc_barrels", "Saqueador de Barriles", "Barrel Breaker", "Destruye barriles y cajas flotantes en el océano.", "Destroy drifting barrels and crates.", "🪵", Color(0xFFFFB74D), 150, 1),
-        OceanDiscoverySpec("disc_storm_witness", "Tormenta Eléctrica", "Ocean Storm", "Sobrevive a una tormenta marina con relámpagos.", "Brave an ocean storm with lightning.", "⛈️", Color(0xFF90CAF9), 180, 1)
+        OceanDiscoverySpec("disc_cave_coral", "Cueva del Tesoro Coral", "Coral Treasure Cave", "Entra a una cueva secreta y abre su cofre.", "Enter a secret cave & claim its chest.", "🗝️", Color(0xFFFFD54F), 50, 1),
+        OceanDiscoverySpec("disc_current_ride", "Corriente Oceánica", "Ocean Current", "Navega dentro de una fuerte corriente marina.", "Ride through a strong marine current.", "🌊", Color(0xFF00E5FF), 25, 0),
+        OceanDiscoverySpec("disc_whirlpool", "Vórtice Abisal", "Abyss Whirlpool", "Sobrevive a la succión de un remolino marino.", "Survive the pull of a sea whirlpool.", "🌀", Color(0xFF7C4DFF), 35, 0),
+        OceanDiscoverySpec("disc_volcano", "Erupción Submarina", "Submarine Eruption", "Acércate a un volcán activo en erupción.", "Approach an active erupting volcano.", "🌋", Color(0xFFFF5722), 45, 0),
+        OceanDiscoverySpec("disc_geyser", "Géiser de Burbujas", "Bubble Geyser", "Impúlsate con una columna ascendente de burbujas.", "Boost inside an ascending bubble vent.", "🫧", Color(0xFF80D8FF), 25, 0),
+        OceanDiscoverySpec("disc_jelly_field", "Picadura de Medusa", "Jellyfish Sting", "Sobrevive al encuentro con una medusa bioluminiscente.", "Survive a glowing jellyfish encounter.", "🪼", Color(0xFFEA80FC), 30, 0),
+        OceanDiscoverySpec("disc_barrels", "Saqueador de Barriles", "Barrel Breaker", "Destruye barriles y cajas flotantes en el océano.", "Destroy drifting barrels and crates.", "🪵", Color(0xFFFFB74D), 35, 0),
+        OceanDiscoverySpec("disc_storm_witness", "Tormenta Eléctrica", "Ocean Storm", "Sobrevive a una tormenta marina con relámpagos.", "Brave an ocean storm with lightning.", "⛈️", Color(0xFF90CAF9), 40, 0)
     )
 
     fun mutationById(id: String): MutationSpec =

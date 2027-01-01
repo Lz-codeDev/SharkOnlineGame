@@ -5,6 +5,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -127,12 +128,24 @@ fun CreatorPanelScreen(
     cloudLeaderboard: List<com.example.firebase.CloudLeaderboardEntry> = emptyList(),
     onCloudStaffAction: (targetUid: String, action: String, amount: Int, reason: String) -> Unit = { _, _, _, _ -> },
     onViewProfile: (account: AccountEntity, friendKey: String, maskedEmail: String?) -> Unit = { _, _, _ -> },
+    themeConfig: com.example.data.PanelThemeConfig = com.example.data.defaultPanelTheme("OWNER"),
+    gemPromoActive: Boolean = false,
+    purchases: List<com.example.data.StorePurchaseRecord> = emptyList(),
+    gmEvents: List<com.example.data.GmEventProposal> = emptyList(),
+    modHistory: List<com.example.data.ModHistoryRecord> = emptyList(),
+    onUpdateTheme: (com.example.data.PanelThemeConfig) -> Unit = {},
+    onResetTheme: () -> Unit = {},
+    onToggleGemPromo24h: (Boolean) -> Unit = {},
+    onRefundPurchase: (String) -> Unit = {},
+    onApproveOrRejectEvent: (String, Boolean) -> Unit = { _, _ -> },
+    onClearModHistory: () -> Unit = {},
     onBack: () -> Unit
 ) {
     BackHandler { onBack() }
     val lang = settings.language
-    val isStaff = com.example.ui.components.isPrivilegedRole(currentAccount.role)
+    val isStaff = com.example.data.isOwnerRole(currentAccount.role)
     val server = GameCatalog.serverById(settings.activeServerId)
+    var localActionFeedback by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
 
     Box(modifier = Modifier.fillMaxSize()) {
         Image(
@@ -144,7 +157,14 @@ fun CreatorPanelScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xDA021322))
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            themeConfig.bgColor.copy(alpha = themeConfig.opacity),
+                            Color(0xEE021322)
+                        )
+                    )
+                )
         )
 
         if (!isStaff) {
@@ -242,7 +262,7 @@ fun CreatorPanelScreen(
                             customTag = cu.customTag.ifBlank { if (isSelf) currentAccount.customTag else "" },
                             coins = if (isSelf) currentAccount.coins else cu.coins.toInt(),
                             gems = if (isSelf) currentAccount.gems else cu.gems.toInt(),
-                            level = maxOf(cu.level.toInt().coerceAtLeast(1), if (isSelf) currentAccount.level else 1),
+                            level = if (isSelf) currentAccount.level.coerceAtLeast(1) else cu.level.toInt().coerceAtLeast(1),
                             xp = maxOf(cu.xp.toInt(), if (isSelf) currentAccount.xp else 0),
                             rankedMmr = maxOf(cu.rankedMmr.toInt(), if (isSelf) currentAccount.rankedMmr else 0),
                             wins = maxOf(cu.wins.toInt(), if (isSelf) currentAccount.wins else 0),
@@ -291,7 +311,7 @@ fun CreatorPanelScreen(
                             customTag = lb.customTag.ifBlank { if (isSelf) currentAccount.customTag else "" },
                             coins = if (isSelf) currentAccount.coins else 0,
                             gems = if (isSelf) currentAccount.gems else 0,
-                            level = maxOf(lb.level.toInt().coerceAtLeast(1), if (isSelf) currentAccount.level else 1),
+                            level = if (isSelf) currentAccount.level.coerceAtLeast(1) else lb.level.toInt().coerceAtLeast(1),
                             xp = if (isSelf) currentAccount.xp else 0,
                             rankedMmr = maxOf(lb.rankedMmr.toInt(), if (isSelf) currentAccount.rankedMmr else 0),
                             wins = maxOf(lb.wins.toInt(), if (isSelf) currentAccount.wins else 0),
@@ -380,29 +400,56 @@ fun CreatorPanelScreen(
                     modifier = Modifier.weight(1f)
                 ) {
                     BackPillButton(text = if (lang == "EN") "MENU" else "MENÚ", onClick = onBack)
-                    Icon(Icons.Rounded.AdminPanelSettings, contentDescription = null, tint = SharkCyan, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Rounded.AdminPanelSettings, contentDescription = null, tint = themeConfig.accentColor, modifier = Modifier.size(20.dp))
                     Text(
-                        if (lang == "EN") "CREATOR PANEL" else "PANEL CREADOR",
-                        color = SharkCyan,
+                        themeConfig.titleText.ifBlank { if (lang == "EN") "CREATOR PANEL" else "PANEL CREADOR" },
+                        color = themeConfig.accentColor,
                         fontFamily = SharkDisplayFont,
                         fontSize = 14.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (!statusMessage.isNullOrBlank()) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    val activeMsg = localActionFeedback?.first ?: statusMessage
+                    val activeIsErr = localActionFeedback?.second ?: statusIsError
+                    if (!activeMsg.isNullOrBlank()) {
                         Text(
-                            statusMessage,
-                            color = SharkEmerald,
+                            activeMsg,
+                            color = if (activeIsErr) SharkRuby else SharkEmerald,
                             fontFamily = SharkHeadingFont,
-                            fontSize = 9.5.sp,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xCC06281A))
+                                .background(if (activeIsErr) Color(0xCC3B0A10) else Color(0xCC06281A))
+                                .border(1.dp, if (activeIsErr) SharkRuby else SharkEmerald, RoundedCornerShape(8.dp))
                                 .padding(horizontal = 7.dp, vertical = 3.dp)
+                        )
+                    }
+                    // 24h +50% Gems Promo Toggle (OWNER only)
+                    Box(
+                        modifier = Modifier
+                            .height(34.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (gemPromoActive) Color(0xFF7B1FA2) else Color(0xCC052338))
+                            .border(1.2.dp, if (gemPromoActive) SharkGold else themeConfig.accentColor.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                            .clickable {
+                                onToggleGemPromo24h(!gemPromoActive)
+                                localActionFeedback = (if (!gemPromoActive) "Oferta 24h +50% Gemas ACTIVADA" else "Oferta +50% Gemas desactivada") to false
+                            }
+                            .padding(horizontal = 8.dp)
+                            .testTag("owner_toggle_gem_promo"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            if (gemPromoActive) "🔥 +50% GEM ON" else "+50% GEM 24H",
+                            color = if (gemPromoActive) SharkGold else Color.White,
+                            fontSize = 8.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1
                         )
                     }
                     Row(
@@ -418,7 +465,7 @@ fun CreatorPanelScreen(
                         Text(
                             "${server.name} | ${unifiedPlayers.count { it.acc.status == "ONLINE" }} ONLINE",
                             color = Color.White,
-                            fontSize = 9.5.sp,
+                            fontSize = 9.sp,
                             maxLines = 1
                         )
                     }
@@ -722,25 +769,40 @@ fun CreatorPanelScreen(
                         .border(1.8.dp, Brush.verticalGradient(listOf(SharkCyan, Color(0x880098D4), SharkCyan.copy(alpha = 0.7f))), RoundedCornerShape(14.dp))
                         .padding(10.dp)
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                    ) {
                         listOf(
                             "PLAYERS" to (if (lang == "EN") "PLAYERS" else "JUG."),
-                            "SERVERS" to (if (lang == "EN") "SERVERS" else "SERV."),
-                            "REPORTS" to (if (lang == "EN") "REPORTS" else "REP."),
+                            "SERVERS" to "SERV.",
+                            "REPORTS" to "REP.",
                             "BROADCAST" to "CHAT",
-                            "UPDATE" to "UPD"
+                            "UPDATE" to "UPD",
+                            "PURCHASES" to "COMPRAS",
+                            "EVENTS" to "EVENTOS",
+                            "HISTORY" to "HIST.",
+                            "THEME" to "TEMA"
                         ).forEach { (id, label) ->
                             val active = centerTab == id
                             Box(
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .height(28.dp)
+                                    .height(30.dp)
                                     .clip(RoundedCornerShape(7.dp))
-                                    .background(if (active) SharkCyan else Color(0xFF07233B))
-                                    .clickable { centerTab = id },
+                                    .background(if (active) themeConfig.accentColor else Color(0xFF07233B))
+                                    .clickable { centerTab = id }
+                                    .padding(horizontal = 8.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(label, color = if (active) Color(0xFF021426) else Color.White, fontSize = 8.5.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    label,
+                                    color = if (active) Color(0xFF021426) else Color.White,
+                                    fontSize = 8.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1
+                                )
                             }
                         }
                     }
@@ -1024,6 +1086,134 @@ fun CreatorPanelScreen(
                                 )
                             }
                         }
+                        "PURCHASES" -> {
+                            Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Text("HISTORIAL DE COMPRAS (${purchases.size})", color = themeConfig.accentColor, fontFamily = SharkDisplayFont, fontSize = 11.5.sp)
+                                if (purchases.isEmpty()) {
+                                    Text("Sin compras registradas todavía.", color = TextSecondary, fontSize = 10.sp)
+                                } else {
+                                    val fmt = remember { java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale.getDefault()) }
+                                    LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        items(purchases, key = { it.txId }) { r ->
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(Color(0xFF06253E))
+                                                    .border(1.dp, if (r.status == "REFUNDED") SharkRuby else SharkEmerald.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                                                    .padding(7.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Column(Modifier.weight(1f)) {
+                                                    Text(
+                                                        "${r.buyerName} • ${formatNumber(r.deliveredAmount)} ${if (r.kind == com.example.data.CurrencyPackKind.GEMS) "Gemas" else "Coins"} (\$${String.format(java.util.Locale.US, "%.2f", r.priceUsd)})",
+                                                        color = Color.White, fontSize = 9.5.sp, fontWeight = FontWeight.Bold
+                                                    )
+                                                    Text("${r.txId} • ${r.methodLabel} • ${fmt.format(java.util.Date(r.timestamp))}", color = TextSecondary, fontSize = 8.sp, maxLines = 1)
+                                                }
+                                                if (r.status == "COMPLETED") {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .clip(RoundedCornerShape(6.dp))
+                                                            .background(SharkRuby)
+                                                            .clickable {
+                                                                onRefundPurchase(r.txId)
+                                                                localActionFeedback = "Reembolso aplicado: ${r.txId}" to false
+                                                            }
+                                                            .padding(horizontal = 7.dp, vertical = 4.dp)
+                                                    ) {
+                                                        Text("REVERTIR", color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.ExtraBold)
+                                                    }
+                                                } else {
+                                                    Text("REVERTIDO", color = SharkRuby, fontSize = 8.sp, fontWeight = FontWeight.ExtraBold)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        "EVENTS" -> {
+                            Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Text("APROBAR EVENTOS GM", color = themeConfig.accentColor, fontFamily = SharkDisplayFont, fontSize = 11.5.sp)
+                                if (gmEvents.isEmpty()) {
+                                    Text("No hay eventos propuestos.", color = TextSecondary, fontSize = 10.sp)
+                                } else {
+                                    LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        items(gmEvents, key = { it.id }) { ev ->
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(Color(0xFF06253E))
+                                                    .border(1.dp, themeConfig.accentColor.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                                                    .padding(7.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Column(Modifier.weight(1f)) {
+                                                    Text("${ev.title} • ${ev.rewardCoins} coins • ${ev.maxWinners} gan.", color = Color.White, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                                                    Text("GM: ${ev.createdBy} • ${ev.status}", color = TextSecondary, fontSize = 8.sp)
+                                                }
+                                                if (ev.status == "PENDIENTE") {
+                                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                        Box(
+                                                            modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(SharkEmerald).clickable { onApproveOrRejectEvent(ev.id, true) }.padding(horizontal = 7.dp, vertical = 4.dp)
+                                                        ) { Text("OK", color = Color(0xFF021426), fontSize = 8.sp, fontWeight = FontWeight.ExtraBold) }
+                                                        Box(
+                                                            modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(SharkRuby).clickable { onApproveOrRejectEvent(ev.id, false) }.padding(horizontal = 7.dp, vertical = 4.dp)
+                                                        ) { Text("NO", color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.ExtraBold) }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        "HISTORY" -> {
+                            Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text("LOGS AUDITORÍA (${modHistory.size})", color = themeConfig.accentColor, fontFamily = SharkDisplayFont, fontSize = 11.5.sp)
+                                    Text(
+                                        "BORRAR",
+                                        color = SharkRuby,
+                                        fontSize = 8.5.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFF3A0C12)).clickable {
+                                            onClearModHistory()
+                                            localActionFeedback = "Historial limpiado (OWNER)" to false
+                                        }.padding(horizontal = 7.dp, vertical = 3.dp)
+                                    )
+                                }
+                                val fmt = remember { java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale.getDefault()) }
+                                LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    items(modHistory, key = { it.id }) { m ->
+                                        Column(
+                                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Color(0xFF06253E)).padding(6.dp)
+                                        ) {
+                                            Text("[${m.actorRole}] ${m.actorName} → ${m.action} → ${m.targetName}", color = SharkGold, fontSize = 8.8.sp, fontWeight = FontWeight.Bold)
+                                            Text("${m.reason} • ${fmt.format(java.util.Date(m.timestamp))}", color = Color.White, fontSize = 8.sp)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        "THEME" -> {
+                            PanelCustomizerCard(
+                                current = themeConfig,
+                                roleLabel = "PANEL OWNER",
+                                onApply = {
+                                    onUpdateTheme(it)
+                                    localActionFeedback = "Tema aplicado" to false
+                                },
+                                onReset = {
+                                    onResetTheme()
+                                    localActionFeedback = "Tema restablecido" to false
+                                }
+                            )
+                        }
                     }
                 }
 
@@ -1238,23 +1428,38 @@ fun CreatorPanelScreen(
                         GlossyMenuButton(
                             text = if (lang == "EN") "CONFIRM ACTION" else "CONFIRMAR ACCIÓN",
                             icon = Icons.Rounded.CheckCircle,
-                            topColor = SharkEmerald, bottomColor = SharkEmeraldDark,
+                            topColor = themeConfig.buttonColor, bottomColor = themeConfig.buttonColor.copy(alpha = 0.6f),
                             borderColor = Color(0xFFA8FFD0),
-                            height = 40.dp, fontSize = 11.5.sp,
+                            height = 42.dp, fontSize = 11.5.sp,
                             modifier = Modifier.fillMaxWidth(),
                             testTag = "creator_confirm_action",
                             onClick = {
-                                val amt = when (selectedAction) {
-                                    "GIVE_MONEY", "TAKE_MONEY", "GIVE_GEMS", "TAKE_GEMS" -> moneyAmount.toIntOrNull() ?: 10000
-                                    "GIVE_LEVEL", "TAKE_LEVEL" -> levelAmount.toIntOrNull() ?: 1
-                                    else -> 0
+                                val needsMoney = selectedAction in setOf("GIVE_MONEY", "TAKE_MONEY", "GIVE_GEMS", "TAKE_GEMS")
+                                val needsLevel = selectedAction in setOf("GIVE_LEVEL", "TAKE_LEVEL")
+                                val parsedAmt = when {
+                                    needsMoney -> moneyAmount.trim().toLongOrNull()
+                                    needsLevel -> levelAmount.trim().toLongOrNull()
+                                    else -> 0L
                                 }
+                                if ((needsMoney || needsLevel) && (parsedAmt == null || parsedAmt <= 0L || parsedAmt > 999_999_999L)) {
+                                    val err = "Error: ingresa una cantidad válida positiva (sin negativos ni vacío)."
+                                    localActionFeedback = err to true
+                                    android.util.Log.e("OwnerPanel", "Invalid amount for $selectedAction: '${if (needsLevel) levelAmount else moneyAmount}'")
+                                    return@GlossyMenuButton
+                                }
+                                if (needsLevel && (parsedAmt ?: 0L) > 500L) {
+                                    localActionFeedback = "Error: cambio de nivel máximo por acción es 500." to true
+                                    return@GlossyMenuButton
+                                }
+                                val amt = (parsedAmt ?: 0L).toInt()
                                 val cloudUid = selectedEntry?.cloudUid
+                                android.util.Log.i("OwnerPanel", "OWNER executing $selectedAction amt=$amt target=${selectedPlayer.displayName} uid=${cloudUid ?: "local:${selectedPlayer.id}"} reason='$reasonText'")
                                 if (!cloudUid.isNullOrBlank()) {
                                     onCloudStaffAction(cloudUid, selectedAction, amt, reasonText)
                                 } else {
                                     onStaffAction(selectedPlayer.id, selectedAction, amt, reasonText)
                                 }
+                                localActionFeedback = "Acción completada: $selectedAction ($amt) → ${selectedPlayer.displayName}" to false
                             }
                         )
                     }

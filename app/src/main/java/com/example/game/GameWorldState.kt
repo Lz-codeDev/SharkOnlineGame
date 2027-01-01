@@ -783,12 +783,12 @@ class GameWorldState(
             return
         }
         val bonus = when {
-            sharkSpec.isGod -> 1.45f
-            sharkSpec.id == "golden" -> 1.25f
+            sharkSpec.isGod -> 1.25f
+            sharkSpec.id == "golden" -> 1.15f
             else -> 1f
         }
-        val gain = (f.coinValue * 0.28f * bonus).toInt().coerceAtLeast(2)
-        val xpGain = (f.xpValue * 0.30f).toInt().coerceAtLeast(2)
+        val gain = (f.coinValue * 0.08f * bonus).toInt().coerceIn(1, 8)
+        val xpGain = (f.xpValue * 0.25f).toInt().coerceAtLeast(1)
         coinsEarned += gain
         xpEarned += xpGain
         hp = min(maxHp, hp + f.maxHp * 0.22f + 5f)
@@ -814,10 +814,10 @@ class GameWorldState(
 
     private fun onKillRival(r: RivalShark) {
         kills++
-        val botCoins = 18
+        val botCoins = 6
         coinsEarned += botCoins
-        // Regular bots drop 0 gems — gems come from the 5-minute Gem Fish (+10)!
-        xpEarned += 22
+        // Regular bots drop 0 gems — gems are premium/rare events!
+        xpEarned += 18
         hp = min(maxHp, hp + maxHp * 0.25f)
         screenShake = max(screenShake, 10f)
         sound.playCoin()
@@ -843,8 +843,8 @@ class GameWorldState(
         b.alive = false
         b.respawnTimer = 45f
         val spec = GameCatalog.bossById(b.bossId)
-        val bossCoins = (spec.rewardCoins * 0.25f).toInt().coerceAtLeast(90)
-        val bossXp = (spec.rewardXp * 0.30f).toInt().coerceAtLeast(60)
+        val bossCoins = (spec.rewardCoins * 0.08f).toInt().coerceIn(25, 120)
+        val bossXp = (spec.rewardXp * 0.25f).toInt().coerceAtLeast(45)
         bossKills++
         coinsEarned += bossCoins
         xpEarned += bossXp
@@ -1560,8 +1560,8 @@ class GameWorldState(
             GameMode.SINGLE_PLAYER -> if (victory) (8 + kills.coerceAtMost(6)) else (kills / 2).coerceAtMost(4)
         }
         if (victory) {
-            coinsEarned += if (gameMode == GameMode.RANKED) 110 else 65
-            xpEarned += 40
+            coinsEarned += if (gameMode == GameMode.RANKED) 30 else 18
+            xpEarned += 35
         }
         sound.playLevelUp()
     }

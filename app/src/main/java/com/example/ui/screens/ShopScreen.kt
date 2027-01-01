@@ -132,6 +132,12 @@ fun ShopScreen(
     onUpgradeShark: (String, String) -> Unit,
     onBuyCosmetic: (ShopCosmetic, Boolean) -> Unit,
     onOpenLab: () -> Unit = {},
+    firstPurchaseAvailable: Boolean = true,
+    gemPromoActive: Boolean = false,
+    gemPromoEndsAtMs: Long = 0L,
+    spentTodayUsd: Double = 0.0,
+    myPurchases: List<com.example.data.StorePurchaseRecord> = emptyList(),
+    onPurchaseCurrencyPack: (com.example.data.CurrencyPackage, com.example.data.PaymentMethod) -> Unit = { _, _ -> },
     onBack: () -> Unit
 ) {
     BackHandler { onBack() }
@@ -317,7 +323,8 @@ fun ShopScreen(
                         Triple("SKIN", "SKINS", Icons.Rounded.TheaterComedy),
                         Triple("TRAIL", if (lang == "EN") "TRAILS" else "ESTELAS", Icons.Rounded.AutoAwesome),
                         Triple("DECOR", if (lang == "EN") "DECORS" else "DECORACIONES", Icons.Rounded.Park),
-                        Triple("BOOSTER", if (lang == "EN") "EXTRAS" else "EXTRAS", Icons.Rounded.CardGiftcard)
+                        Triple("BOOSTER", if (lang == "EN") "EXTRAS" else "EXTRAS", Icons.Rounded.CardGiftcard),
+                        Triple("STORE", if (lang == "EN") "TOP UP" else "RECARGAR", Icons.Rounded.ShoppingCart)
                     )
                     tabs.forEach { (id, label, icon) ->
                         val active = tab == id
@@ -1051,6 +1058,18 @@ fun ShopScreen(
                             }
                         }
                     }
+                }
+            } else if (tab == "STORE") {
+                Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                    com.example.ui.components.CurrencyStoreTab(
+                        accountId = account.id,
+                        firstPurchaseAvailable = firstPurchaseAvailable,
+                        gemPromoActive = gemPromoActive,
+                        gemPromoEndsAtMs = gemPromoEndsAtMs,
+                        spentTodayUsd = spentTodayUsd,
+                        myPurchases = myPurchases,
+                        onPurchaseConfirmed = onPurchaseCurrencyPack
+                    )
                 }
             } else {
                 // ── COSMETICS / BOOSTERS TAB (Matching deep-ocean neon aesthetic) ──

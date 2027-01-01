@@ -115,6 +115,8 @@ fun MainMenuScreen(
     onOpenChat: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenCreatorPanel: () -> Unit,
+    onOpenStaffPanel: () -> Unit = {},
+    onOpenGmPanel: () -> Unit = {},
     onOpenAuth: () -> Unit,
     onOpenLab: () -> Unit = {},
     onUpdateDisplayName: (String) -> Unit,
@@ -169,6 +171,9 @@ fun MainMenuScreen(
     val xpNeeded = GameCatalog.xpForLevel(account.level)
     val xpProgress = (account.xp.toFloat() / xpNeeded).coerceIn(0f, 1f)
     val isStaff = com.example.ui.components.isPrivilegedRole(account.role)
+    val isCreator = com.example.data.isOwnerRole(account.role)
+    val isStaffOnly = com.example.data.isStaffOnlyRole(account.role)
+    val isGmOnly = com.example.data.isGmOnlyRole(account.role)
 
     val notifPermissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         contract = androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
@@ -266,7 +271,7 @@ fun MainMenuScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(horizontal = 14.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             // TOP BAR
@@ -495,80 +500,94 @@ fun MainMenuScreen(
                     }
                 }
 
-                // Right Stack of Glossy Buttons matching Menu_8e305452.jpg
+                // Right Compact 2x3 Glossy Action Grid — all 6 buttons including LABORATORIO always fit with 48dp targets
                 Column(
-                    modifier = Modifier.width(208.dp),
-                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                    modifier = Modifier.width(304.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    GlossyMenuButton(
-                        text = if (lang == "EN") "SHOP" else "TIENDA",
-                        icon = Icons.Rounded.ShoppingCart,
-                        topColor = SharkPurple,
-                        bottomColor = SharkPurpleDark,
-                        height = 44.dp,
-                        fontSize = 14.sp,
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
-                        testTag = "menu_shop",
-                        onClick = onOpenShop
-                    )
-                    GlossyMenuButton(
-                        text = if (lang == "EN") "PLAY" else "JUGAR",
-                        icon = Icons.Rounded.PlayArrow,
-                        topColor = SharkEmerald,
-                        bottomColor = SharkEmeraldDark,
-                        borderColor = Color(0xFFA5FFBD),
-                        height = 50.dp,
-                        fontSize = 19.sp,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        GlossyMenuButton(
+                            text = if (lang == "EN") "SHOP" else "TIENDA",
+                            icon = Icons.Rounded.ShoppingCart,
+                            topColor = SharkPurple,
+                            bottomColor = SharkPurpleDark,
+                            height = 48.dp,
+                            fontSize = 12.sp,
+                            modifier = Modifier.weight(1f),
+                            testTag = "menu_shop",
+                            onClick = onOpenShop
+                        )
+                        GlossyMenuButton(
+                            text = if (lang == "EN") "PLAY" else "JUGAR",
+                            icon = Icons.Rounded.PlayArrow,
+                            topColor = SharkEmerald,
+                            bottomColor = SharkEmeraldDark,
+                            borderColor = Color(0xFFA5FFBD),
+                            height = 48.dp,
+                            fontSize = 16.sp,
+                            modifier = Modifier.weight(1.18f),
+                            testTag = "menu_play",
+                            onClick = { showModeDialog = true }
+                        )
+                    }
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
-                        testTag = "menu_play",
-                        onClick = { showModeDialog = true }
-                    )
-                    GlossyMenuButton(
-                        text = if (lang == "EN") "MAPS" else "MAPAS",
-                        icon = Icons.Rounded.Map,
-                        topColor = SharkCyan,
-                        bottomColor = SharkCyanDark,
-                        height = 44.dp,
-                        fontSize = 14.sp,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        GlossyMenuButton(
+                            text = if (lang == "EN") "MAPS" else "MAPAS",
+                            icon = Icons.Rounded.Map,
+                            topColor = SharkCyan,
+                            bottomColor = SharkCyanDark,
+                            height = 48.dp,
+                            fontSize = 12.sp,
+                            modifier = Modifier.weight(1f),
+                            testTag = "menu_maps",
+                            onClick = onOpenMaps
+                        )
+                        GlossyMenuButton(
+                            text = if (lang == "EN") "SERVERS" else "SERVIDORES",
+                            icon = Icons.Rounded.Dns,
+                            topColor = Color(0xFF00B8D4),
+                            bottomColor = Color(0xFF005C73),
+                            height = 48.dp,
+                            fontSize = 11.5.sp,
+                            modifier = Modifier.weight(1.18f),
+                            testTag = "menu_servers",
+                            onClick = onOpenServers
+                        )
+                    }
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
-                        testTag = "menu_maps",
-                        onClick = onOpenMaps
-                    )
-                    GlossyMenuButton(
-                        text = if (lang == "EN") "SERVERS" else "SERVIDORES",
-                        icon = Icons.Rounded.Dns,
-                        topColor = Color(0xFF00B8D4),
-                        bottomColor = Color(0xFF005C73),
-                        subtitle = server.name,
-                        height = 42.dp,
-                        fontSize = 13.sp,
-                        modifier = Modifier.fillMaxWidth(),
-                        testTag = "menu_servers",
-                        onClick = onOpenServers
-                    )
-                    GlossyMenuButton(
-                        text = if (lang == "EN") "RANKED" else "RANGOS",
-                        icon = Icons.Rounded.EmojiEvents,
-                        topColor = SharkGold,
-                        bottomColor = SharkGoldDark,
-                        height = 42.dp,
-                        fontSize = 13.sp,
-                        modifier = Modifier.fillMaxWidth(),
-                        testTag = "menu_ranked",
-                        onClick = onOpenRanked
-                    )
-                    GlossyMenuButton(
-                        text = if (lang == "EN") "LAB" else "LABORATORIO",
-                        icon = Icons.Rounded.Science,
-                        topColor = Color(0xFF00B8D4),
-                        bottomColor = Color(0xFF004D73),
-                        borderColor = Color(0xFF84FFFF),
-                        height = 40.dp,
-                        fontSize = 12.sp,
-                        modifier = Modifier.fillMaxWidth(),
-                        testTag = "menu_lab",
-                        onClick = onOpenLab
-                    )
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        GlossyMenuButton(
+                            text = if (lang == "EN") "RANKED" else "RANGOS",
+                            icon = Icons.Rounded.EmojiEvents,
+                            topColor = SharkGold,
+                            bottomColor = SharkGoldDark,
+                            height = 48.dp,
+                            fontSize = 12.sp,
+                            modifier = Modifier.weight(1f),
+                            testTag = "menu_ranked",
+                            onClick = onOpenRanked
+                        )
+                        GlossyMenuButton(
+                            text = if (lang == "EN") "LAB" else "LABORATORIO",
+                            icon = Icons.Rounded.Science,
+                            topColor = Color(0xFF00B8D4),
+                            bottomColor = Color(0xFF004D73),
+                            borderColor = Color(0xFF84FFFF),
+                            height = 48.dp,
+                            fontSize = 11.sp,
+                            modifier = Modifier.weight(1.18f),
+                            testTag = "menu_lab",
+                            onClick = onOpenLab
+                        )
+                    }
                 }
             }
 
@@ -625,19 +644,45 @@ fun MainMenuScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (isStaff) {
-                        GlossyMenuButton(
-                            text = if (account.role == "MOD") "MOD" else if (lang == "EN") "CREATOR" else "CREADOR",
-                            icon = Icons.Rounded.AdminPanelSettings,
-                            topColor = if (account.role == "MOD") Color(0xFF00C853) else Color(0xFFE5192B),
-                            bottomColor = if (account.role == "MOD") Color(0xFF00642A) else Color(0xFF6B0912),
-                            borderColor = SharkGold,
-                            height = 46.dp,
-                            fontSize = 11.5.sp,
-                            modifier = Modifier.weight(0.9f),
-                            testTag = "menu_creator",
-                            onClick = onOpenCreatorPanel
-                        )
-                        // Glowing Crimson MODO STAFF button with ON/OFF badge right beside CREADOR
+                        when {
+                            isCreator -> GlossyMenuButton(
+                                text = if (lang == "EN") "CREATOR" else "CREADOR",
+                                icon = Icons.Rounded.AdminPanelSettings,
+                                topColor = Color(0xFFE5192B),
+                                bottomColor = Color(0xFF6B0912),
+                                borderColor = SharkGold,
+                                height = 48.dp,
+                                fontSize = 11.5.sp,
+                                modifier = Modifier.weight(0.95f),
+                                testTag = "menu_creator",
+                                onClick = onOpenCreatorPanel
+                            )
+                            isStaffOnly -> GlossyMenuButton(
+                                text = "STAFF",
+                                icon = Icons.Rounded.Shield,
+                                topColor = Color(0xFF9C27B0),
+                                bottomColor = Color(0xFF3E0A5E),
+                                borderColor = SharkGold,
+                                height = 48.dp,
+                                fontSize = 11.5.sp,
+                                modifier = Modifier.weight(0.95f),
+                                testTag = "menu_staff_panel",
+                                onClick = onOpenStaffPanel
+                            )
+                            isGmOnly -> GlossyMenuButton(
+                                text = "GM",
+                                icon = Icons.Rounded.Shield,
+                                topColor = Color(0xFF00B8D4),
+                                bottomColor = Color(0xFF024E78),
+                                borderColor = SharkCyan,
+                                height = 48.dp,
+                                fontSize = 11.5.sp,
+                                modifier = Modifier.weight(0.95f),
+                                testTag = "menu_gm_panel",
+                                onClick = onOpenGmPanel
+                            )
+                        }
+                        // Glowing Crimson MODO STAFF button with ON/OFF badge
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,

@@ -85,30 +85,35 @@ fun GlossyMenuButton(
                 .padding(bottom = height * 0.52f)
                 .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.36f), Color.Transparent)))
         )
+        val compact = fontSize <= 12.sp
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
-            modifier = Modifier.padding(horizontal = 12.dp)
+            modifier = Modifier.padding(horizontal = if (compact) 8.dp else 12.dp)
         ) {
             if (icon != null) {
-                Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
+                Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(if (compact) 17.dp else 20.dp))
+                Spacer(Modifier.width(if (compact) 5.dp else 8.dp))
             }
             Text(
                 text = text,
                 color = Color.White,
                 fontFamily = SharkDisplayFont,
                 fontSize = fontSize,
-                maxLines = 1
+                maxLines = 1,
+                softWrap = false,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
             )
             if (subtitle != null) {
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(5.dp))
                 Text(
                     text = subtitle,
                     color = Color(0xFFE0F7FA),
                     fontFamily = SharkHeadingFont,
-                    fontSize = 10.sp,
-                    maxLines = 1
+                    fontSize = 9.5.sp,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                 )
             }
         }

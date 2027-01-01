@@ -473,7 +473,7 @@ class OceanEnvironmentEngine(
                 onForcePlayer(c.dirX * c.strength * cryoResist, c.dirY * c.strength * cryoResist)
                 if (discoveredIds.add("disc_current_ride")) {
                     postBanner("🌊 ¡Corriente Oceánica descubierta!", 2.6f)
-                    onReward(40, 0, 25, "🌊 Corriente")
+                    onReward(10, 0, 20, "🌊 Corriente")
                 }
             }
         }
@@ -491,7 +491,7 @@ class OceanEnvironmentEngine(
                 onForcePlayer((dx / dist) * pull * 0.85f + tx * pull * 0.95f, (dy / dist) * pull * 0.7f + ty * pull * 0.5f)
                 if (discoveredIds.add("disc_whirlpool")) {
                     postBanner("🌀 ¡Vórtice Abisal descubierto!", 2.8f)
-                    onReward(60, 0, 35, "🌀 Vórtice")
+                    onReward(15, 0, 30, "🌀 Vórtice")
                 }
             }
         }
@@ -503,7 +503,7 @@ class OceanEnvironmentEngine(
                 onForcePlayer(sin(time * 6f + g.id) * 28f, -290f)
                 if (discoveredIds.add("disc_geyser")) {
                     postBanner("🫧 ¡Géiser de Burbujas descubierto!", 2.5f)
-                    onReward(40, 0, 20, "🫧 Géiser")
+                    onReward(10, 0, 15, "🫧 Géiser")
                 }
             }
         }
@@ -524,11 +524,11 @@ class OceanEnvironmentEngine(
                 onDamagePlayer(18f * dt, "Lava")
                 onForcePlayer(0f, -150f)
                 if (discoveredIds.add("disc_volcano")) {
-                    onReward(75, 0, 45, "🌋 Volcán")
+                    onReward(20, 0, 35, "🌋 Volcán")
                 }
             } else if (v.erupting && kotlin.math.abs(playerX - v.x) < 260f && discoveredIds.add("disc_volcano")) {
                 postBanner("🌋 ¡Erupción Submarina descubierta!", 2.6f)
-                onReward(75, 0, 45, "🌋 Volcán")
+                onReward(20, 0, 35, "🌋 Volcán")
             }
         }
 
@@ -545,9 +545,9 @@ class OceanEnvironmentEngine(
                 cave.respawnTimer = 42f
                 cavesLootedCount++
                 spawnBurst(cave.x, cave.y - 12f, Color(0xFFFFD54F), 14)
-                postBanner("🗝️ ¡Tesoro de Cueva Secreta! +120 Oro", 2.8f)
+                postBanner("🗝️ ¡Tesoro de Cueva Secreta! +28 Oro", 2.8f)
                 discoveredIds.add("disc_cave_coral")
-                onReward(120, 0, 55, "🗝️ +120")
+                onReward(28, 0, 40, "🗝️ +28")
             }
         }
 
@@ -573,8 +573,8 @@ class OceanEnvironmentEngine(
                     barrelsBrokenCount++
                     val burstColor = if (p.kind == 1) Color(0xFFFFCA28) else Color(0xFFBCAAA4)
                     spawnBurst(p.x, p.y, burstColor, 10)
-                    val coinGain = if (p.kind == 1) 45 else 25
-                    onReward(coinGain, 0, 18, "🪵 +$coinGain")
+                    val coinGain = if (p.kind == 1) 10 else 6
+                    onReward(coinGain, 0, 14, "🪵 +$coinGain")
                     if (discoveredIds.add("disc_barrels")) {
                         postBanner("🪵 ¡Barril saqueado! Descubre 8 para el Megalodón", 2.5f)
                     }
