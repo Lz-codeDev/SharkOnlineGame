@@ -115,6 +115,30 @@ data class MissionRelic(
     val bobPhase: Float = 0f
 )
 
+data class BeachZone(
+    val id: Int,
+    val x: Float,
+    val width: Float,
+    val umbrellaColor: Color,
+    val seed: Float
+)
+
+data class BeachPerson(
+    val id: Int,
+    val beachId: Int,
+    var x: Float,
+    val homeX: Float,
+    val minX: Float,
+    val maxX: Float,
+    val shirtColor: Color,
+    val skinColor: Color,
+    var fleeing: Boolean = false,
+    var fleeDir: Float = 1f,
+    var phase: Float = 0f,
+    var alive: Boolean = true,
+    var respawnTimer: Float = 0f
+)
+
 data class SwayingPlant(
     val x: Float,
     val height: Float,
@@ -202,6 +226,21 @@ class OceanEnvironmentEngine(
     private val matchSeed: Long = (System.currentTimeMillis() / 1000L) % 1_000_000L
     private var relicPickupSeq: Int = 0
 
+    // Interactive ocean survival & stealth state
+    var isHiddenInBubbles: Boolean = false
+        private set
+    var inTurboCurrent: Boolean = false
+        private set
+    var whirlpoolTeleportCooldown: Float = 0f
+        private set
+    var whirlpoolFlash: Float = 0f
+        private set
+    var hunterAlertTimer: Float = 0f
+        private set
+    private var hunterSpawnCooldown: Float = 0f
+    private var currentBannerCooldown: Float = 0f
+    private var bubbleHealTick: Float = 0f
+
     // World interactive features
     val currents = mutableListOf<MarineCurrent>()
     val whirlpools = mutableListOf<Whirlpool>()
@@ -213,6 +252,8 @@ class OceanEnvironmentEngine(
     val jellyfish = mutableListOf<JellyfishHazard>()
     val plants = mutableListOf<SwayingPlant>()
     val missionRelics = mutableListOf<MissionRelic>()
+    val beaches = mutableListOf<BeachZone>()
+    val beachPeople = mutableListOf<BeachPerson>()
     val debris = mutableListOf<OceanDebris>()
     val rainDrops = mutableListOf<RainDrop>()
     val dust = mutableListOf<AmbientDust>()
@@ -245,6 +286,8 @@ class OceanEnvironmentEngine(
         jellyfish.clear()
         plants.clear()
         missionRelics.clear()
+        beaches.clear()
+        beachPeople.clear()
         rainDrops.clear()
         dust.clear()
 
@@ -252,21 +295,21 @@ class OceanEnvironmentEngine(
         val maxX = if (isSingleBiome) (centerX + 800f).coerceAtMost(worldWidth - 120f) else worldWidth - 180f
         val span = (maxX - minX).coerceAtLeast(900f)
 
-        // Marine currents
+        // Turbo Marine Currents (super fast push to escape or ambush!)
         val currCount = if (isSingleBiome) 2 else 11
         for (i in 0 until currCount) {
             val cx = minX + span * (i + 0.5f) / currCount
             val cy = surfaceY + 180f + (i % 3) * 180f
             val dirX = if (i % 2 == 0) 1f else -1f
-            currents.add(MarineCurrent(i, cx, cy, 320f, 118f, dirX, if (i % 3 == 0) -0.18f else 0.08f, 195f))
+            currents.add(MarineCurrent(i, cx, cy, 380f, 134f, dirX, if (i % 3 == 0) -0.14f else 0.06f, 540f))
         }
 
-        // Whirlpools
-        val wpCount = if (isSingleBiome) 1 else 6
+        // Teleporting Whirlpools (at least 2 so single-biome maps also teleport across the map!)
+        val wpCount = if (isSingleBiome) 2 else 6
         for (i in 0 until wpCount) {
-            val wx = minX + span * (0.14f + i * (0.76f / wpCount.coerceAtLeast(1)))
+            val wx = minX + span * (0.16f + i * (0.68f / (wpCount - 1).coerceAtLeast(1)))
             val wy = surfaceY + 260f + (i % 2) * 210f
-            whirlpools.add(Whirlpool(i, wx, wy, 145f, 225f, phase = i * 1.4f))
+            whirlpools.add(Whirlpool(i, wx, wy, 155f, 290f, phase = i * 1.4f))
         }
 
         // Submarine volcanoes along seafloor
@@ -312,11 +355,39 @@ class OceanEnvironmentEngine(
             caves.add(SecretCave(i, cx, worldHeight - 86f, 102f))
         }
 
-        // Bubble geysers
-        val gCount = if (isSingleBiome) 2 else 12
+        // Bubble refuge zones (tall shimmering columns to rise, recover HP & hide from enemies!)
+        val gCount = if (isSingleBiome) 3 else 12
         for (i in 0 until gCount) {
-            val gx = minX + span * (0.09f + i * (0.84f / gCount.coerceAtLeast(1)))
-            geysers.add(BubbleGeyser(i, gx, worldHeight - 24f, 440f + (i % 3) * 90f, 52f, i * 0.9f))
+            val gx = minX + span * (0.10f + i * (0.80f / gCount.coerceAtLeast(1)))
+            geysers.add(BubbleGeyser(i, gx, worldHeight - 24f, 620f + (i % 3) * 120f, 88f, i * 0.9f))
+        }
+
+        // Sunny shoreline beaches with umbrellas, palm trees & fleeing people
+        val beachCount = if (isSingleBiome) 2 else 7
+        val umbrellaPalette = listOf(Color(0xFFFF5252), Color(0xFF00E5FF), Color(0xFFFFD600), Color(0xFFEA80FC))
+        val shirtPalette = listOf(Color(0xFFFF7043), Color(0xFF29B6F6), Color(0xFFFFEE58), Color(0xFF66BB6A), Color(0xFFEC407A))
+        val skinPalette = listOf(Color(0xFFFFDBAC), Color(0xFFF1C27D), Color(0xFFE0AC69), Color(0xFFC68642))
+        var personSeq = 0
+        for (i in 0 until beachCount) {
+            val bw = 340f
+            val bx = minX + span * (0.18f + i * (0.64f / (beachCount - 1).coerceAtLeast(1)))
+            beaches.add(BeachZone(i, bx, bw, umbrellaPalette[i % umbrellaPalette.size], rng.nextFloat() * 6.28f))
+            for (p in 0 until 4) {
+                val px = bx - bw * 0.36f + p * (bw * 0.24f)
+                beachPeople.add(
+                    BeachPerson(
+                        id = personSeq++,
+                        beachId = i,
+                        x = px,
+                        homeX = px,
+                        minX = bx - bw * 0.44f,
+                        maxX = bx + bw * 0.44f,
+                        shirtColor = shirtPalette[(i + p) % shirtPalette.size],
+                        skinColor = skinPalette[(i * 2 + p) % skinPalette.size],
+                        phase = rng.nextFloat() * 6.28f
+                    )
+                )
+            }
         }
 
         // Destructible barrels, supply crates & coral urns
@@ -427,7 +498,10 @@ class OceanEnvironmentEngine(
         playerMutationId: String,
         onForcePlayer: (fx: Float, fy: Float) -> Unit,
         onDamagePlayer: (dmg: Float, label: String) -> Unit,
-        onReward: (coins: Int, gems: Int, xp: Int, label: String) -> Unit
+        onReward: (coins: Int, gems: Int, xp: Int, label: String) -> Unit,
+        onTeleportPlayer: (nx: Float, ny: Float) -> Unit = { _, _ -> },
+        onHealPlayer: (amount: Float) -> Unit = {},
+        onTriggerHunterAlert: (beachX: Float) -> Unit = {}
     ) {
         if (bannerTimer > 0f) {
             bannerTimer -= dt
@@ -436,6 +510,11 @@ class OceanEnvironmentEngine(
         if (megalodonEntranceFlash > 0f) {
             megalodonEntranceFlash = (megalodonEntranceFlash - dt * 0.45f).coerceAtLeast(0f)
         }
+        whirlpoolTeleportCooldown = (whirlpoolTeleportCooldown - dt).coerceAtLeast(0f)
+        whirlpoolFlash = (whirlpoolFlash - dt * 1.9f).coerceAtLeast(0f)
+        hunterAlertTimer = (hunterAlertTimer - dt).coerceAtLeast(0f)
+        hunterSpawnCooldown = (hunterSpawnCooldown - dt).coerceAtLeast(0f)
+        currentBannerCooldown = (currentBannerCooldown - dt).coerceAtLeast(0f)
 
         // Day-night cycle (full cycle ~180 seconds)
         if (config.enableDayNight) {
@@ -527,45 +606,108 @@ class OceanEnvironmentEngine(
 
         if (!config.enableEvents) return
 
-        val cryoResist = if (playerMutationId == "mut_cryo_frost") 0.45f else 1f
+        val cryoResist = if (playerMutationId == "mut_cryo_frost") 0.55f else 1f
+        inTurboCurrent = false
+        isHiddenInBubbles = false
 
-        // Currents push player
+        // 1. Turbo Marine Currents (super fast boost for escaping or ambushing!)
         for (c in currents) {
-            if (kotlin.math.abs(playerX - c.x) < c.width * 0.5f && kotlin.math.abs(playerY - c.y) < c.height * 0.5f) {
-                onForcePlayer(c.dirX * c.strength * cryoResist, c.dirY * c.strength * cryoResist)
+            if (kotlin.math.abs(playerX - c.x) < c.width * 0.52f && kotlin.math.abs(playerY - c.y) < c.height * 0.55f) {
+                inTurboCurrent = true
+                onForcePlayer(c.dirX * c.strength * (if (cryoResist < 1f) 1.15f else 1f), c.dirY * c.strength)
+                if (currentBannerCooldown <= 0f) {
+                    currentBannerCooldown = 4.2f
+                    postBanner("💨 ¡CORRIENTE TURBO! Máxima velocidad", 1.8f)
+                }
                 if (discoveredIds.add("disc_current_ride")) {
-                    postBanner("🌊 ¡Corriente Oceánica descubierta!", 2.6f)
+                    postBanner("🌊 ¡Corriente Turbo descubierta!", 2.6f)
                     onReward(10, 0, 20, "🌊 Corriente")
                 }
             }
         }
 
-        // Whirlpools swirl & pull player
+        // 2. Teleporting Whirlpools (pull you in and swallow you to another spot on the map!)
         for (wp in whirlpools) {
-            wp.phase += dt * 3.2f
+            wp.phase += dt * 3.8f
             val dx = wp.x - playerX
             val dy = wp.y - playerY
             val dist = hypot(dx, dy)
-            if (dist < wp.radius && dist > 8f) {
+            if (dist < wp.radius && dist > 6f) {
                 val pull = (1f - dist / wp.radius) * wp.strength * cryoResist
                 val tx = -dy / dist
                 val ty = dx / dist
-                onForcePlayer((dx / dist) * pull * 0.85f + tx * pull * 0.95f, (dy / dist) * pull * 0.7f + ty * pull * 0.5f)
+                onForcePlayer((dx / dist) * pull * 1.15f + tx * pull * 1.05f, (dy / dist) * pull * 0.95f + ty * pull * 0.55f)
                 if (discoveredIds.add("disc_whirlpool")) {
-                    postBanner("🌀 ¡Vórtice Abisal descubierto!", 2.8f)
-                    onReward(15, 0, 30, "🌀 Vórtice")
+                    postBanner("🌀 ¡Remolino Portal descubierto!", 2.8f)
+                    onReward(15, 0, 30, "🌀 Remolino")
+                }
+                if (dist < 44f && whirlpoolTeleportCooldown <= 0f) {
+                    whirlpoolTeleportCooldown = 3.8f
+                    whirlpoolFlash = 1.0f
+                    val others = whirlpools.filter { it.id != wp.id }
+                    val dest = if (others.isNotEmpty()) others[rng.nextInt(others.size)] else null
+                    val destX = dest?.x ?: ((playerX + worldWidth * 0.35f) % worldWidth)
+                    val destY = ((dest?.y ?: (surfaceY + 280f)) - 90f).coerceIn(surfaceY + 90f, worldHeight - 160f)
+                    spawnBurst(wp.x, wp.y, Color(0xFF80D8FF), 16)
+                    spawnBurst(destX, destY, Color(0xFFD500F9), 18)
+                    postBanner("🌀 ¡El remolino te tragó y teletransportó!", 2.6f)
+                    onTeleportPlayer(destX, destY)
+                    break
                 }
             }
         }
 
-        // Bubble geysers lift player upward
+        // 3. Bubble Sanctuary Zones (rise smoothly, recover HP & hide from enemies/hunters!)
         for (g in geysers) {
             g.phase += dt * 4.2f
-            if (kotlin.math.abs(playerX - g.x) < g.width * 0.65f && playerY > g.y - g.height && playerY < g.y) {
-                onForcePlayer(sin(time * 6f + g.id) * 28f, -290f)
+            if (kotlin.math.abs(playerX - g.x) < g.width * 0.72f && playerY > g.y - g.height && playerY < g.y) {
+                isHiddenInBubbles = true
+                onForcePlayer(sin(time * 5f + g.id) * 20f, -210f)
+                bubbleHealTick += dt
+                if (bubbleHealTick >= 0.45f) {
+                    bubbleHealTick = 0f
+                    onHealPlayer(5.5f)
+                }
                 if (discoveredIds.add("disc_geyser")) {
-                    postBanner("🫧 ¡Géiser de Burbujas descubierto!", 2.5f)
-                    onReward(10, 0, 15, "🫧 Géiser")
+                    postBanner("🫧 ¡Zona de Burbujas Refugio descubierta!", 2.5f)
+                    onReward(10, 0, 15, "🫧 Refugio")
+                }
+            }
+        }
+
+        // 4. Beach shoreline people flee when shark approaches & trigger Hunter Alert if too close!
+        for (beach in beaches) {
+            val distX = kotlin.math.abs(playerX - beach.x)
+            val nearSurface = playerY < surfaceY + 240f
+            val panicRange = distX < beach.width * 0.85f && nearSurface
+            val alertRange = distX < beach.width * 0.56f && playerY < surfaceY + 125f
+
+            if (alertRange && hunterSpawnCooldown <= 0f) {
+                hunterAlertTimer = 18f
+                hunterSpawnCooldown = 14f
+                postBanner("⚠️ ¡ALERTA EN LA PLAYA! CAZADORES EN CAMINO", 3.6f)
+                onTriggerHunterAlert(beach.x)
+            }
+
+            for (person in beachPeople) {
+                if (person.beachId != beach.id) continue
+                if (!person.alive) {
+                    person.respawnTimer -= dt
+                    if (person.respawnTimer <= 0f) person.alive = true
+                    continue
+                }
+                if (panicRange) {
+                    person.fleeing = true
+                    person.fleeDir = if (person.x >= playerX) 1f else -1f
+                    person.x = (person.x + person.fleeDir * 145f * dt).coerceIn(person.minX, person.maxX)
+                    person.phase += dt * 14f
+                } else {
+                    person.fleeing = false
+                    person.phase += dt * 3.0f
+                    val drift = person.homeX - person.x
+                    if (kotlin.math.abs(drift) > 4f) {
+                        person.x += drift * (dt * 0.8f).coerceAtMost(1f)
+                    }
                 }
             }
         }

@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.nativeCanvas
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -331,7 +332,109 @@ object OceanEvolutionRenderer {
             drawSculptedRuin(ruin, sx, baseY, rw, rh, zoom, time)
         }
 
-        // 1. Marine Currents (translucent animated flow ribbons + chevrons)
+        // 0b. Sunny Shoreline Beaches with umbrellas, palm trees & fleeing beachgoers!
+        for (beach in env.beaches) {
+            val sx = (beach.x - camX) * zoom
+            val sy = (0f - camY) * zoom // surface shoreline
+            val bw = beach.width * zoom
+            if (sx + bw < -120f || sx - bw > w + 120f) continue
+            // Golden sandy island slope
+            val sandPath = Path().apply {
+                moveTo(sx - bw * 0.56f, sy + 18f * zoom)
+                quadraticTo(sx - bw * 0.36f, sy - 38f * zoom, sx, sy - 42f * zoom)
+                quadraticTo(sx + bw * 0.38f, sy - 36f * zoom, sx + bw * 0.56f, sy + 18f * zoom)
+                close()
+            }
+            drawPath(
+                sandPath,
+                brush = Brush.verticalGradient(
+                    listOf(Color(0xFFFFE082), Color(0xFFFFCA28), Color(0xFFD7A052)),
+                    startY = sy - 42f * zoom,
+                    endY = sy + 18f * zoom
+                )
+            )
+            // Foam shoreline lap
+            drawLine(
+                Color(0xCCE0F7FA),
+                Offset(sx - bw * 0.54f, sy + 6f * zoom),
+                Offset(sx + bw * 0.54f, sy + 6f * zoom),
+                strokeWidth = 4f * zoom,
+                cap = StrokeCap.Round
+            )
+            // Striped Beach Umbrella
+            val ux = sx - bw * 0.24f
+            val uy = sy - 32f * zoom
+            drawLine(Color(0xFF8D6E63), Offset(ux, uy), Offset(ux, uy - 48f * zoom), strokeWidth = 3.5f * zoom)
+            drawArc(
+                color = beach.umbrellaColor,
+                startAngle = 180f,
+                sweepAngle = 180f,
+                useCenter = true,
+                topLeft = Offset(ux - 30f * zoom, uy - 64f * zoom),
+                size = Size(60f * zoom, 32f * zoom)
+            )
+            drawArc(
+                color = Color.White.copy(alpha = 0.78f),
+                startAngle = 210f,
+                sweepAngle = 60f,
+                useCenter = true,
+                topLeft = Offset(ux - 30f * zoom, uy - 64f * zoom),
+                size = Size(60f * zoom, 32f * zoom)
+            )
+            // Swaying Palm Tree on right side of beach
+            val px = sx + bw * 0.28f
+            val py = sy - 32f * zoom
+            val palmSway = sin(time * 1.4f + beach.seed) * 7f * zoom
+            val trunk = Path().apply {
+                moveTo(px, py)
+                quadraticTo(px + 12f * zoom, py - 42f * zoom, px + 6f * zoom + palmSway, py - 84f * zoom)
+            }
+            drawPath(trunk, Color(0xFF795548), style = Stroke(width = 7f * zoom, cap = StrokeCap.Round))
+            val crownX = px + 6f * zoom + palmSway
+            val crownY = py - 84f * zoom
+            for (f in -2..2) {
+                val frond = Path().apply {
+                    moveTo(crownX, crownY)
+                    quadraticTo(crownX + f * 22f * zoom, crownY - 18f * zoom, crownX + f * 38f * zoom, crownY + 8f * zoom + kotlin.math.abs(f) * 6f * zoom)
+                }
+                drawPath(frond, if (f % 2 == 0) Color(0xFF2E7D32) else Color(0xFF43A047), style = Stroke(width = 6f * zoom, cap = StrokeCap.Round))
+            }
+            // People on the beach (running in panic with "!" when shark gets close!)
+            for (person in env.beachPeople) {
+                if (person.beachId != beach.id || !person.alive) continue
+                val bx = (person.x - camX) * zoom
+                val bob = kotlin.math.abs(sin(person.phase)) * (if (person.fleeing) 9f else 2f) * zoom
+                val by = sy - 34f * zoom - bob
+                val stride = sin(person.phase) * (if (person.fleeing) 7f else 1.5f) * zoom
+                // Legs
+                drawLine(Color(0xFF1A237E), Offset(bx, by - 4f * zoom), Offset(bx - stride, by + 6f * zoom), strokeWidth = 3f * zoom, cap = StrokeCap.Round)
+                drawLine(Color(0xFF1A237E), Offset(bx, by - 4f * zoom), Offset(bx + stride, by + 6f * zoom), strokeWidth = 3f * zoom, cap = StrokeCap.Round)
+                // Torso
+                drawLine(person.shirtColor, Offset(bx, by - 16f * zoom), Offset(bx, by - 4f * zoom), strokeWidth = 5.5f * zoom, cap = StrokeCap.Round)
+                // Panic raised arms
+                if (person.fleeing) {
+                    drawLine(person.skinColor, Offset(bx, by - 14f * zoom), Offset(bx - 8f * zoom, by - 25f * zoom), strokeWidth = 2.6f * zoom, cap = StrokeCap.Round)
+                    drawLine(person.skinColor, Offset(bx, by - 14f * zoom), Offset(bx + 8f * zoom, by - 25f * zoom), strokeWidth = 2.6f * zoom, cap = StrokeCap.Round)
+                    // Bright crimson exclamation alert bubble!
+                    drawCircle(Color(0xFFFF1744), 9f * zoom, Offset(bx, by - 38f * zoom))
+                    drawContext.canvas.nativeCanvas.drawText(
+                        "!",
+                        bx,
+                        by - 34f * zoom,
+                        android.graphics.Paint().apply {
+                            color = android.graphics.Color.WHITE
+                            textSize = 15f * zoom
+                            textAlign = android.graphics.Paint.Align.CENTER
+                            isFakeBoldText = true
+                        }
+                    )
+                }
+                // Head
+                drawCircle(person.skinColor, 4.8f * zoom, Offset(bx, by - 21f * zoom))
+            }
+        }
+
+        // 1. Turbo Marine Currents (high-speed animated flow ribbons + bright chevrons)
         for (c in env.currents) {
             val sx = (c.x - camX) * zoom
             val sy = (c.y - camY) * zoom
@@ -340,7 +443,7 @@ object OceanEvolutionRenderer {
             if (sx + sw < -60f || sx - sw > w + 60f || sy + sh < -60f || sy - sh > h + 60f) continue
             drawRoundRect(
                 brush = Brush.horizontalGradient(
-                    listOf(Color.Transparent, Color(0x2800E5FF), Color(0x4080F8FF), Color(0x2800E5FF), Color.Transparent),
+                    listOf(Color.Transparent, Color(0x4000E5FF), Color(0x6684FFFF), Color(0x4000E5FF), Color.Transparent),
                     startX = sx - sw * 0.5f,
                     endX = sx + sw * 0.5f
                 ),
@@ -348,20 +451,20 @@ object OceanEvolutionRenderer {
                 size = Size(sw, sh),
                 cornerRadius = CornerRadius(sh * 0.5f)
             )
-            // Moving streamline streaks
-            val streakCount = 4
+            // Fast racing streamline streaks
+            val streakCount = 6
             for (s in 0 until streakCount) {
-                val frac = ((time * 0.9f + s.toFloat() / streakCount) % 1f)
+                val frac = ((time * 1.9f + s.toFloat() / streakCount) % 1f)
                 val lx = if (c.dirX >= 0f) (sx - sw * 0.45f) + frac * sw * 0.9f else (sx + sw * 0.45f) - frac * sw * 0.9f
-                val ly = sy + (s - 1.5f) * (sh * 0.22f)
+                val ly = sy + (s - 2.5f) * (sh * 0.16f)
                 val arrow = if (c.dirX >= 0f) 1f else -1f
-                drawLine(Color(0xBB84FFFF), Offset(lx - 18f * arrow * zoom, ly), Offset(lx + 10f * arrow * zoom, ly), strokeWidth = 2.4f * zoom, cap = StrokeCap.Round)
-                drawLine(Color(0xDDFFFFFF), Offset(lx + 4f * arrow * zoom, ly - 5f * zoom), Offset(lx + 10f * arrow * zoom, ly), strokeWidth = 2.2f * zoom, cap = StrokeCap.Round)
-                drawLine(Color(0xDDFFFFFF), Offset(lx + 4f * arrow * zoom, ly + 5f * zoom), Offset(lx + 10f * arrow * zoom, ly), strokeWidth = 2.2f * zoom, cap = StrokeCap.Round)
+                drawLine(Color(0xDD84FFFF), Offset(lx - 24f * arrow * zoom, ly), Offset(lx + 12f * arrow * zoom, ly), strokeWidth = 3.0f * zoom, cap = StrokeCap.Round)
+                drawLine(Color(0xFFFFFFFF), Offset(lx + 4f * arrow * zoom, ly - 6f * zoom), Offset(lx + 12f * arrow * zoom, ly), strokeWidth = 2.6f * zoom, cap = StrokeCap.Round)
+                drawLine(Color(0xFFFFFFFF), Offset(lx + 4f * arrow * zoom, ly + 6f * zoom), Offset(lx + 12f * arrow * zoom, ly), strokeWidth = 2.6f * zoom, cap = StrokeCap.Round)
             }
         }
 
-        // 2. Whirlpools (swirling abyssal vortex rings)
+        // 2. Teleporting Whirlpools (swirling abyssal vortex with glowing magenta portal eye!)
         for (wp in env.whirlpools) {
             val sx = (wp.x - camX) * zoom
             val sy = (wp.y - camY) * zoom
@@ -369,54 +472,63 @@ object OceanEvolutionRenderer {
             if (sx + r < -60f || sx - r > w + 60f || sy + r < -60f || sy - r > h + 60f) continue
             drawCircle(
                 brush = Brush.radialGradient(
-                    listOf(Color(0xAA02091E), Color(0x552979FF), Color(0x2200E5FF), Color.Transparent),
+                    listOf(Color(0xDD1A0033), Color(0x887C4DFF), Color(0x4400E5FF), Color.Transparent),
                     center = Offset(sx, sy),
                     radius = r
                 ),
                 radius = r,
                 center = Offset(sx, sy)
             )
-            for (ring in 0..3) {
-                val rr = r * (0.28f + ring * 0.19f)
-                val startAng = (wp.phase * 57f * (if (ring % 2 == 0) 1f else -0.8f) + ring * 70f) % 360f
+            for (ring in 0..4) {
+                val rr = r * (0.20f + ring * 0.17f)
+                val startAng = (wp.phase * 76f * (if (ring % 2 == 0) 1f else -0.85f) + ring * 68f) % 360f
                 drawArc(
-                    color = if (ring % 2 == 0) Color(0xAA80D8FF) else Color(0x887C4DFF),
+                    color = when (ring % 3) {
+                        0 -> Color(0xDD80D8FF)
+                        1 -> Color(0xCCE040FB)
+                        else -> Color(0xAA00E5FF)
+                    },
                     startAngle = startAng,
-                    sweepAngle = 210f,
+                    sweepAngle = 215f,
                     useCenter = false,
                     topLeft = Offset(sx - rr, sy - rr),
                     size = Size(rr * 2f, rr * 2f),
-                    style = Stroke(width = (3.6f - ring * 0.5f) * zoom, cap = StrokeCap.Round)
+                    style = Stroke(width = (4.0f - ring * 0.45f) * zoom, cap = StrokeCap.Round)
                 )
             }
+            // Portal swallow eye
+            drawCircle(Color(0xFFEA80FC).copy(alpha = 0.72f + sin(time * 5f) * 0.25f), 20f * zoom, Offset(sx, sy), style = Stroke(width = 2.6f * zoom))
+            drawCircle(Color(0xFF0A001A), 14f * zoom, Offset(sx, sy))
         }
 
-        // 3. Bubble Geysers (ascending glowing vents)
+        // 3. Bubble Sanctuary Zones (tall columns to breathe, recover HP & hide from enemies!)
         for (g in env.geysers) {
             val sx = (g.x - camX) * zoom
             val baseY = (g.y - camY) * zoom
             val gh = g.height * zoom
             val gw = g.width * zoom
             if (sx + gw < -50f || sx - gw > w + 50f) continue
-            drawRect(
+            drawRoundRect(
                 brush = Brush.verticalGradient(
-                    listOf(Color.Transparent, Color(0x2280F8FF), Color(0x4400E5FF)),
+                    listOf(Color.Transparent, Color(0x2869F0AE), Color(0x4000E5FF), Color(0x5500E676)),
                     startY = baseY - gh,
                     endY = baseY
                 ),
-                topLeft = Offset(sx - gw * 0.45f, baseY - gh),
-                size = Size(gw * 0.9f, gh)
+                topLeft = Offset(sx - gw * 0.56f, baseY - gh),
+                size = Size(gw * 1.12f, gh),
+                cornerRadius = CornerRadius(gw * 0.45f)
             )
-            for (b in 0..7) {
-                val frac = ((time * (0.75f + (b % 3) * 0.22f) + b * 0.13f + g.phase) % 1f)
-                val bx = sx + sin(frac * 9f + b) * gw * 0.28f
+            for (b in 0..11) {
+                val frac = ((time * (0.72f + (b % 3) * 0.22f) + b * 0.09f + g.phase) % 1f)
+                val bx = sx + sin(frac * 9f + b) * gw * 0.36f
                 val by = baseY - frac * gh
-                val br = (3f + (1f - frac) * 5f) * zoom
-                drawCircle(Color(0x99E1F5FE), br, Offset(bx, by), style = Stroke(width = 1.6f * zoom))
-                drawCircle(Color(0x55FFFFFF), br * 0.35f, Offset(bx - br * 0.3f, by - br * 0.3f))
+                val br = (3.5f + (1f - frac) * 6f) * zoom
+                drawCircle(Color(0xBBE1F5FE), br, Offset(bx, by), style = Stroke(width = 1.8f * zoom))
+                drawCircle(Color(0x88FFFFFF), br * 0.35f, Offset(bx - br * 0.3f, by - br * 0.3f))
             }
-            // Rocky vent base
-            drawOval(Color(0xFF1D3547), Offset(sx - gw * 0.55f, baseY - 12f * zoom), Size(gw * 1.1f, 22f * zoom))
+            // Rocky vent base with soft green sanctuary glow
+            drawOval(Color(0xFF1D3547), Offset(sx - gw * 0.62f, baseY - 12f * zoom), Size(gw * 1.24f, 24f * zoom))
+            drawOval(Color(0x5569F0AE), Offset(sx - gw * 0.52f, baseY - 14f * zoom), Size(gw * 1.04f, 12f * zoom))
         }
 
         // 4. Sculpted HD Secret Treasure Caves with basalt rock ridges, carved pillars, glowing crystals & ornate domed chest

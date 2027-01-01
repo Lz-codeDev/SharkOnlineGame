@@ -119,6 +119,7 @@ fun MainMenuScreen(
     onOpenGmPanel: () -> Unit = {},
     onOpenAuth: () -> Unit,
     onOpenLab: () -> Unit = {},
+    onOpenClan: () -> Unit = {},
     onUpdateDisplayName: (String) -> Unit,
     onUpdateCountry: (String) -> Unit = {},
     onSaveBanner: (String, String) -> Unit = { _, _ -> },
@@ -764,27 +765,51 @@ fun MainMenuScreen(
                             }
                         }
                         GlossyMenuButton(
-                            text = if (lang == "EN") "REDEEM" else "CANJEAR",
-                            icon = Icons.Rounded.CardGiftcard,
-                            topColor = Color(0xFF21C8FF),
-                            bottomColor = Color(0xFF0085C7),
-                            borderColor = Color(0xFFA8F1FF),
-                            height = 46.dp,
-                            fontSize = 11.sp,
-                            modifier = Modifier.weight(0.85f),
-                            testTag = "menu_codes",
-                            onClick = onOpenCodes
+                            text = "CLAN",
+                            icon = Icons.Rounded.Shield,
+                            topColor = Color(0xFF8E24FF),
+                            bottomColor = Color(0xFF1A237E),
+                            borderColor = Color(0xFF40E0FF),
+                            height = 48.dp,
+                            fontSize = 10.5.sp,
+                            modifier = Modifier.weight(0.75f),
+                            testTag = "menu_clan",
+                            onClick = onOpenClan
                         )
-                    } else {
                         GlossyMenuButton(
                             text = if (lang == "EN") "REDEEM" else "CANJEAR",
                             icon = Icons.Rounded.CardGiftcard,
                             topColor = Color(0xFF21C8FF),
                             bottomColor = Color(0xFF0085C7),
                             borderColor = Color(0xFFA8F1FF),
-                            height = 46.dp,
-                            fontSize = 14.sp,
-                            modifier = Modifier.weight(1f),
+                            height = 48.dp,
+                            fontSize = 10.5.sp,
+                            modifier = Modifier.weight(0.80f),
+                            testTag = "menu_codes",
+                            onClick = onOpenCodes
+                        )
+                    } else {
+                        GlossyMenuButton(
+                            text = "CLAN",
+                            icon = Icons.Rounded.Shield,
+                            topColor = Color(0xFF8E24FF),
+                            bottomColor = Color(0xFF1A237E),
+                            borderColor = Color(0xFF40E0FF),
+                            height = 48.dp,
+                            fontSize = 13.5.sp,
+                            modifier = Modifier.weight(0.95f),
+                            testTag = "menu_clan",
+                            onClick = onOpenClan
+                        )
+                        GlossyMenuButton(
+                            text = if (lang == "EN") "REDEEM" else "CANJEAR",
+                            icon = Icons.Rounded.CardGiftcard,
+                            topColor = Color(0xFF21C8FF),
+                            bottomColor = Color(0xFF0085C7),
+                            borderColor = Color(0xFFA8F1FF),
+                            height = 48.dp,
+                            fontSize = 13.5.sp,
+                            modifier = Modifier.weight(1.05f),
                             testTag = "menu_codes",
                             onClick = onOpenCodes
                         )

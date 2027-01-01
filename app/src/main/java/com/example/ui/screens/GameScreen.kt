@@ -132,7 +132,13 @@ fun GameScreen(
         coins: Int, gems: Int, xp: Int, kills: Int, bossKills: Int, mmrDelta: Int, won: Boolean,
         consumed: List<String>, barrelsBroken: Int, cavesLooted: Int, newDiscoveries: Set<String>
     ) -> Unit,
-    onExit: () -> Unit
+    onExit: () -> Unit,
+    activeClanWar: com.example.data.ClanWarState? = null,
+    clanWarResult: com.example.data.ClanWarResult? = null,
+    onUpdateClanWarLiveKills: (Int, Int) -> Unit = { _, _ -> },
+    onClanWarRoundFinished: (Boolean, Int, Int) -> Unit = { _, _, _ -> },
+    onClanWarRematch: () -> Unit = {},
+    onClanWarResultClose: () -> Unit = {}
 ) {
     val effectiveStartBiomeId = activeRoom?.biomeId?.takeIf { it.isNotBlank() } ?: startBiomeId
     val world = remember(account.id, gameMode, effectiveStartBiomeId, activeRoom?.id, activeRoom?.matchType) {
@@ -221,6 +227,10 @@ fun GameScreen(
                 if (hudAccum >= 0.08f || world.isGameOver) {
                     hudAccum = 0f
                     hud = world.toHudSnapshot()
+                    if (activeClanWar != null && !world.isGameOver) {
+                        val rivalKills = ((world.worldTime / 14f).toInt() + (world.kills / 3)).coerceAtLeast(0)
+                        onUpdateClanWarLiveKills(world.kills, rivalKills)
+                    }
                 }
                 syncAccum += dt
                 if (syncAccum >= 0.35f && world.isOnlineMode && !world.isGameOver) {
@@ -246,6 +256,11 @@ fun GameScreen(
                 world.kills, world.bossKills, world.mmrDelta, world.isVictory, world.consumedBoosters(),
                 world.oceanEnv.barrelsBrokenCount, world.oceanEnv.cavesLootedCount, world.oceanEnv.discoveredIds.toSet()
             )
+            if (activeClanWar != null) {
+                val rivalKills = ((world.worldTime / 14f).toInt() + (world.kills / 3)).coerceAtLeast(0)
+                val wonRound = hud.isVictory || world.kills >= rivalKills
+                onClanWarRoundFinished(wonRound, world.kills, rivalKills)
+            }
         }
     }
 
@@ -563,6 +578,7 @@ fun GameScreen(
                 swimPhase = world.swimPhase,
                 biteAmount = (world.biteTimer / 0.35f).coerceIn(0f, 1f),
                 shieldActive = world.shieldTimer > 0f,
+                ghostAlpha = if (world.oceanEnv.isHiddenInBubbles) 0.42f else 1f,
                 mutationId = account.selectedMutationId,
                 turnVelocity = if (pFlip) -world.playerTurnRate else world.playerTurnRate
             )
@@ -750,6 +766,19 @@ fun GameScreen(
                 time = world.worldTime
             )
 
+            // Whirlpool teleport violet vortex flash
+            val wpFlash = world.oceanEnv.whirlpoolFlash.coerceIn(0f, 1f)
+            if (wpFlash > 0.02f) {
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color(0x00E040FB), Color(0xFF7C4DFF).copy(alpha = wpFlash * 0.65f)),
+                        center = Offset(size.width * 0.5f, size.height * 0.5f),
+                        radius = size.maxDimension * 0.7f
+                    ),
+                    size = size
+                )
+            }
+
             if (activePaint != null) {
                 drawContext.canvas.restore()
             }
@@ -921,9 +950,15 @@ fun GameScreen(
                 }
             }
 
-            // Center: Boss Health Bar OR Ranked Timer
+            // Center: Live Clan War Scoreboard OR Ranked Timer + Boss Health Bar
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                if (gameMode != GameMode.SINGLE_PLAYER || activeRoom != null) {
+                if (activeClanWar != null) {
+                    com.example.ui.components.ClanWarLiveHud(
+                        war = activeClanWar,
+                        timeLeftSec = hud.timeLeftSec,
+                        lang = lang
+                    )
+                } else if (gameMode != GameMode.SINGLE_PLAYER || activeRoom != null) {
                     val mins = (hud.timeLeftSec / 60).toInt()
                     val secs = (hud.timeLeftSec % 60).toInt()
                     Box(
@@ -1022,20 +1057,82 @@ fun GameScreen(
             }
         }
 
-        // Dynamic Ocean Weather / Time Pill + Live Event Toast Banner
-        hud.activeEventBanner?.let { eventText ->
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .windowInsetsPadding(WindowInsets.safeDrawing)
-                    .padding(top = 60.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Brush.horizontalGradient(listOf(Color(0xEE042842), Color(0xEE0A3E63))))
-                    .border(1.5.dp, SharkGold, RoundedCornerShape(16.dp))
-                    .padding(horizontal = 16.dp, vertical = 6.dp)
-                    .testTag("ocean_event_banner")
-            ) {
-                Text(eventText, color = SharkGold, fontFamily = SharkHeadingFont, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        // Dynamic Ocean Survival & Alert Pills (Bubble Stealth, Turbo Current, Hunter Alert) + Event Banner
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(top = 60.dp)
+        ) {
+            if (world.oceanEnv.hunterAlertTimer > 0f) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Brush.horizontalGradient(listOf(Color(0xEE8E0000), Color(0xEED50000))))
+                        .border(1.8.dp, Color(0xFFFFD54F), RoundedCornerShape(14.dp))
+                        .padding(horizontal = 14.dp, vertical = 4.dp)
+                        .testTag("ocean_hunter_alert")
+                ) {
+                    Text(
+                        if (lang == "EN") "⚠️ HUNTERS INCOMING! ${world.oceanEnv.hunterAlertTimer.toInt()}s"
+                        else "⚠️ ¡ALERTA DE CAZADORES! ${world.oceanEnv.hunterAlertTimer.toInt()}s",
+                        color = Color.White,
+                        fontFamily = SharkDisplayFont,
+                        fontSize = 11.sp
+                    )
+                }
+            }
+            if (world.oceanEnv.isHiddenInBubbles || world.oceanEnv.inTurboCurrent) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (world.oceanEnv.isHiddenInBubbles) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xDD003B46))
+                                .border(1.2.dp, SharkEmerald, RoundedCornerShape(12.dp))
+                                .padding(horizontal = 10.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                if (lang == "EN") "🫧 HIDDEN • HEALING" else "🫧 ESCONDIDO • RECUPERANDO",
+                                color = SharkEmerald,
+                                fontFamily = SharkHeadingFont,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                    if (world.oceanEnv.inTurboCurrent) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xDD002F5D))
+                                .border(1.2.dp, SharkCyan, RoundedCornerShape(12.dp))
+                                .padding(horizontal = 10.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                if (lang == "EN") "💨 TURBO CURRENT!" else "💨 ¡CORRIENTE TURBO!",
+                                color = SharkCyan,
+                                fontFamily = SharkHeadingFont,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+            hud.activeEventBanner?.let { eventText ->
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Brush.horizontalGradient(listOf(Color(0xEE042842), Color(0xEE0A3E63))))
+                        .border(1.5.dp, SharkGold, RoundedCornerShape(16.dp))
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .testTag("ocean_event_banner")
+                ) {
+                    Text(eventText, color = SharkGold, fontFamily = SharkHeadingFont, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
             }
         }
         Row(
@@ -1420,10 +1517,28 @@ fun GameScreen(
                     ) {
                         Icon(Icons.Rounded.ArrowBack, contentDescription = null, tint = Color.White)
                         Spacer(Modifier.width(8.dp))
-                        Text(if (lang == "EN") "RETURN TO MENU" else "VOLVER AL MENÚ", fontFamily = SharkDisplayFont, color = Color.White)
+                        Text(
+                            if (activeClanWar != null) {
+                                if (lang == "EN") "BACK TO CLAN WAR" else "VOLVER A GUERRA VS"
+                            } else {
+                                if (lang == "EN") "RETURN TO MENU" else "VOLVER AL MENÚ"
+                            },
+                            fontFamily = SharkDisplayFont,
+                            color = Color.White
+                        )
                     }
                 }
             }
+        }
+
+        // SPECTACULAR CLAN WAR SERIES FINAL RESULTS OVERLAY
+        if (clanWarResult != null) {
+            com.example.ui.components.ClanWarResultsOverlay(
+                result = clanWarResult,
+                lang = lang,
+                onRematch = onClanWarRematch,
+                onClose = onClanWarResultClose
+            )
         }
 
         // STAFF / GM / CREADOR LIVE MENU OVERLAY (strictly privileged roles)

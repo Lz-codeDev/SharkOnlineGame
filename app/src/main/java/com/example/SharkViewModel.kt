@@ -39,7 +39,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 enum class AppScreen {
-    MENU, GAME, SHOP, CODES, MAPS, SERVERS, RANKED, CHAT, SETTINGS, CREATOR, GM_PANEL, STAFF_PANEL, AUTH, LAB
+    MENU, GAME, SHOP, CODES, MAPS, SERVERS, RANKED, CHAT, SETTINGS, CREATOR, GM_PANEL, STAFF_PANEL, AUTH, LAB, CLAN, CLAN_WAR
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -47,7 +47,8 @@ class SharkViewModel(
     private val repository: SharkRepository,
     val soundManager: SoundManager,
     private val cloudRepository: CloudRepository? = null,
-    private val governancePrefs: com.example.data.GovernancePrefs? = null
+    private val governancePrefs: com.example.data.GovernancePrefs? = null,
+    private val clanStore: com.example.data.ClanStore? = null
 ) : ViewModel() {
 
     private val _ownerTheme = MutableStateFlow(governancePrefs?.loadTheme("OWNER") ?: com.example.data.defaultPanelTheme("OWNER"))
@@ -1579,15 +1580,437 @@ class SharkViewModel(
         }
     }
 
+    // ===== CLAN & CLAN WAR SYSTEM =====
+    private val _myClan = MutableStateFlow(clanStore?.loadMyClan())
+    val myClan: StateFlow<com.example.data.ClanInfo?> = _myClan.asStateFlow()
+
+    private val _clanRequests = MutableStateFlow(
+        clanStore?.loadRequests() ?: com.example.data.buildDefaultJoinRequests()
+    )
+    val clanRequests: StateFlow<List<com.example.data.ClanJoinRequest>> = _clanRequests.asStateFlow()
+
+    private val _clanRooms = MutableStateFlow(clanStore?.loadRooms() ?: emptyList())
+    val clanRooms: StateFlow<List<com.example.data.ClanRoomConfig>> = _clanRooms.asStateFlow()
+
+    private val _activeClanWar = MutableStateFlow<com.example.data.ClanWarState?>(null)
+    val activeClanWar: StateFlow<com.example.data.ClanWarState?> = _activeClanWar.asStateFlow()
+
+    private val _clanWarResult = MutableStateFlow<com.example.data.ClanWarResult?>(null)
+    val clanWarResult: StateFlow<com.example.data.ClanWarResult?> = _clanWarResult.asStateFlow()
+
+    private fun ensureClan(): com.example.data.ClanInfo {
+        val existing = _myClan.value
+        if (existing != null) return existing
+        val leader = currentAccount.value?.displayName?.ifBlank { currentAccount.value?.username } ?: "HardStyLe"
+        val created = com.example.data.ClanInfo(
+            id = "clan_${System.currentTimeMillis()}",
+            name = "LosShark",
+            tag = "LSHK",
+            description = "Unidos por el mar, fuertes en la batalla.",
+            emblem = com.example.data.ClanEmblem.CROWN,
+            themeId = "electric_blue",
+            level = 1,
+            xp = 0,
+            xpToNext = 1000,
+            maxMembers = 20,
+            leaderName = leader,
+            createdDate = com.example.data.todayClanDate(),
+            rankingPoints = 1200,
+            members = com.example.data.buildSeededClanMembers(leader)
+        )
+        _myClan.value = created
+        clanStore?.saveMyClan(created)
+        return created
+    }
+
+    fun createClan(name: String, desc: String, emblem: com.example.data.ClanEmblem, themeId: String) {
+        val leader = currentAccount.value?.displayName?.ifBlank { currentAccount.value?.username } ?: "HardStyLe"
+        val cleanName = name.trim().ifBlank { "LosShark" }.take(20)
+        val tag = cleanName.uppercase().filter { it.isLetterOrDigit() }.take(4).ifBlank { "SHRK" }
+        val clan = com.example.data.ClanInfo(
+            id = "clan_${System.currentTimeMillis()}",
+            name = cleanName,
+            tag = tag,
+            description = desc.trim().ifBlank { "Unidos por el mar, fuertes en la batalla." }.take(80),
+            emblem = emblem,
+            themeId = themeId,
+            level = 1,
+            xp = 150,
+            xpToNext = 1000,
+            maxMembers = 20,
+            leaderName = leader,
+            createdDate = com.example.data.todayClanDate(),
+            rankingPoints = 1200,
+            members = com.example.data.buildSeededClanMembers(leader)
+        )
+        _myClan.value = clan
+        clanStore?.saveMyClan(clan)
+        _statusIsError.value = false
+        _statusMsg.value = "¡Clan \"$cleanName\" creado con éxito!"
+        soundManager.playLevelUp()
+    }
+
+    fun updateClan(name: String, desc: String, emblem: com.example.data.ClanEmblem, themeId: String) {
+        val current = _myClan.value ?: return
+        val cleanName = name.trim().ifBlank { current.name }.take(20)
+        val tag = cleanName.uppercase().filter { it.isLetterOrDigit() }.take(4).ifBlank { current.tag }
+        val updated = current.copy(
+            name = cleanName,
+            tag = tag,
+            description = desc.trim().ifBlank { current.description }.take(80),
+            emblem = emblem,
+            themeId = themeId
+        )
+        _myClan.value = updated
+        clanStore?.saveMyClan(updated)
+        _activeClanWar.value = _activeClanWar.value?.copy(clanA = updated)
+        _statusIsError.value = false
+        _statusMsg.value = "Ajustes del clan guardados."
+        soundManager.playClick()
+    }
+
+    fun inviteClanMember(playerName: String) {
+        val current = _myClan.value ?: return
+        val clean = playerName.trim().take(20)
+        if (clean.isBlank()) return
+        if (current.members.size >= current.maxMembers) {
+            _statusIsError.value = true
+            _statusMsg.value = "El clan ya está lleno (${current.maxMembers}/${current.maxMembers})."
+            soundManager.playHit()
+            return
+        }
+        val exists = current.members.any { it.name.equals(clean, ignoreCase = true) }
+        if (exists) {
+            _statusIsError.value = false
+            _statusMsg.value = "$clean ya pertenece al clan."
+            return
+        }
+        val newMember = com.example.data.ClanMember(
+            id = "cm_${System.currentTimeMillis()}",
+            name = clean,
+            role = com.example.data.ClanRole.MEMBER,
+            isOnline = true,
+            level = (12..45).random(),
+            trophies = (1100..2600).random()
+        )
+        val updated = current.copy(members = current.members + newMember)
+        _myClan.value = updated
+        clanStore?.saveMyClan(updated)
+        _activeClanWar.value = _activeClanWar.value?.copy(clanA = updated)
+        _statusIsError.value = false
+        _statusMsg.value = "¡$clean se unió al clan!"
+        soundManager.playCoin()
+    }
+
+    fun changeClanMemberRole(memberId: String, newRole: com.example.data.ClanRole) {
+        val current = _myClan.value ?: return
+        val updatedMembers = current.members.map {
+            if (it.id == memberId && it.role != com.example.data.ClanRole.LEADER) it.copy(role = newRole) else it
+        }
+        val updated = current.copy(members = updatedMembers)
+        _myClan.value = updated
+        clanStore?.saveMyClan(updated)
+        _activeClanWar.value = _activeClanWar.value?.copy(clanA = updated)
+        _statusIsError.value = false
+        _statusMsg.value = "Rol actualizado a ${newRole.labelEs}."
+        soundManager.playClick()
+    }
+
+    fun kickClanMember(memberId: String) {
+        val current = _myClan.value ?: return
+        val victim = current.members.firstOrNull { it.id == memberId } ?: return
+        if (victim.role == com.example.data.ClanRole.LEADER) return
+        val updated = current.copy(members = current.members.filterNot { it.id == memberId })
+        _myClan.value = updated
+        clanStore?.saveMyClan(updated)
+        _activeClanWar.value = _activeClanWar.value?.copy(clanA = updated)
+        _statusIsError.value = false
+        _statusMsg.value = "${victim.name} fue expulsado del clan."
+        soundManager.playHit()
+    }
+
+    fun respondClanRequest(reqId: String, accept: Boolean) {
+        val req = _clanRequests.value.firstOrNull { it.id == reqId } ?: return
+        val remaining = _clanRequests.value.filterNot { it.id == reqId }
+        _clanRequests.value = remaining
+        clanStore?.saveRequests(remaining)
+        if (accept) {
+            val current = _myClan.value
+            if (current != null && current.members.size < current.maxMembers) {
+                val added = com.example.data.ClanMember(
+                    id = "cm_${System.currentTimeMillis()}",
+                    name = req.playerName,
+                    role = com.example.data.ClanRole.MEMBER,
+                    isOnline = true,
+                    level = req.level,
+                    trophies = 1200 + req.level * 30
+                )
+                val updated = current.copy(members = current.members + added)
+                _myClan.value = updated
+                clanStore?.saveMyClan(updated)
+                _activeClanWar.value = _activeClanWar.value?.copy(clanA = updated)
+            }
+            _statusIsError.value = false
+            _statusMsg.value = "${req.playerName} aceptado en el clan."
+            soundManager.playCoin()
+        } else {
+            _statusIsError.value = false
+            _statusMsg.value = "Solicitud de ${req.playerName} rechazada."
+            soundManager.playClick()
+        }
+    }
+
+    fun respondAllClanRequests(accept: Boolean) {
+        val pending = _clanRequests.value
+        if (pending.isEmpty()) return
+        _clanRequests.value = emptyList()
+        clanStore?.saveRequests(emptyList())
+        if (accept) {
+            val current = _myClan.value
+            if (current != null) {
+                val free = (current.maxMembers - current.members.size).coerceAtLeast(0)
+                val added = pending.take(free).mapIndexed { i, r ->
+                    com.example.data.ClanMember(
+                        id = "cm_${System.currentTimeMillis()}_$i",
+                        name = r.playerName,
+                        role = com.example.data.ClanRole.MEMBER,
+                        isOnline = true,
+                        level = r.level,
+                        trophies = 1200 + r.level * 30
+                    )
+                }
+                val updated = current.copy(members = current.members + added)
+                _myClan.value = updated
+                clanStore?.saveMyClan(updated)
+                _activeClanWar.value = _activeClanWar.value?.copy(clanA = updated)
+            }
+            _statusIsError.value = false
+            _statusMsg.value = "¡Todas las solicitudes fueron aceptadas!"
+            soundManager.playCoin()
+        } else {
+            _statusIsError.value = false
+            _statusMsg.value = "Todas las solicitudes fueron rechazadas."
+            soundManager.playClick()
+        }
+    }
+
+    fun createClanRoom(room: com.example.data.ClanRoomConfig) {
+        val list = listOf(room) + _clanRooms.value.take(14)
+        _clanRooms.value = list
+        clanStore?.saveRooms(list)
+        _statusIsError.value = false
+        _statusMsg.value = "¡Sala de Clan \"${room.name}\" creada (${room.privacy.labelEs})!"
+        soundManager.playLevelUp()
+        // Automatically launch into Clan War VS lobby pre-configured with this room's mode
+        val settings = (clanStore?.loadWarSettings() ?: com.example.data.ClanWarSettings()).copy(
+            mode = room.mode,
+            mapBiomeId = room.biomeId,
+            password = room.password
+        )
+        clanStore?.saveWarSettings(settings)
+        openClanWarLobby(overrideSettings = settings)
+    }
+
+    fun openClanWarLobby(overrideSettings: com.example.data.ClanWarSettings? = null) {
+        val clanA = ensureClan()
+        val clanB = com.example.data.buildRivalSharkDevClan()
+        val settings = overrideSettings ?: clanStore?.loadWarSettings() ?: com.example.data.ClanWarSettings()
+        val existing = _activeClanWar.value
+        _activeClanWar.value = com.example.data.ClanWarState(
+            clanA = clanA,
+            clanB = clanB,
+            scoreA = existing?.scoreA ?: 0,
+            scoreB = existing?.scoreB ?: 0,
+            roundNumber = existing?.roundNumber ?: 1,
+            settings = settings,
+            liveMatchKillsA = 0,
+            liveMatchKillsB = 0,
+            chatMessages = existing?.chatMessages ?: listOf(
+                com.example.data.ClanWarChatMessage(
+                    id = "cwc_1",
+                    sender = clanA.members.getOrNull(1)?.name ?: "SharkPro",
+                    role = com.example.data.ClanRole.SUBLEADER,
+                    text = "¡Listos para la Guerra contra SharkDev!"
+                )
+            ),
+            isActiveMatch = false
+        )
+        _clanWarResult.value = null
+        _currentScreen.value = AppScreen.CLAN_WAR
+        soundManager.playClick()
+    }
+
+    fun updateClanWarSettings(settings: com.example.data.ClanWarSettings) {
+        clanStore?.saveWarSettings(settings)
+        _activeClanWar.value = _activeClanWar.value?.copy(settings = settings)
+        _statusIsError.value = false
+        _statusMsg.value = "Configuración guardada: ${settings.targetWins} victorias."
+        soundManager.playClick()
+    }
+
+    fun sendClanWarChat(text: String) {
+        val war = _activeClanWar.value ?: return
+        val sender = currentAccount.value?.displayName?.ifBlank { currentAccount.value?.username } ?: war.clanA.leaderName
+        val msg = com.example.data.ClanWarChatMessage(
+            id = "cwc_${System.currentTimeMillis()}",
+            sender = sender,
+            role = com.example.data.ClanRole.LEADER,
+            text = text.trim()
+        )
+        _activeClanWar.value = war.copy(chatMessages = (war.chatMessages + msg).takeLast(40))
+        soundManager.playClick()
+    }
+
+    fun startClanWarMatch() {
+        val war = _activeClanWar.value ?: return
+        _clanWarResult.value = null
+        _activeClanWar.value = war.copy(
+            liveMatchKillsA = 0,
+            liveMatchKillsB = 0,
+            isActiveMatch = true
+        )
+        _selectedMode.value = GameMode.MULTIPLAYER
+        _selectedBiomeId.value = war.settings.mapBiomeId
+        _activeRoom.value = null
+        _currentScreen.value = AppScreen.GAME
+        soundManager.playLevelUp()
+    }
+
+    fun updateClanWarLiveKills(killsA: Int, killsB: Int) {
+        val war = _activeClanWar.value ?: return
+        if (!war.isActiveMatch) return
+        if (war.liveMatchKillsA == killsA && war.liveMatchKillsB == killsB) return
+        _activeClanWar.value = war.copy(liveMatchKillsA = killsA, liveMatchKillsB = killsB)
+    }
+
+    fun finishClanWarRound(wonRound: Boolean, playerKills: Int, rivalKills: Int) {
+        val war = _activeClanWar.value ?: return
+        val nextA = war.scoreA + if (wonRound) 1 else 0
+        val nextB = war.scoreB + if (wonRound) 0 else 1
+        val target = war.settings.targetWins.coerceAtLeast(1)
+        val seriesDone = nextA >= target || nextB >= target
+
+        val updatedWar = war.copy(
+            scoreA = nextA,
+            scoreB = nextB,
+            roundNumber = war.roundNumber + 1,
+            liveMatchKillsA = playerKills,
+            liveMatchKillsB = rivalKills,
+            isActiveMatch = false
+        )
+        _activeClanWar.value = updatedWar
+
+        if (seriesDone) {
+            val winnerIsA = nextA >= target
+            val leaderName = currentAccount.value?.displayName?.ifBlank { currentAccount.value?.username } ?: war.clanA.leaderName
+            val topStats = listOf(
+                com.example.data.ClanWarPlayerStat(leaderName, war.clanA.name, true, playerKills.coerceAtLeast(1), if (wonRound) 0 else 1, (playerKills.coerceAtLeast(1)) * 180, playerKills * 120 + nextA * 50),
+                com.example.data.ClanWarPlayerStat(war.clanB.leaderName, war.clanB.name, false, rivalKills.coerceAtLeast(1), if (wonRound) 1 else 0, (rivalKills.coerceAtLeast(1)) * 150, rivalKills * 110 + nextB * 40),
+                com.example.data.ClanWarPlayerStat(war.clanA.members.getOrNull(1)?.name ?: "SharkPro", war.clanA.name, true, (playerKills / 2 + 2), 1, 520, (playerKills / 2 + 2) * 100),
+                com.example.data.ClanWarPlayerStat(war.clanB.members.getOrNull(1)?.name ?: "SharkGame", war.clanB.name, false, (rivalKills / 2 + 1), 2, 410, (rivalKills / 2 + 1) * 95)
+            ).sortedByDescending { it.score }
+
+            val rewardCoins = if (winnerIsA) 1500 else 400
+            val rewardGems = if (winnerIsA) 45 else 10
+            val rewardTrophies = if (winnerIsA) 120 else 25
+            val mmrDelta = if (winnerIsA) 48 else -18
+            val clanXpGain = if (winnerIsA) 380 else 140
+
+            // Persist clan progression
+            val curClan = _myClan.value
+            if (curClan != null) {
+                var newXp = curClan.xp + clanXpGain
+                var newLvl = curClan.level
+                var nextNeed = curClan.xpToNext
+                while (newXp >= nextNeed) {
+                    newXp -= nextNeed
+                    newLvl++
+                    nextNeed += 350
+                }
+                val saved = curClan.copy(
+                    level = newLvl,
+                    xp = newXp,
+                    xpToNext = nextNeed,
+                    rankingPoints = (curClan.rankingPoints + mmrDelta).coerceAtLeast(0),
+                    warsWon = curClan.warsWon + if (winnerIsA) 1 else 0,
+                    warsLost = curClan.warsLost + if (winnerIsA) 0 else 1
+                )
+                _myClan.value = saved
+                clanStore?.saveMyClan(saved)
+            }
+
+            _clanWarResult.value = com.example.data.ClanWarResult(
+                clanAName = war.clanA.name,
+                clanAEmblem = war.clanA.emblem,
+                clanAThemeId = war.clanA.themeId,
+                clanBName = war.clanB.name,
+                clanBEmblem = war.clanB.emblem,
+                clanBThemeId = war.clanB.themeId,
+                finalScoreA = nextA,
+                finalScoreB = nextB,
+                winnerIsA = winnerIsA,
+                mvpName = topStats.first().name,
+                mvpClan = topStats.first().clanName,
+                topPlayers = topStats,
+                rewardCoins = rewardCoins,
+                rewardGems = rewardGems,
+                rewardTrophies = rewardTrophies,
+                mmrDelta = mmrDelta,
+                clanXpGain = clanXpGain
+            )
+            // Award series bonus to player account
+            val accId = _activeAccountId.value
+            if (accId != null) {
+                viewModelScope.launch {
+                    repository.awardMatchRewards(accId, rewardCoins, rewardGems, clanXpGain, 0, 0, mmrDelta, winnerIsA, emptyList())
+                }
+            }
+        }
+    }
+
+    fun rematchClanWar() {
+        val war = _activeClanWar.value ?: return
+        _clanWarResult.value = null
+        _activeClanWar.value = war.copy(
+            scoreA = 0,
+            scoreB = 0,
+            roundNumber = 1,
+            liveMatchKillsA = 0,
+            liveMatchKillsB = 0,
+            isActiveMatch = false
+        )
+        _currentScreen.value = AppScreen.CLAN_WAR
+        soundManager.playClick()
+    }
+
+    fun dismissClanWarResultAndExit() {
+        _clanWarResult.value = null
+        _activeClanWar.value = null
+        _currentScreen.value = AppScreen.CLAN
+        soundManager.playClick()
+    }
+
+    fun leaveClanWarMatch() {
+        _activeClanWar.value = _activeClanWar.value?.copy(isActiveMatch = false)
+        _currentScreen.value = AppScreen.CLAN_WAR
+    }
+
+    fun leaveClanWarLobby() {
+        _activeClanWar.value = null
+        _clanWarResult.value = null
+        _currentScreen.value = AppScreen.CLAN
+    }
+
     class Factory(
         private val repository: SharkRepository,
         private val soundManager: SoundManager,
         private val cloudRepository: CloudRepository? = null,
-        private val governancePrefs: com.example.data.GovernancePrefs? = null
+        private val governancePrefs: com.example.data.GovernancePrefs? = null,
+        private val clanStore: com.example.data.ClanStore? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return SharkViewModel(repository, soundManager, cloudRepository, governancePrefs) as T
+            return SharkViewModel(repository, soundManager, cloudRepository, governancePrefs, clanStore) as T
         }
     }
 }

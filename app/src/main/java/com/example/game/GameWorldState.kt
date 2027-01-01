@@ -972,6 +972,62 @@ class GameWorldState(
                 xpEarned += xp
                 sound.playCoin()
                 spawnFloatText(playerX, playerY - 56f, label, Color(0xFFFFD54F))
+            },
+            onTeleportPlayer = { nx, ny ->
+                playerX = wrapX(nx)
+                playerY = ny.coerceIn(GameCatalog.SURFACE_Y + 80f, GameCatalog.WORLD_HEIGHT - 140f)
+                screenShake = 14f
+                sound.playSplash()
+                spawnBurst(playerX, playerY, Color(0xFFEA80FC), 22, 260f)
+                spawnFloatText(playerX, playerY - 62f, "🌀 ¡TELETRANSPORTADO!", Color(0xFFEA80FC))
+            },
+            onHealPlayer = { amount ->
+                if (hp < maxHp) {
+                    hp = (hp + amount).coerceAtMost(maxHp)
+                    spawnFloatText(playerX, playerY - 48f, "🫧 +${amount.toInt()} HP", Color(0xFF69F0AE))
+                }
+            },
+            onTriggerHunterAlert = { beachX ->
+                sound.playHit()
+                screenShake = 9f
+                // Spawn 2 armed Hunter Boats + 2 Divers near the beach!
+                for (i in 0 until 2) {
+                    val side = if (i == 0) -1f else 1f
+                    fauna.add(
+                        FaunaEntity(
+                            id = nextId++,
+                            kind = FaunaKind.FISHERMAN_BOAT,
+                            x = wrapX(beachX + side * (260f + i * 110f)),
+                            y = GameCatalog.SURFACE_Y + 8f,
+                            vx = -side * 95f,
+                            vy = 0f,
+                            hp = 160f,
+                            maxHp = 160f,
+                            coinValue = 22,
+                            xpValue = 35,
+                            size = 44f,
+                            color = Color(0xFFFF5252),
+                            attackCooldown = 1.2f
+                        )
+                    )
+                    fauna.add(
+                        FaunaEntity(
+                            id = nextId++,
+                            kind = FaunaKind.DIVER,
+                            x = wrapX(beachX + side * (160f + i * 90f)),
+                            y = GameCatalog.SURFACE_Y + 115f + i * 65f,
+                            vx = -side * 65f,
+                            vy = 0f,
+                            hp = 110f,
+                            maxHp = 110f,
+                            coinValue = 16,
+                            xpValue = 28,
+                            size = 30f,
+                            color = Color(0xFF00E5FF),
+                            attackCooldown = 1.4f
+                        )
+                    )
+                }
             }
         )
 
@@ -1093,8 +1149,9 @@ class GameWorldState(
             if (f.kind == FaunaKind.DOLPHIN) {
                 f.y += sin(f.phase * 0.6f) * 35f * dt
             }
-            // Hostile NPCs attack player
+            // Hostile NPCs attack player (unless player is hidden inside a Bubble Sanctuary Zone!)
             if ((f.kind == FaunaKind.DIVER || f.kind == FaunaKind.FISHERMAN_BOAT) &&
+                !oceanEnv.isHiddenInBubbles &&
                 wrapDist(playerX, playerY, f.x, f.y) < 520f
             ) {
                 f.attackCooldown -= dt
@@ -1204,7 +1261,7 @@ class GameWorldState(
             var targetY = r.wanderY
             when (r.aiMode) {
                 "CHASE_PLAYER" -> {
-                    if (distToPlayer > 880f) {
+                    if (oceanEnv.isHiddenInBubbles || distToPlayer > 880f) {
                         r.aiMode = "WANDER"
                     } else {
                         targetX = playerX

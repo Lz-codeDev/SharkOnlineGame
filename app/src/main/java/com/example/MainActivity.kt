@@ -56,7 +56,8 @@ class MainActivity : ComponentActivity() {
                         app.repository,
                         app.soundManager,
                         app.cloudRepository,
-                        com.example.data.GovernancePrefs(app)
+                        com.example.data.GovernancePrefs(app),
+                        com.example.data.ClanStore(app)
                     )
                 )
                 activeVm = vm
@@ -138,6 +139,11 @@ private fun SharkOnlineApp(vm: SharkViewModel) {
     val gmEvents by vm.gmEvents.collectAsStateWithLifecycle()
     val modHistory by vm.modHistory.collectAsStateWithLifecycle()
     val activeSanction by vm.activeSanction.collectAsStateWithLifecycle()
+    val myClan by vm.myClan.collectAsStateWithLifecycle()
+    val clanRequests by vm.clanRequests.collectAsStateWithLifecycle()
+    val clanRooms by vm.clanRooms.collectAsStateWithLifecycle()
+    val activeClanWar by vm.activeClanWar.collectAsStateWithLifecycle()
+    val clanWarResult by vm.clanWarResult.collectAsStateWithLifecycle()
 
     val mergedRooms = androidx.compose.runtime.remember(rooms, cloudRooms) {
         val cloudAsEntities = cloudRooms.mapIndexed { idx, cr ->
@@ -221,6 +227,7 @@ private fun SharkOnlineApp(vm: SharkViewModel) {
                 onOpenGmPanel = { vm.navigate(AppScreen.GM_PANEL) },
                 onOpenAuth = { vm.navigate(AppScreen.AUTH) },
                 onOpenLab = { vm.navigate(AppScreen.LAB) },
+                onOpenClan = { vm.navigate(AppScreen.CLAN) },
                 onUpdateDisplayName = vm::updateDisplayName,
                 onUpdateCountry = vm::updateCountry,
                 onSaveBanner = vm::saveCustomBanner,
@@ -273,8 +280,49 @@ private fun SharkOnlineApp(vm: SharkViewModel) {
                         newDiscoveries = newDiscoveries
                     )
                 },
-                onExit = { vm.navigate(AppScreen.MENU) }
+                onExit = {
+                    if (activeClanWar != null) vm.leaveClanWarMatch() else vm.navigate(AppScreen.MENU)
+                },
+                activeClanWar = activeClanWar,
+                clanWarResult = clanWarResult,
+                onUpdateClanWarLiveKills = vm::updateClanWarLiveKills,
+                onClanWarRoundFinished = vm::finishClanWarRound,
+                onClanWarRematch = vm::rematchClanWar,
+                onClanWarResultClose = vm::dismissClanWarResultAndExit
             )
+            AppScreen.CLAN -> com.example.ui.screens.ClanScreen(
+                lang = settings.language,
+                playerName = activeAccount.displayName.ifBlank { activeAccount.username },
+                myClan = myClan,
+                joinRequests = clanRequests,
+                clanRooms = clanRooms,
+                statusMessage = statusMsg,
+                onCreateClan = vm::createClan,
+                onUpdateClan = vm::updateClan,
+                onInviteMember = vm::inviteClanMember,
+                onChangeRole = vm::changeClanMemberRole,
+                onKickMember = vm::kickClanMember,
+                onRespondRequest = vm::respondClanRequest,
+                onRespondAllRequests = vm::respondAllClanRequests,
+                onCreateClanRoom = vm::createClanRoom,
+                onOpenClanWarLobby = { vm.openClanWarLobby() },
+                onBack = { vm.navigate(AppScreen.MENU) }
+            )
+            AppScreen.CLAN_WAR -> {
+                val war = activeClanWar
+                if (war != null) {
+                    com.example.ui.screens.ClanWarScreen(
+                        lang = settings.language,
+                        war = war,
+                        onUpdateSettings = vm::updateClanWarSettings,
+                        onSendWarChat = vm::sendClanWarChat,
+                        onStartMatch = vm::startClanWarMatch,
+                        onBack = vm::leaveClanWarLobby
+                    )
+                } else {
+                    vm.navigate(AppScreen.CLAN)
+                }
+            }
             AppScreen.SHOP -> ShopScreen(
                 account = activeAccount,
                 settings = settings,
