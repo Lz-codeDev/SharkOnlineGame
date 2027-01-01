@@ -134,7 +134,16 @@ data class KillFeedEntry(
 data class RadarBlip(
     val dxRatio: Float,
     val dyRatio: Float,
-    val kind: String // "PREY", "ENEMY", "BOSS"
+    val kind: String, // "PREY", "ENEMY", "PLAYER", "BOSS", "CAVE"
+    val label: String = ""
+)
+
+data class WorldMapBlip(
+    val xRatio: Float, // 0..1 across full WORLD_WIDTH
+    val yRatio: Float, // 0..1 top sky to ocean floor
+    val kind: String,  // "PLAYER", "BOSS", "ENEMY", "CAVE"
+    val name: String = "",
+    val hpRatio: Float = 1f
 )
 
 data class HudSnapshot(
@@ -166,6 +175,7 @@ data class HudSnapshot(
     val playerAngleRad: Float = 0f,
     val killFeed: List<KillFeedEntry> = emptyList(),
     val radarBlips: List<RadarBlip> = emptyList(),
+    val worldMapBlips: List<WorldMapBlip> = emptyList(),
     val isOnlineMode: Boolean = false,
     val realPlayerCount: Int = 1,
     val gemFishTimerSec: Float = 300f,

@@ -321,6 +321,16 @@ object OceanEvolutionRenderer {
         val w = size.width
         val h = size.height
 
+        // 0. Sculpted HD Underwater Ruins (classical aqueduct arches, fluted colonnades, sunken domes, rune obelisks)
+        for (ruin in env.ruins) {
+            val sx = (ruin.x - camX) * zoom
+            val baseY = (ruin.y - camY) * zoom
+            val rw = ruin.width * zoom
+            val rh = ruin.height * zoom
+            if (sx + rw < -90f || sx - rw > w + 90f) continue
+            drawSculptedRuin(ruin, sx, baseY, rw, rh, zoom, time)
+        }
+
         // 1. Marine Currents (translucent animated flow ribbons + chevrons)
         for (c in env.currents) {
             val sx = (c.x - camX) * zoom
@@ -409,92 +419,22 @@ object OceanEvolutionRenderer {
             drawOval(Color(0xFF1D3547), Offset(sx - gw * 0.55f, baseY - 12f * zoom), Size(gw * 1.1f, 22f * zoom))
         }
 
-        // 4. Secret Treasure Caves with rising bubbles & glowing chest
+        // 4. Sculpted HD Secret Treasure Caves with basalt rock ridges, carved pillars, glowing crystals & ornate domed chest
         for (cave in env.caves) {
             val sx = (cave.x - camX) * zoom
             val sy = (cave.y - camY) * zoom
             val r = cave.radius * zoom
-            if (sx + r * 1.4f < -60f || sx - r * 1.4f > w + 60f) continue
-            // Outer rocky arch
-            drawArc(
-                color = Color(0xFF1B2B3A),
-                startAngle = 180f,
-                sweepAngle = 180f,
-                useCenter = true,
-                topLeft = Offset(sx - r * 1.12f, sy - r * 0.95f),
-                size = Size(r * 2.24f, r * 1.9f)
-            )
-            drawArc(
-                color = Color(0xFF0A1420),
-                startAngle = 180f,
-                sweepAngle = 180f,
-                useCenter = true,
-                topLeft = Offset(sx - r * 0.72f, sy - r * 0.62f),
-                size = Size(r * 1.44f, r * 1.24f)
-            )
-            if (!cave.looted) {
-                val glowPulse = 0.72f + sin(time * 3.4f + cave.id) * 0.25f
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        listOf(Color(0xFFFFD54F).copy(alpha = 0.58f * glowPulse), Color.Transparent),
-                        center = Offset(sx, sy - 6f * zoom),
-                        radius = r * 0.75f
-                    ),
-                    radius = r * 0.75f,
-                    center = Offset(sx, sy - 6f * zoom)
-                )
-                // Treasure chest icon
-                drawRoundRect(Color(0xFF8D5524), Offset(sx - 18f * zoom, sy - 18f * zoom), Size(36f * zoom, 22f * zoom), CornerRadius(4f * zoom))
-                drawRoundRect(Color(0xFFFFD54F), Offset(sx - 18f * zoom, sy - 10f * zoom), Size(36f * zoom, 5f * zoom), CornerRadius(2f * zoom))
-                drawCircle(Color(0xFFFFF59D), 3.6f * zoom, Offset(sx, sy - 7.5f * zoom))
-            }
-            // Bubbles rising from cave entrance
-            for (b in 0..3) {
-                val frac = ((time * 0.55f + b * 0.25f + cave.id) % 1f)
-                val bx = sx + sin(frac * 6f + b) * 20f * zoom
-                val by = sy - 18f * zoom - frac * 110f * zoom
-                drawCircle(Color(0x8884FFFF), (2.5f + b * 0.9f) * zoom, Offset(bx, by), style = Stroke(width = 1.4f))
-            }
+            if (sx + r * 1.6f < -80f || sx - r * 1.6f > w + 80f) continue
+            drawSculptedCave(cave, sx, sy, r, zoom, time)
         }
 
-        // 5. Erupting Submarine Volcanoes
+        // 5. Rugged Layered Submarine Volcanoes with glowing magma fissures
         for (v in env.volcanoes) {
             val sx = (v.x - camX) * zoom
             val sy = (v.y - camY) * zoom
             val bw = v.baseWidth * zoom
-            if (sx + bw < -80f || sx - bw > w + 80f) continue
-            // Volcano cone
-            val cone = Path().apply {
-                moveTo(sx - bw * 0.55f, sy + 20f * zoom)
-                lineTo(sx - bw * 0.16f, sy - bw * 0.42f)
-                lineTo(sx + bw * 0.16f, sy - bw * 0.42f)
-                lineTo(sx + bw * 0.55f, sy + 20f * zoom)
-                close()
-            }
-            drawPath(cone, brush = Brush.verticalGradient(listOf(Color(0xFF4E261E), Color(0xFF1E1314))))
-            // Glowing magma mouth
-            val craterY = sy - bw * 0.42f
-            drawOval(Color(0xFFFF5722), Offset(sx - bw * 0.18f, craterY - 8f * zoom), Size(bw * 0.36f, 16f * zoom))
-            val ph = v.plumeHeight * zoom
-            if (ph > 25f) {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        listOf(Color(0xCCFF6D00), Color(0x55FF1744), Color.Transparent),
-                        center = Offset(sx, craterY - ph * 0.32f),
-                        radius = ph * 0.55f
-                    ),
-                    radius = ph * 0.55f,
-                    center = Offset(sx, craterY - ph * 0.32f)
-                )
-                val emberCount = if (v.erupting) 12 else 4
-                for (e in 0 until emberCount) {
-                    val frac = ((time * (if (v.erupting) 1.35f else 0.55f) + e * 0.09f) % 1f)
-                    val ex = sx + sin(frac * 10f + e * 1.9f) * (24f + frac * 42f) * zoom
-                    val ey = craterY - frac * ph
-                    val ec = if (e % 2 == 0) Color(0xFFFFD54F) else Color(0xFFFF3D00)
-                    drawCircle(ec.copy(alpha = 1f - frac * 0.8f), (4.5f + (1f - frac) * 4f) * zoom, Offset(ex, ey))
-                }
-            }
+            if (sx + bw < -90f || sx - bw > w + 90f) continue
+            drawSculptedVolcano(v, sx, sy, bw, zoom, time)
         }
 
         // 6. Destructible Barrels, Supply Crates & Coral Urns
@@ -694,6 +634,464 @@ object OceanEvolutionRenderer {
                 topLeft = Offset(-74f * scale, -13f * scale),
                 size = Size(148f * scale, 26f * scale)
             )
+        }
+    }
+
+    private fun DrawScope.drawFlutedColumn(
+        cx: Float,
+        baseY: Float,
+        colW: Float,
+        colH: Float,
+        zoom: Float,
+        mossColor: Color
+    ) {
+        val topY = baseY - colH
+        // Stepped plinth base
+        drawRoundRect(
+            brush = Brush.verticalGradient(listOf(Color(0xFF748894), Color(0xFF394D58))),
+            topLeft = Offset(cx - colW * 0.72f, baseY - 11f * zoom),
+            size = Size(colW * 1.44f, 14f * zoom),
+            cornerRadius = CornerRadius(2.5f * zoom)
+        )
+        // Tapered weathered marble shaft
+        val shaft = Path().apply {
+            moveTo(cx - colW * 0.50f, baseY - 9f * zoom)
+            lineTo(cx - colW * 0.42f, topY + 10f * zoom)
+            lineTo(cx + colW * 0.42f, topY + 10f * zoom)
+            lineTo(cx + colW * 0.50f, baseY - 9f * zoom)
+            close()
+        }
+        drawPath(
+            shaft,
+            brush = Brush.horizontalGradient(
+                listOf(Color(0xFF425966), Color(0xFF8DA3AF), Color(0xFF5D7682), Color(0xFF283B45)),
+                startX = cx - colW * 0.50f,
+                endX = cx + colW * 0.50f
+            )
+        )
+        // Classical vertical flutes for realistic stone depth
+        for (f in -1..1) {
+            val fx = cx + f * colW * 0.19f
+            drawLine(
+                color = Color(0x5510202C),
+                start = Offset(fx, topY + 14f * zoom),
+                end = Offset(fx, baseY - 12f * zoom),
+                strokeWidth = 1.6f * zoom
+            )
+            drawLine(
+                color = Color(0x33D8F3FF),
+                start = Offset(fx + 1.4f * zoom, topY + 14f * zoom),
+                end = Offset(fx + 1.4f * zoom, baseY - 12f * zoom),
+                strokeWidth = 1.0f * zoom
+            )
+        }
+        // Carved Doric/Corinthian capital
+        val cap = Path().apply {
+            moveTo(cx - colW * 0.68f, topY)
+            lineTo(cx + colW * 0.68f, topY)
+            lineTo(cx + colW * 0.52f, topY + 11f * zoom)
+            lineTo(cx - colW * 0.52f, topY + 11f * zoom)
+            close()
+        }
+        drawPath(cap, brush = Brush.verticalGradient(listOf(Color(0xFF9EB5C1), Color(0xFF48606D))))
+        // Organic sea-moss tufts clinging to capital
+        drawCircle(mossColor.copy(alpha = 0.72f), 5.5f * zoom, Offset(cx - colW * 0.42f, topY + 2f * zoom))
+        drawCircle(mossColor.copy(alpha = 0.65f), 4.2f * zoom, Offset(cx + colW * 0.34f, topY + 3f * zoom))
+    }
+
+    private fun DrawScope.drawSculptedRuin(
+        ruin: UnderwaterRuin,
+        sx: Float,
+        baseY: Float,
+        rw: Float,
+        rh: Float,
+        zoom: Float,
+        time: Float
+    ) {
+        val moss = if (ruin.id % 2 == 0) Color(0xFF2E7D5C) else Color(0xFF1F6E68)
+        val runeGlow = 0.55f + sin(time * 2.2f + ruin.seed) * 0.32f
+        val runeColor = if (ruin.id % 3 == 0) Color(0xFF00E5FF) else Color(0xFFFFD54F)
+
+        // Subtle seabed contact shadow
+        drawOval(Color(0x45000810), Offset(sx - rw * 0.56f, baseY - 12f * zoom), Size(rw * 1.12f, 24f * zoom))
+
+        when (ruin.kind) {
+            0 -> {
+                // Grand classical curved Aqueduct Arch with keystone voussoirs & draped vines
+                val archH = rh * 0.78f
+                val pillarSpan = rw * 0.76f
+                val colW = 24f * zoom
+                // Left & right carved stone piers
+                drawFlutedColumn(sx - pillarSpan * 0.5f, baseY, colW, archH * 0.72f, zoom, moss)
+                drawFlutedColumn(sx + pillarSpan * 0.5f, baseY, colW, archH * 0.72f, zoom, moss)
+                // Weathered curved arch spandrel & intrados
+                val archTopY = baseY - archH
+                val archOuter = Path().apply {
+                    moveTo(sx - rw * 0.48f, baseY - archH * 0.70f)
+                    quadraticTo(sx - rw * 0.46f, archTopY, sx, archTopY - 14f * zoom)
+                    quadraticTo(sx + rw * 0.46f, archTopY, sx + rw * 0.48f, baseY - archH * 0.70f)
+                    lineTo(sx + pillarSpan * 0.42f, baseY - archH * 0.70f)
+                    quadraticTo(sx, archTopY + 34f * zoom, sx - pillarSpan * 0.42f, baseY - archH * 0.70f)
+                    close()
+                }
+                drawPath(
+                    archOuter,
+                    brush = Brush.verticalGradient(listOf(Color(0xFF7D94A1), Color(0xFF425967), Color(0xFF233742)))
+                )
+                drawPath(archOuter, color = Color(0x66A9C6D4), style = Stroke(width = 1.8f * zoom))
+                // Curved carved keystone ring highlight
+                val keystoneY = archTopY + 6f * zoom
+                drawCircle(runeColor.copy(alpha = runeGlow * 0.65f), 11f * zoom, Offset(sx, keystoneY))
+                drawCircle(Color(0xFF9EB5C1), 5.5f * zoom, Offset(sx, keystoneY), style = Stroke(width = 2.0f * zoom))
+                // Hanging kelp vines swaying in current
+                for (v in -2..2) {
+                    val vx = sx + v * (rw * 0.14f)
+                    val sway = sin(time * 1.4f + ruin.seed + v) * 9f * zoom
+                    val vLen = (34f + (v * v) * 6f) * zoom
+                    val vine = Path().apply {
+                        moveTo(vx, archTopY + 24f * zoom)
+                        quadraticTo(vx + sway * 0.6f, archTopY + 24f * zoom + vLen * 0.5f, vx + sway, archTopY + 24f * zoom + vLen)
+                    }
+                    drawPath(vine, color = moss.copy(alpha = 0.78f), style = Stroke(width = 2.8f * zoom, cap = StrokeCap.Round))
+                }
+            }
+            1 -> {
+                // Fluted Atlantean Temple Colonnade with stepped platform & weathered triangular pediment
+                val deckY = baseY - 22f * zoom
+                // Two-tier carved stone steps
+                drawRoundRect(
+                    brush = Brush.verticalGradient(listOf(Color(0xFF6A818D), Color(0xFF2B3E4A))),
+                    topLeft = Offset(sx - rw * 0.50f, baseY - 14f * zoom),
+                    size = Size(rw, 16f * zoom),
+                    cornerRadius = CornerRadius(3f * zoom)
+                )
+                drawRoundRect(
+                    brush = Brush.verticalGradient(listOf(Color(0xFF839AA6), Color(0xFF394F5C))),
+                    topLeft = Offset(sx - rw * 0.44f, deckY - 4f * zoom),
+                    size = Size(rw * 0.88f, 12f * zoom),
+                    cornerRadius = CornerRadius(2.5f * zoom)
+                )
+                val cols = 4
+                val colH = rh * 0.66f
+                for (i in 0 until cols) {
+                    val frac = i.toFloat() / (cols - 1)
+                    val cx = sx - rw * 0.34f + frac * rw * 0.68f
+                    val actualH = if (i == 2) colH * 0.74f else colH
+                    drawFlutedColumn(cx, deckY, 20f * zoom, actualH, zoom, moss)
+                }
+                // Broken triangular carved pediment roof across intact side
+                val entY = deckY - colH
+                val ped = Path().apply {
+                    moveTo(sx - rw * 0.42f, entY + 4f * zoom)
+                    lineTo(sx - rw * 0.04f, entY - 38f * zoom)
+                    lineTo(sx + rw * 0.24f, entY - 18f * zoom)
+                    lineTo(sx + rw * 0.14f, entY + 4f * zoom)
+                    close()
+                }
+                drawPath(ped, brush = Brush.verticalGradient(listOf(Color(0xFF8EA5B2), Color(0xFF3D5361))))
+                drawPath(ped, color = Color(0x88B9D2DF), style = Stroke(width = 1.6f * zoom))
+                // Glowing sunken emblem inside pediment
+                drawCircle(runeColor.copy(alpha = runeGlow * 0.85f), 6.5f * zoom, Offset(sx - rw * 0.06f, entY - 14f * zoom))
+            }
+            2 -> {
+                // Sunken Domed Sanctuary with glowing vaulted doorway & ribbed stone dome
+                val sanctuaryW = rw * 0.82f
+                val domeR = sanctuaryW * 0.42f
+                val archBaseY = baseY - 12f * zoom
+                // Soft inner glow radiating from sanctuary portal
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        listOf(runeColor.copy(alpha = 0.45f * runeGlow), Color.Transparent),
+                        center = Offset(sx, archBaseY - domeR * 0.48f),
+                        radius = domeR * 1.15f
+                    ),
+                    radius = domeR * 1.15f,
+                    center = Offset(sx, archBaseY - domeR * 0.48f),
+                    blendMode = BlendMode.Screen
+                )
+                // Curved ribbed cupola dome
+                drawArc(
+                    brush = Brush.verticalGradient(listOf(Color(0xFF7B95A3), Color(0xFF2B414F)), archBaseY - rh * 0.88f, archBaseY - domeR * 0.65f),
+                    startAngle = 180f,
+                    sweepAngle = 180f,
+                    useCenter = true,
+                    topLeft = Offset(sx - domeR, archBaseY - rh * 0.86f),
+                    size = Size(domeR * 2f, domeR * 1.45f)
+                )
+                // Dome vertical stone ribs
+                for (rib in -1..1) {
+                    val ribX = sx + rib * domeR * 0.42f
+                    drawLine(
+                        color = Color(0x66A9CBD9),
+                        start = Offset(sx, archBaseY - rh * 0.86f),
+                        end = Offset(ribX, archBaseY - domeR * 0.65f),
+                        strokeWidth = 2.0f * zoom
+                    )
+                }
+                // Flanking fluted columns supporting cornice
+                drawFlutedColumn(sx - domeR * 0.82f, archBaseY, 18f * zoom, rh * 0.48f, zoom, moss)
+                drawFlutedColumn(sx + domeR * 0.82f, archBaseY, 18f * zoom, rh * 0.48f, zoom, moss)
+                // Dark vaulted sanctuary doorway
+                val portal = Path().apply {
+                    moveTo(sx - domeR * 0.45f, archBaseY)
+                    lineTo(sx - domeR * 0.45f, archBaseY - rh * 0.28f)
+                    quadraticTo(sx, archBaseY - rh * 0.48f, sx + domeR * 0.45f, archBaseY - rh * 0.28f)
+                    lineTo(sx + domeR * 0.45f, archBaseY)
+                    close()
+                }
+                drawPath(portal, brush = Brush.verticalGradient(listOf(Color(0xFF061624), runeColor.copy(alpha = 0.28f * runeGlow))))
+                drawPath(portal, color = runeColor.copy(alpha = 0.55f * runeGlow), style = Stroke(width = 2.0f * zoom))
+            }
+            else -> {
+                // Carved Glowing Rune Obelisk
+                val obH = rh
+                val halfW = rw * 0.44f
+                val obelisk = Path().apply {
+                    moveTo(sx - halfW, baseY)
+                    lineTo(sx - halfW * 0.55f, baseY - obH * 0.82f)
+                    lineTo(sx, baseY - obH)
+                    lineTo(sx + halfW * 0.55f, baseY - obH * 0.82f)
+                    lineTo(sx + halfW, baseY)
+                    close()
+                }
+                drawPath(
+                    obelisk,
+                    brush = Brush.horizontalGradient(
+                        listOf(Color(0xFF1D2D3B), Color(0xFF4B6678), Color(0xFF182530)),
+                        startX = sx - halfW,
+                        endX = sx + halfW
+                    )
+                )
+                drawPath(obelisk, color = runeColor.copy(alpha = 0.48f * runeGlow), style = Stroke(width = 1.6f * zoom))
+                // Glowing ancient geometric rune bands etched down the spire
+                for (rIdx in 0..3) {
+                    val ry = baseY - obH * (0.24f + rIdx * 0.16f)
+                    drawCircle(
+                        color = runeColor.copy(alpha = 0.85f * runeGlow),
+                        radius = (5.5f - rIdx * 0.7f) * zoom,
+                        center = Offset(sx, ry),
+                        style = Stroke(width = 1.8f * zoom)
+                    )
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.7f * runeGlow),
+                        radius = 2.1f * zoom,
+                        center = Offset(sx, ry)
+                    )
+                }
+            }
+        }
+    }
+
+    private fun DrawScope.drawSculptedCave(
+        cave: SecretCave,
+        sx: Float,
+        sy: Float,
+        r: Float,
+        zoom: Float,
+        time: Float
+    ) {
+        // Layered jagged basalt rock cavern silhouette (never a plain flat semicircle!)
+        val outerRock = Path().apply {
+            moveTo(sx - r * 1.48f, sy + 18f * zoom)
+            lineTo(sx - r * 1.32f, sy - r * 0.34f)
+            lineTo(sx - r * 1.05f, sy - r * 0.78f)
+            lineTo(sx - r * 0.56f, sy - r * 1.08f)
+            lineTo(sx - r * 0.12f, sy - r * 1.16f)
+            lineTo(sx + r * 0.38f, sy - r * 1.06f)
+            lineTo(sx + r * 0.88f, sy - r * 0.82f)
+            lineTo(sx + r * 1.28f, sy - r * 0.38f)
+            lineTo(sx + r * 1.50f, sy + 18f * zoom)
+            close()
+        }
+        drawPath(
+            outerRock,
+            brush = Brush.verticalGradient(
+                listOf(Color(0xFF355061), Color(0xFF1A2D3C), Color(0xFF0A141F)),
+                startY = sy - r * 1.16f,
+                endY = sy + 18f * zoom
+            )
+        )
+        // Lit upper rock ridge bevels
+        val highlight = Path().apply {
+            moveTo(sx - r * 1.02f, sy - r * 0.76f)
+            lineTo(sx - r * 0.56f, sy - r * 1.06f)
+            lineTo(sx - r * 0.12f, sy - r * 1.14f)
+            lineTo(sx + r * 0.38f, sy - r * 1.04f)
+        }
+        drawPath(highlight, color = Color(0x887BA7BA), style = Stroke(width = 3.2f * zoom, cap = StrokeCap.Round))
+
+        // Carved interior dark cavern vault
+        val cavernHole = Path().apply {
+            moveTo(sx - r * 0.78f, sy + 12f * zoom)
+            cubicTo(sx - r * 0.84f, sy - r * 0.58f, sx - r * 0.38f, sy - r * 0.78f, sx, sy - r * 0.80f)
+            cubicTo(sx + r * 0.42f, sy - r * 0.78f, sx + r * 0.84f, sy - r * 0.58f, sx + r * 0.78f, sy + 12f * zoom)
+            close()
+        }
+        drawPath(
+            cavernHole,
+            brush = Brush.verticalGradient(listOf(Color(0xFF020812), Color(0xFF081B2B)), sy - r * 0.80f, sy + 12f * zoom)
+        )
+
+        // Glowing cyan bioluminescent crystal clusters flanking the cave mouth
+        val pulse = 0.72f + sin(time * 2.8f + cave.id) * 0.25f
+        listOf(-0.82f to -0.18f, 0.76f to -0.22f, -0.58f to -0.58f, 0.56f to -0.55f).forEachIndexed { idx, (fx, fy) ->
+            val cx = sx + r * fx
+            val cy = sy + r * fy
+            val shard = Path().apply {
+                moveTo(cx - 5f * zoom, cy + 7f * zoom)
+                lineTo(cx + (if (idx % 2 == 0) -3f else 3f) * zoom, cy - 14f * zoom)
+                lineTo(cx + 5f * zoom, cy + 7f * zoom)
+                close()
+            }
+            drawPath(shard, color = Color(0xFF00E5FF).copy(alpha = 0.88f * pulse))
+            drawCircle(Color(0xFF80FFFF).copy(alpha = 0.28f * pulse), 16f * zoom, Offset(cx, cy - 4f * zoom), blendMode = BlendMode.Screen)
+        }
+
+        // Hanging stone stalactites along upper cavern lip
+        for (st in -2..2) {
+            val stX = sx + st * r * 0.22f
+            val stH = (16f + (2 - kotlin.math.abs(st)) * 7f) * zoom
+            val stalactite = Path().apply {
+                moveTo(stX - 6f * zoom, sy - r * 0.76f)
+                lineTo(stX, sy - r * 0.76f + stH)
+                lineTo(stX + 6f * zoom, sy - r * 0.76f)
+                close()
+            }
+            drawPath(stalactite, color = Color(0xFF223646))
+        }
+
+        if (!cave.looted) {
+            val glowPulse = 0.72f + sin(time * 3.4f + cave.id) * 0.25f
+            drawCircle(
+                brush = Brush.radialGradient(
+                    listOf(Color(0xFFFFD54F).copy(alpha = 0.65f * glowPulse), Color(0x55FFAB00), Color.Transparent),
+                    center = Offset(sx, sy - 10f * zoom),
+                    radius = r * 0.88f
+                ),
+                radius = r * 0.88f,
+                center = Offset(sx, sy - 10f * zoom),
+                blendMode = BlendMode.Screen
+            )
+            // Ornate curved domed treasure chest with golden clasp
+            val cw = 46f * zoom
+            val ch = 26f * zoom
+            val chestLeft = sx - cw * 0.5f
+            val chestTop = sy - ch + 4f * zoom
+            drawRoundRect(
+                brush = Brush.verticalGradient(listOf(Color(0xFF9B5A25), Color(0xFF4A280E))),
+                topLeft = Offset(chestLeft, chestTop + 8f * zoom),
+                size = Size(cw, ch - 8f * zoom),
+                cornerRadius = CornerRadius(4f * zoom)
+            )
+            drawArc(
+                brush = Brush.verticalGradient(listOf(Color(0xFFC27A33), Color(0xFF6B3912))),
+                startAngle = 180f,
+                sweepAngle = 180f,
+                useCenter = true,
+                topLeft = Offset(chestLeft, chestTop - 4f * zoom),
+                size = Size(cw, 24f * zoom)
+            )
+            // Gold trim straps & gleaming jewel lock
+            drawRect(Color(0xFFFFD54F), Offset(chestLeft + 6f * zoom, chestTop + 3f * zoom), Size(5f * zoom, ch - 3f * zoom))
+            drawRect(Color(0xFFFFD54F), Offset(chestLeft + cw - 11f * zoom, chestTop + 3f * zoom), Size(5f * zoom, ch - 3f * zoom))
+            drawRoundRect(Color(0xFFFFCA28), Offset(chestLeft, chestTop + 7f * zoom), Size(cw, 4.5f * zoom), CornerRadius(2f * zoom))
+            drawCircle(Color(0xFFFFF59D), 4.6f * zoom, Offset(sx, chestTop + 9.5f * zoom))
+            drawCircle(Color(0xFF00E5FF), 2.1f * zoom, Offset(sx, chestTop + 9.5f * zoom))
+        }
+        // Rising cavern bubbles
+        for (b in 0..4) {
+            val frac = ((time * 0.55f + b * 0.21f + cave.id) % 1f)
+            val bx = sx + sin(frac * 6f + b) * 24f * zoom
+            val by = sy - 18f * zoom - frac * 130f * zoom
+            drawCircle(Color(0x9984FFFF), (2.4f + b * 0.85f) * zoom, Offset(bx, by), style = Stroke(width = 1.4f * zoom))
+        }
+    }
+
+    private fun DrawScope.drawSculptedVolcano(
+        v: UnderwaterVolcano,
+        sx: Float,
+        sy: Float,
+        bw: Float,
+        zoom: Float,
+        time: Float
+    ) {
+        val craterY = sy - bw * 0.48f
+        // Jagged layered basalt mountain ridge
+        val rockBody = Path().apply {
+            moveTo(sx - bw * 0.64f, sy + 24f * zoom)
+            lineTo(sx - bw * 0.48f, sy - bw * 0.14f)
+            lineTo(sx - bw * 0.34f, sy - bw * 0.26f)
+            lineTo(sx - bw * 0.19f, craterY)
+            lineTo(sx - bw * 0.06f, craterY + 7f * zoom)
+            lineTo(sx + bw * 0.08f, craterY + 3f * zoom)
+            lineTo(sx + bw * 0.19f, craterY - 2f * zoom)
+            lineTo(sx + bw * 0.36f, sy - bw * 0.28f)
+            lineTo(sx + bw * 0.52f, sy - bw * 0.11f)
+            lineTo(sx + bw * 0.66f, sy + 24f * zoom)
+            close()
+        }
+        drawPath(
+            rockBody,
+            brush = Brush.verticalGradient(
+                listOf(Color(0xFF4A251D), Color(0xFF281617), Color(0xFF120B0D)),
+                startY = craterY,
+                endY = sy + 24f * zoom
+            )
+        )
+        // Secondary shadowed ridge facet for 3D craggy relief
+        val ridge = Path().apply {
+            moveTo(sx + bw * 0.02f, craterY + 5f * zoom)
+            lineTo(sx + bw * 0.16f, sy - bw * 0.18f)
+            lineTo(sx + bw * 0.32f, sy + 20f * zoom)
+            lineTo(sx + bw * 0.62f, sy + 20f * zoom)
+            lineTo(sx + bw * 0.34f, sy - bw * 0.26f)
+            lineTo(sx + bw * 0.18f, craterY)
+            close()
+        }
+        drawPath(ridge, color = Color(0x55000000))
+
+        // Glowing molten magma veins running down the volcanic slopes
+        val glowPulse = 0.72f + sin(time * 3.8f + v.id) * 0.25f
+        val lavaPaths = listOf(
+            Path().apply {
+                moveTo(sx - bw * 0.06f, craterY + 4f * zoom)
+                quadraticTo(sx - bw * 0.16f, sy - bw * 0.24f, sx - bw * 0.28f, sy - bw * 0.04f)
+                quadraticTo(sx - bw * 0.34f, sy + 6f * zoom, sx - bw * 0.42f, sy + 18f * zoom)
+            },
+            Path().apply {
+                moveTo(sx + bw * 0.06f, craterY + 3f * zoom)
+                quadraticTo(sx + bw * 0.14f, sy - bw * 0.21f, sx + bw * 0.24f, sy - bw * 0.05f)
+                quadraticTo(sx + bw * 0.30f, sy + 8f * zoom, sx + bw * 0.38f, sy + 18f * zoom)
+            }
+        )
+        lavaPaths.forEach { lp ->
+            drawPath(lp, color = Color(0xFFFF3D00).copy(alpha = 0.85f * glowPulse), style = Stroke(width = 7f * zoom, cap = StrokeCap.Round))
+            drawPath(lp, color = Color(0xFFFFD54F).copy(alpha = 0.92f * glowPulse), style = Stroke(width = 2.8f * zoom, cap = StrokeCap.Round))
+        }
+        // Molten caldera mouth
+        drawOval(Color(0xFFFF5722), Offset(sx - bw * 0.19f, craterY - 9f * zoom), Size(bw * 0.38f, 18f * zoom))
+        drawOval(Color(0xFFFFEA00).copy(alpha = glowPulse), Offset(sx - bw * 0.11f, craterY - 5f * zoom), Size(bw * 0.22f, 9f * zoom))
+
+        val ph = v.plumeHeight * zoom
+        if (ph > 25f) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    listOf(Color(0xCCFF6D00), Color(0x55FF1744), Color.Transparent),
+                    center = Offset(sx, craterY - ph * 0.32f),
+                    radius = ph * 0.62f
+                ),
+                radius = ph * 0.62f,
+                center = Offset(sx, craterY - ph * 0.32f),
+                blendMode = BlendMode.Screen
+            )
+            val emberCount = if (v.erupting) 14 else 5
+            for (e in 0 until emberCount) {
+                val frac = ((time * (if (v.erupting) 1.35f else 0.55f) + e * 0.08f) % 1f)
+                val ex = sx + sin(frac * 10f + e * 1.9f) * (24f + frac * 48f) * zoom
+                val ey = craterY - frac * ph
+                val ec = if (e % 2 == 0) Color(0xFFFFD54F) else Color(0xFFFF3D00)
+                drawCircle(ec.copy(alpha = 1f - frac * 0.8f), (4.5f + (1f - frac) * 4f) * zoom, Offset(ex, ey))
+            }
         }
     }
 }

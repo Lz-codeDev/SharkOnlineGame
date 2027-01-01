@@ -184,8 +184,8 @@ object BiomeRenderer {
             }
         }
 
-        // Distinct horizon landmarks per biome
-        for (lm in 0..7) {
+        // Distinct horizon landmarks per biome (12 biomes across 19200f ocean)
+        for (lm in 0..11) {
             val worldLmX = lm * 1600f + 420f
             val dx = world.signedWrapDx(camX + size.width / 2f, worldLmX)
             val sx = dx + size.width / 2f

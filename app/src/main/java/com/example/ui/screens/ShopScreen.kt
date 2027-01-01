@@ -183,12 +183,18 @@ fun ShopScreen(
     val isGod = selectedShark.isGod
     val isMegaGod = selectedShark.isMegaGod
     val isCreatorBoss = selectedShark.isCreatorBoss
+    val isInfected = selectedShark.isInfected
+    val isDemon = selectedShark.isDemon
+    val isOpLegendary = selectedShark.isOpLegendary
     val (dmgLv, hpLv, spdLv) = upgradesMap[selectedShark.id] ?: Triple(1, 1, 1)
 
     val accentColor = when {
         isCreatorBoss -> Color(0xFFFF2E55)
         isMegaGod -> Color(0xFF00F0FF)
         isGod -> Color(0xFFFFEA00)
+        isOpLegendary -> Color(0xFFE040FB)
+        isDemon -> Color(0xFFFF3D00)
+        isInfected -> Color(0xFF00E676)
         isOmega -> Color(0xFFFFC107)
         else -> Color(0xFF00D4FF)
     }
@@ -422,6 +428,10 @@ fun ShopScreen(
                                         shark.isCreatorBoss -> "BOSS" to Color(0xFFFF1744)
                                         shark.isMegaGod -> "MEGA" to Color(0xFF00B8D4)
                                         shark.isGod -> "DIOS" to Color(0xFFFFAB00)
+                                        shark.isOpLegendary -> "OP" to Color(0xFFE040FB)
+                                        shark.isDemon -> "DEMONIO" to Color(0xFFFF3D00)
+                                        shark.isInfected -> "INFECTADO" to Color(0xFF00C853)
+                                        shark.tier == 3 && !owned -> (if (lang == "EN") "RARE" else "RARO") to Color(0xFF2979FF)
                                         idx == 1 && !owned -> (if (lang == "EN") "POPULAR" else "POPULAR") to Color(0xFF9C27B0)
                                         idx == 2 && !owned -> (if (lang == "EN") "NEW" else "NUEVO") to Color(0xFFFF6D00)
                                         shark.isOmega && !owned -> "OMEGA" to Color(0xFFD500F9)
@@ -447,6 +457,9 @@ fun ShopScreen(
                                                         shark.isCreatorBoss -> Brush.horizontalGradient(listOf(Color(0xEE5C0619), Color(0xEE1F0208)))
                                                         shark.isMegaGod -> Brush.horizontalGradient(listOf(Color(0xEE2B0B5C), Color(0xEE0D062E)))
                                                         shark.isGod -> Brush.horizontalGradient(listOf(Color(0xDD40105F), Color(0xDD140729)))
+                                                        shark.isOpLegendary -> Brush.horizontalGradient(listOf(Color(0xDD3D0B66), Color(0xDD12052E)))
+                                                        shark.isDemon -> Brush.horizontalGradient(listOf(Color(0xDD520A04), Color(0xDD1E0302)))
+                                                        shark.isInfected -> Brush.horizontalGradient(listOf(Color(0xDD063B22), Color(0xDD031A10)))
                                                         else -> Brush.horizontalGradient(listOf(Color(0xCC062849), Color(0xDD03172C)))
                                                     }
                                                 )
@@ -457,6 +470,9 @@ fun ShopScreen(
                                                         shark.isCreatorBoss -> Color(0xFFFF2E55)
                                                         shark.isMegaGod -> Color(0xFF00E5FF)
                                                         shark.isGod -> Color(0xFFFFEA00)
+                                                        shark.isOpLegendary -> Color(0xFFE040FB)
+                                                        shark.isDemon -> Color(0xFFFF3D00)
+                                                        shark.isInfected -> Color(0xFF00E676)
                                                         shark.isOmega -> SharkGold
                                                         else -> Color(0x7736A8E8)
                                                     },
@@ -491,6 +507,9 @@ fun ShopScreen(
                                                             shark.isCreatorBoss -> Color(0xFFFF9EA8)
                                                             shark.isMegaGod -> Color(0xFF84FFFF)
                                                             shark.isGod -> Color(0xFFFFF176)
+                                                            shark.isOpLegendary -> Color(0xFFEA80FC)
+                                                            shark.isDemon -> Color(0xFFFF9E80)
+                                                            shark.isInfected -> Color(0xFF69F0AE)
                                                             shark.isOmega -> Color(0xFFFFE082)
                                                             else -> Color.White
                                                         },
@@ -686,6 +705,9 @@ fun ShopScreen(
                                         isCreatorBoss -> Brush.verticalGradient(listOf(Color(0xCC5E061B), Color(0xDD170007)))
                                         isMegaGod -> Brush.verticalGradient(listOf(Color(0xCC2C0B63), Color(0xDD060C26)))
                                         isGod -> Brush.verticalGradient(listOf(Color(0xBB3F0F69), Color(0xDD081024)))
+                                        isOpLegendary -> Brush.verticalGradient(listOf(Color(0xCC4A0A73), Color(0xDD0E0426)))
+                                        isDemon -> Brush.verticalGradient(listOf(Color(0xCC590C05), Color(0xDD1A0302)))
+                                        isInfected -> Brush.verticalGradient(listOf(Color(0xCC064026), Color(0xDD021A10)))
                                         else -> Brush.verticalGradient(listOf(Color(0xAA074B7D), Color(0xCC031E3A), Color(0xDD021327)))
                                     }
                                 )
@@ -727,11 +749,14 @@ fun ShopScreen(
                                 horizontalArrangement = Arrangement.spacedBy(3.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                if (isCreatorBoss || isMegaGod || isGod) {
+                                if (isCreatorBoss || isMegaGod || isGod || isOpLegendary || isDemon || isInfected) {
                                     val badgeTxt = when {
                                         isCreatorBoss -> "☠ BOSS EXCLUSIVO • "
                                         isMegaGod -> "👑 MEGA DIOS • "
-                                        else -> "⚡ DIOS SUPREMO • "
+                                        isGod -> "⚡ DIOS SUPREMO • "
+                                        isOpLegendary -> "💎 LEGENDARIO OP • "
+                                        isDemon -> "🔥 DEMONIO • "
+                                        else -> "☣ INFECTADO • "
                                     }
                                     Text(
                                         text = badgeTxt,

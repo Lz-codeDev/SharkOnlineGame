@@ -27,8 +27,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ExitToApp
 import androidx.compose.material.icons.rounded.FlashOn
+import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.North
 import androidx.compose.material.icons.rounded.Pets
 import androidx.compose.material.icons.rounded.Shield
@@ -160,6 +162,7 @@ fun GameScreen(
     var hud by remember { mutableStateOf(world.toHudSnapshot()) }
     var rewardSaved by remember { mutableStateOf(false) }
     var joyKnob by remember { mutableStateOf(Offset.Zero) }
+    var showFullMap by remember { mutableStateOf(false) }
     val lang = settings.language
 
     LaunchedEffect(
@@ -295,7 +298,11 @@ fun GameScreen(
             val camY = (world.playerY - size.height * 0.5f).coerceIn(minCamY, maxCamY) + shakeY
 
             val effectiveBiomeId = activeRoom?.biomeId?.takeIf { it.isNotBlank() } ?: startBiomeId
-            val biome = GameCatalog.biomes.find { it.id == effectiveBiomeId } ?: GameCatalog.biomes.first()
+            val biome = if (effectiveBiomeId == "endless_sea") {
+                GameCatalog.biomeAt(world.playerX)
+            } else {
+                GameCatalog.biomes.find { it.id == effectiveBiomeId } ?: GameCatalog.biomes.first()
+            }
             val surfaceScreenY = GameCatalog.SURFACE_Y - camY
 
             // Seamless procedural biome sky, ocean water gradient, and seabed terrain (no mirrored photo backdrop!)
@@ -1134,25 +1141,26 @@ fun GameScreen(
             }
         }
 
-        // CIRCULAR RADAR MINIMAP (bottom-right above action buttons)
+        // CIRCULAR RADAR MINIMAP (tap to open Full-Ocean Tactical Map!)
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(end = 18.dp, bottom = 106.dp)
+                .clickable { showFullMap = true }
                 .testTag("radar_minimap")
         ) {
             Box(
                 modifier = Modifier
-                    .size(92.dp)
+                    .size(96.dp)
                     .clip(CircleShape)
                     .background(
                         Brush.radialGradient(
                             colors = listOf(Color(0xDD042842), Color(0xEE010E1B))
                         )
                     )
-                    .border(2.dp, SharkCyan.copy(alpha = 0.85f), CircleShape)
+                    .border(2.dp, SharkCyan.copy(alpha = 0.88f), CircleShape)
             ) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val c = center
@@ -1179,20 +1187,38 @@ fun GameScreen(
                         strokeWidth = 2.dp.toPx()
                     )
 
-                    // Blips: food/prey = green, enemies = red, bosses = pulsing big red/gold
+                    // Distinct color-coded blips:
+                    // YOU = bright blue arrow | REAL PLAYERS = cyan-violet pulsing | BOSS = gold/orange | BOT = red | PREY = green | CAVE = yellow diamond
                     val pulse = 0.8f + sin(world.worldTime * 7f) * 0.2f
                     hud.radarBlips.forEach { blip ->
                         val bx = c.x + (blip.dxRatio.coerceIn(-0.92f, 0.92f)) * maxR
                         val by = c.y + (blip.dyRatio.coerceIn(-0.92f, 0.92f)) * maxR
                         when (blip.kind) {
-                            "PREY" -> drawCircle(Color(0xFF22E58B), 2.3.dp.toPx(), Offset(bx, by))
+                            "PREY" -> drawCircle(Color(0xFF00E676), 2.1.dp.toPx(), Offset(bx, by))
+                            "PLAYER" -> {
+                                drawCircle(Color(0x88E040FB), 6.2.dp.toPx() * pulse, Offset(bx, by))
+                                drawCircle(Color(0xFF00FFFF), 3.6.dp.toPx(), Offset(bx, by))
+                                drawCircle(Color.White, 1.4.dp.toPx(), Offset(bx, by))
+                            }
                             "BOSS" -> {
-                                drawCircle(Color(0x66FF9100), 6.dp.toPx() * pulse, Offset(bx, by))
-                                drawCircle(Color(0xFFFF1744), 3.8.dp.toPx(), Offset(bx, by))
+                                drawCircle(Color(0x88FF6D00), 7.0.dp.toPx() * pulse, Offset(bx, by))
+                                drawCircle(Color(0xFFFFD600), 4.2.dp.toPx(), Offset(bx, by))
+                                drawCircle(Color(0xFFFF1744), 2.0.dp.toPx(), Offset(bx, by))
+                            }
+                            "CAVE" -> {
+                                val d = 3.6.dp.toPx()
+                                val diamond = Path().apply {
+                                    moveTo(bx, by - d)
+                                    lineTo(bx + d, by)
+                                    lineTo(bx, by + d)
+                                    lineTo(bx - d, by)
+                                    close()
+                                }
+                                drawPath(diamond, color = Color(0xFFFFEA00))
                             }
                             else -> {
-                                drawCircle(Color(0x44FF3B5C), 4.6.dp.toPx(), Offset(bx, by))
-                                drawCircle(Color(0xFFFF3B5C), 2.9.dp.toPx(), Offset(bx, by))
+                                drawCircle(Color(0x44FF3B5C), 4.2.dp.toPx(), Offset(bx, by))
+                                drawCircle(Color(0xFFFF3B5C), 2.7.dp.toPx(), Offset(bx, by))
                             }
                         }
                     }
@@ -1212,19 +1238,31 @@ fun GameScreen(
                     drawPath(arrow, color = Color(0xFF29D4FF))
                     drawCircle(Color(0xFF1A73E8), 3.2.dp.toPx(), c)
                 }
+                Icon(
+                    imageVector = Icons.Rounded.Map,
+                    contentDescription = if (lang == "EN") "Open world map" else "Abrir mapa mundial",
+                    tint = Color(0xCCFFFFFF),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(6.dp)
+                        .size(14.dp)
+                )
             }
             Row(
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .padding(top = 2.dp)
                     .clip(RoundedCornerShape(6.dp))
-                    .background(Color(0xAA021222))
-                    .padding(horizontal = 5.dp, vertical = 1.dp)
+                    .background(Color(0xCC021222))
+                    .border(0.8.dp, Color(0x5529D4FF), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
             ) {
-                Box(Modifier.size(5.dp).clip(CircleShape).background(Color(0xFF1A73E8)))
+                Box(Modifier.size(5.dp).clip(CircleShape).background(Color(0xFF29D4FF)))
+                Box(Modifier.size(5.dp).clip(CircleShape).background(Color(0xFFE040FB)))
+                Box(Modifier.size(5.dp).clip(CircleShape).background(Color(0xFFFFD600)))
                 Box(Modifier.size(5.dp).clip(CircleShape).background(Color(0xFFFF3B5C)))
-                Box(Modifier.size(5.dp).clip(CircleShape).background(Color(0xFF22E58B)))
+                Box(Modifier.size(5.dp).clip(CircleShape).background(Color(0xFF00E676)))
             }
         }
 
@@ -1410,6 +1448,244 @@ fun GameScreen(
                 onDismiss = { showStaffModal = false }
             )
         }
+
+        if (showFullMap) {
+            FullOceanMapOverlay(
+                hud = hud,
+                worldTime = world.worldTime,
+                isEndless = world.isEndlessOcean,
+                lang = lang,
+                onDismiss = { showFullMap = false }
+            )
+        }
+    }
+}
+
+@Composable
+private fun FullOceanMapOverlay(
+    hud: HudSnapshot,
+    worldTime: Float,
+    isEndless: Boolean,
+    lang: String,
+    onDismiss: () -> Unit
+) {
+    BackHandler { onDismiss() }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xC8010A14))
+            .clickable { onDismiss() }
+            .padding(horizontal = 24.dp, vertical = 16.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 860.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(Brush.verticalGradient(listOf(Color(0xF005213B), Color(0xF5020F1E))))
+                .border(2.dp, Brush.horizontalGradient(listOf(Color(0xFF00E5FF), Color(0xFFE040FB), Color(0xFFFFD600))), RoundedCornerShape(20.dp))
+                .clickable(enabled = false) {}
+                .padding(14.dp)
+                .testTag("full_ocean_map_modal"),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        text = if (isEndless) {
+                            if (lang == "EN") "ENDLESS OCEAN • TACTICAL MAP" else "MAR SIN FIN • MAPA TÁCTICO"
+                        } else {
+                            if (lang == "EN") "OCEAN TACTICAL MAP" else "MAPA TÁCTICO DEL OCÉANO"
+                        },
+                        color = Color.White,
+                        fontFamily = SharkDisplayFont,
+                        fontSize = 17.sp
+                    )
+                    Text(
+                        text = "${if (lang == "EN") hud.biomeNameEn else hud.biomeNameEs} • ${hud.realPlayerCount} ${if (lang == "EN") "REAL ONLINE" else "JUGADORES REALES"}",
+                        color = Color(0xFF84FFFF),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(Color(0x66D50000))
+                        .border(1.5.dp, Color(0xFFFF5252), CircleShape)
+                        .testTag("btn_close_full_map")
+                ) {
+                    Icon(Icons.Rounded.Close, contentDescription = if (lang == "EN") "Close" else "Cerrar", tint = Color.White)
+                }
+            }
+
+            // Full horizontal ocean strip showing all 12 biomes, players, bosses, caves & bots
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(190.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .border(1.5.dp, Color(0x8829D4FF), RoundedCornerShape(14.dp))
+            ) {
+                val w = size.width
+                val h = size.height
+                val biomeCount = GameCatalog.biomes.size.coerceAtLeast(1)
+                val segW = w / biomeCount
+                val surfaceLineY = h * ((GameCatalog.SURFACE_Y - GameCatalog.SKY_MIN_Y) / (GameCatalog.WORLD_HEIGHT - GameCatalog.SKY_MIN_Y))
+
+                // Draw distinct vertical ocean strip for each biome
+                GameCatalog.biomes.forEachIndexed { idx, b ->
+                    val bx = idx * segW
+                    drawRect(
+                        brush = Brush.verticalGradient(listOf(b.skyBottom.copy(alpha = 0.7f), b.waterTop, b.waterMid, b.waterBottom)),
+                        topLeft = Offset(bx, 0f),
+                        size = Size(segW + 1f, h)
+                    )
+                    drawLine(Color(0x33FFFFFF), Offset(bx, 0f), Offset(bx, h), strokeWidth = 1f)
+                    drawContext.canvas.nativeCanvas.drawText(
+                        (if (lang == "EN") b.nameEn else b.nameEs).take(9),
+                        bx + segW * 0.5f,
+                        h - 8f,
+                        android.graphics.Paint().apply {
+                            color = android.graphics.Color.argb(200, 225, 245, 254)
+                            textSize = 15f
+                            textAlign = android.graphics.Paint.Align.CENTER
+                            isFakeBoldText = true
+                            setShadowLayer(3f, 0f, 1f, android.graphics.Color.BLACK)
+                        }
+                    )
+                }
+                // Ocean surface line
+                drawLine(Color(0xCCFFFFFF), Offset(0f, surfaceLineY), Offset(w, surfaceLineY), strokeWidth = 2f)
+
+                val pulse = 0.8f + sin(worldTime * 6f) * 0.22f
+                // Render blips in order: CAVE -> ENEMY -> PLAYER -> BOSS
+                val order = listOf("CAVE", "ENEMY", "PLAYER", "BOSS")
+                order.forEach { targetKind ->
+                    hud.worldMapBlips.filter { it.kind == targetKind }.forEach { blip ->
+                        val mx = (blip.xRatio * w).coerceIn(8f, w - 8f)
+                        val my = (blip.yRatio * h).coerceIn(10f, h - 24f)
+                        when (targetKind) {
+                            "CAVE" -> {
+                                val d = 5.5f
+                                val p = Path().apply {
+                                    moveTo(mx, my - d); lineTo(mx + d, my); lineTo(mx, my + d); lineTo(mx - d, my); close()
+                                }
+                                drawPath(p, Color(0xFFFFEA00))
+                            }
+                            "ENEMY" -> {
+                                drawCircle(Color(0xFFFF3B5C), 4.2f, Offset(mx, my))
+                            }
+                            "PLAYER" -> {
+                                drawCircle(Color(0x88E040FB), 13f * pulse, Offset(mx, my))
+                                drawCircle(Color(0xFF00FFFF), 6.5f, Offset(mx, my))
+                                drawCircle(Color.White, 2.5f, Offset(mx, my))
+                                drawContext.canvas.nativeCanvas.drawText(
+                                    blip.name.take(10),
+                                    mx,
+                                    my - 11f,
+                                    android.graphics.Paint().apply {
+                                        color = android.graphics.Color.rgb(120, 255, 255)
+                                        textSize = 17f
+                                        textAlign = android.graphics.Paint.Align.CENTER
+                                        isFakeBoldText = true
+                                        setShadowLayer(4f, 0f, 1f, android.graphics.Color.BLACK)
+                                    }
+                                )
+                            }
+                            "BOSS" -> {
+                                drawCircle(Color(0x99FF6D00), 15f * pulse, Offset(mx, my))
+                                drawCircle(Color(0xFFFFD600), 7.8f, Offset(mx, my))
+                                drawCircle(Color(0xFFFF1744), 3.4f, Offset(mx, my))
+                                drawRect(Color(0xCC000000), Offset(mx - 16f, my + 9f), Size(32f, 4f))
+                                drawRect(Color(0xFFFFD600), Offset(mx - 16f, my + 9f), Size(32f * blip.hpRatio, 4f))
+                                drawContext.canvas.nativeCanvas.drawText(
+                                    blip.name.take(12),
+                                    mx,
+                                    my - 12f,
+                                    android.graphics.Paint().apply {
+                                        color = android.graphics.Color.rgb(255, 224, 102)
+                                        textSize = 17f
+                                        textAlign = android.graphics.Paint.Align.CENTER
+                                        isFakeBoldText = true
+                                        setShadowLayer(4f, 0f, 1f, android.graphics.Color.BLACK)
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Local player arrow ("TÚ")
+                val px = (hud.playerXRatio * w).coerceIn(10f, w - 10f)
+                val py = (hud.playerYRatio * h).coerceIn(10f, h - 24f)
+                val ang = hud.playerAngleRad
+                drawCircle(Color(0x6629D4FF), 14f * pulse, Offset(px, py))
+                val arrow = Path().apply {
+                    moveTo(px + cos(ang) * 11f, py + sin(ang) * 11f)
+                    lineTo(px + cos(ang + 2.35f) * 7f, py + sin(ang + 2.35f) * 7f)
+                    lineTo(px + cos(ang - 2.35f) * 7f, py + sin(ang - 2.35f) * 7f)
+                    close()
+                }
+                drawPath(arrow, Color(0xFF29D4FF))
+                drawCircle(Color.White, 2.5f, Offset(px, py))
+                drawContext.canvas.nativeCanvas.drawText(
+                    if (lang == "EN") "YOU" else "TÚ",
+                    px,
+                    py - 12f,
+                    android.graphics.Paint().apply {
+                        color = android.graphics.Color.WHITE
+                        textSize = 18f
+                        textAlign = android.graphics.Paint.Align.CENTER
+                        isFakeBoldText = true
+                        setShadowLayer(4f, 0f, 1f, android.graphics.Color.BLACK)
+                    }
+                )
+            }
+
+            // Color Legend Row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                MapLegendChip(Color(0xFF29D4FF), if (lang == "EN") "YOU" else "TÚ")
+                MapLegendChip(Color(0xFF00FFFF), if (lang == "EN") "REAL PLAYER" else "JUGADOR REAL", Color(0xFFE040FB))
+                MapLegendChip(Color(0xFFFFD600), "BOSS", Color(0xFFFF6D00))
+                MapLegendChip(Color(0xFFFF3B5C), if (lang == "EN") "BOT AI" else "BOT IA")
+                MapLegendChip(Color(0xFFFFEA00), if (lang == "EN") "CAVE" else "CUEVA")
+                MapLegendChip(Color(0xFF00E676), if (lang == "EN") "PREY" else "PRESA")
+            }
+        }
+    }
+}
+
+@Composable
+private fun MapLegendChip(dotColor: Color, label: String, ringColor: Color = dotColor) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0x99021222))
+            .border(1.dp, ringColor.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+            .padding(horizontal = 8.dp, vertical = 4.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(10.dp)
+                .clip(CircleShape)
+                .background(dotColor)
+                .border(1.5.dp, ringColor, CircleShape)
+        )
+        Text(label, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
     }
 }
 

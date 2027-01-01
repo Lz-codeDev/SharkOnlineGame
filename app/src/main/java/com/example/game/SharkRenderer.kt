@@ -49,6 +49,15 @@ fun sharkDrawableRes(sharkId: String): Int = when (sharkId) {
     "kraken_abyss_king" -> R.drawable.spr_shark_abyss_kraken
     "demon_hell_shark" -> R.drawable.spr_shark_hell_demon
     "creator_boss_sovereign" -> R.drawable.spr_shark_hell_demon
+    "mako_azure" -> R.drawable.spr_shark_white
+    "thresher_scythe" -> R.drawable.spr_shark_normal
+    "goblin_phantom" -> R.drawable.spr_shark_ghost
+    "saw_titan" -> R.drawable.spr_shark_hammerhead
+    "infected_alpha", "infected_spore_lord" -> R.drawable.spr_shark_infected
+    "demon_archfiend", "demon_blood_reaper" -> R.drawable.spr_shark_inferno_demon
+    "prism_colossus_op" -> R.drawable.spr_mut_prism
+    "void_behemoth_op" -> R.drawable.spr_mut_void
+    "god_astraeus", "god_omega_eternal" -> R.drawable.spr_shark_celestial_god
     else -> R.drawable.spr_shark_white
 }
 
@@ -92,7 +101,10 @@ object SharkSpriteCache {
             "megagod_leviathan", "megagod_apocalypse", "megagod_void_emperor",
             "megagod_phoenix", "megagod_galaxy_titan",
             "hammer_purple_venom", "leviathan_crystal", "kraken_abyss_king",
-            "demon_hell_shark", "ancient_megalodon", "creator_boss_sovereign"
+            "demon_hell_shark", "ancient_megalodon", "creator_boss_sovereign",
+            "mako_azure", "thresher_scythe", "goblin_phantom", "saw_titan",
+            "infected_alpha", "infected_spore_lord", "demon_archfiend", "demon_blood_reaper",
+            "prism_colossus_op", "void_behemoth_op", "god_astraeus", "god_omega_eternal"
         )
         val map = ids.mapNotNull { id -> get(context, id)?.let { id to it } }.toMap().toMutableMap()
         val mutRes = listOf(
@@ -338,6 +350,14 @@ object SharkRenderer {
         )
         "boss_creator_sovereign" -> null
         "megagod_venom_hammer", "megagod_crystal_leviathan", "megagod_abyss_kraken", "megagod_hell_demon" -> null
+        "infected_alpha", "demon_archfiend", "op_prism", "op_void", "god_astraeus" -> null
+        "mako_azure" -> ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(0.58f,0f,0.12f,0f,0f, 0f,1.15f,0.2f,0f,18f, 0.1f,0.2f,1.65f,0f,52f, 0f,0f,0f,1f,0f)))
+        "thresher_indigo" -> ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(0.76f,0f,0.2f,0f,10f, 0f,0.9f,0.18f,0f,10f, 0.22f,0.12f,1.55f,0f,42f, 0f,0f,0f,1f,0f)))
+        "goblin_crimson" -> ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(1.52f,0.1f,0.12f,0f,36f, 0f,0.52f,0.08f,0f,0f, 0.18f,0f,0.72f,0f,12f, 0f,0f,0f,1f,0f)))
+        "saw_bronze" -> ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(1.38f,0.22f,0f,0f,26f, 0.1f,1.02f,0f,0f,10f, 0f,0f,0.55f,0f,0f, 0f,0f,0f,1f,0f)))
+        "infected_plague" -> ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(1.18f,0.22f,0f,0f,18f, 0.08f,1.42f,0f,0f,28f, 0f,0f,0.52f,0f,0f, 0f,0f,0f,1f,0f)))
+        "demon_blood" -> ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(1.55f,0f,0.14f,0f,34f, 0f,0.58f,0f,0f,0f, 0.12f,0f,0.82f,0f,8f, 0f,0f,0f,1f,0f)))
+        "megagod_omega_eternal" -> ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(1.18f,0.12f,0.18f,0f,16f, 0.06f,1.12f,0.16f,0f,14f, 0.22f,0.12f,1.38f,0f,28f, 0f,0f,0f,1f,0f)))
         else -> null
     }
 
@@ -363,6 +383,13 @@ object SharkRenderer {
         "megagod_void" -> android.graphics.ColorMatrix(floatArrayOf(1.42f,0f,0.45f,0f,38f, 0f,0.48f,0.28f,0f,0f, 0.38f,0f,1.82f,0f,68f, 0f,0f,0f,1f,0f))
         "megagod_phoenix" -> android.graphics.ColorMatrix(floatArrayOf(1.28f,0.32f,0f,0f,32f, 0.15f,1.68f,0.1f,0f,44f, 0f,0.1f,0.72f,0f,10f, 0f,0f,0f,1f,0f))
         "megagod_galaxy" -> android.graphics.ColorMatrix(floatArrayOf(1.65f,0.08f,0.55f,0f,48f, 0.1f,1.18f,0.38f,0f,28f, 0.42f,0.24f,1.92f,0f,74f, 0f,0f,0f,1f,0f))
+        "mako_azure" -> android.graphics.ColorMatrix(floatArrayOf(0.58f,0f,0.12f,0f,0f, 0f,1.15f,0.2f,0f,18f, 0.1f,0.2f,1.65f,0f,52f, 0f,0f,0f,1f,0f))
+        "thresher_indigo" -> android.graphics.ColorMatrix(floatArrayOf(0.76f,0f,0.2f,0f,10f, 0f,0.9f,0.18f,0f,10f, 0.22f,0.12f,1.55f,0f,42f, 0f,0f,0f,1f,0f))
+        "goblin_crimson" -> android.graphics.ColorMatrix(floatArrayOf(1.52f,0.1f,0.12f,0f,36f, 0f,0.52f,0.08f,0f,0f, 0.18f,0f,0.72f,0f,12f, 0f,0f,0f,1f,0f))
+        "saw_bronze" -> android.graphics.ColorMatrix(floatArrayOf(1.38f,0.22f,0f,0f,26f, 0.1f,1.02f,0f,0f,10f, 0f,0f,0.55f,0f,0f, 0f,0f,0f,1f,0f))
+        "infected_plague" -> android.graphics.ColorMatrix(floatArrayOf(1.18f,0.22f,0f,0f,18f, 0.08f,1.42f,0f,0f,28f, 0f,0f,0.52f,0f,0f, 0f,0f,0f,1f,0f))
+        "demon_blood" -> android.graphics.ColorMatrix(floatArrayOf(1.55f,0f,0.14f,0f,34f, 0f,0.58f,0f,0f,0f, 0.12f,0f,0.82f,0f,8f, 0f,0f,0f,1f,0f))
+        "megagod_omega_eternal" -> android.graphics.ColorMatrix(floatArrayOf(1.18f,0.12f,0.18f,0f,16f, 0.06f,1.12f,0.16f,0f,14f, 0.22f,0.12f,1.38f,0f,28f, 0f,0f,0f,1f,0f))
         else -> null
     }
 
@@ -549,7 +576,11 @@ object SharkRenderer {
                     )
                 }
                 // Stylized animated mythological wings ONLY for original gods (custom monster art already has incredible silhouettes!)
-                val isCustomArt = spec.id in setOf("hammer_purple_venom", "leviathan_crystal", "kraken_abyss_king", "demon_hell_shark", "creator_boss_sovereign")
+                val isCustomArt = spec.id in setOf(
+                    "hammer_purple_venom", "leviathan_crystal", "kraken_abyss_king", "demon_hell_shark", "creator_boss_sovereign",
+                    "infected_alpha", "infected_spore_lord", "demon_archfiend", "demon_blood_reaper",
+                    "prism_colossus_op", "void_behemoth_op", "god_astraeus", "god_omega_eternal"
+                )
                 if (!isCustomArt) {
                     val wingFlap = sin(swimPhase * 2.1f) * 14f
                     val wingStretch = if (spec.isMegaGod) 1.12f else 1f
@@ -642,7 +673,11 @@ object SharkRenderer {
                     }
                 }
 
-                val customArt = spec.id in setOf("hammer_purple_venom", "leviathan_crystal", "kraken_abyss_king", "demon_hell_shark", "creator_boss_sovereign")
+                val customArt = spec.id in setOf(
+                    "hammer_purple_venom", "leviathan_crystal", "kraken_abyss_king", "demon_hell_shark", "creator_boss_sovereign",
+                    "infected_alpha", "infected_spore_lord", "demon_archfiend", "demon_blood_reaper",
+                    "prism_colossus_op", "void_behemoth_op", "god_astraeus", "god_omega_eternal"
+                )
                 val effectiveMutId = if (needsTintVariant) mutationId else "none"
                 val hasNativeMutSprite = mutSpriteKey != null && bitmap == sprites[mutSpriteKey]
                 val effectiveFilter = when {

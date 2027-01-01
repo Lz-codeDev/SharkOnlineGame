@@ -60,6 +60,16 @@ data class SecretCave(
     var respawnTimer: Float = 0f
 )
 
+data class UnderwaterRuin(
+    val id: Int,
+    val x: Float,
+    val y: Float,
+    val width: Float,
+    val height: Float,
+    val kind: Int, // 0 = grand aqueduct arch, 1 = fluted temple colonnade, 2 = sunken dome sanctuary, 3 = glowing rune obelisk
+    val seed: Float
+)
+
 data class BubbleGeyser(
     val id: Int,
     val x: Float,
@@ -185,6 +195,7 @@ class OceanEnvironmentEngine(
     val whirlpools = mutableListOf<Whirlpool>()
     val volcanoes = mutableListOf<UnderwaterVolcano>()
     val caves = mutableListOf<SecretCave>()
+    val ruins = mutableListOf<UnderwaterRuin>()
     val geysers = mutableListOf<BubbleGeyser>()
     val props = mutableListOf<DestructibleProp>()
     val jellyfish = mutableListOf<JellyfishHazard>()
@@ -215,6 +226,7 @@ class OceanEnvironmentEngine(
         whirlpools.clear()
         volcanoes.clear()
         caves.clear()
+        ruins.clear()
         geysers.clear()
         props.clear()
         jellyfish.clear()
@@ -227,7 +239,7 @@ class OceanEnvironmentEngine(
         val span = (maxX - minX).coerceAtLeast(900f)
 
         // Marine currents
-        val currCount = if (isSingleBiome) 2 else 7
+        val currCount = if (isSingleBiome) 2 else 11
         for (i in 0 until currCount) {
             val cx = minX + span * (i + 0.5f) / currCount
             val cy = surfaceY + 180f + (i % 3) * 180f
@@ -236,38 +248,58 @@ class OceanEnvironmentEngine(
         }
 
         // Whirlpools
-        val wpCount = if (isSingleBiome) 1 else 4
+        val wpCount = if (isSingleBiome) 1 else 6
         for (i in 0 until wpCount) {
-            val wx = minX + span * (0.28f + i * 0.22f).coerceIn(0.15f, 0.88f)
+            val wx = minX + span * (0.14f + i * (0.76f / wpCount.coerceAtLeast(1)))
             val wy = surfaceY + 260f + (i % 2) * 210f
             whirlpools.add(Whirlpool(i, wx, wy, 145f, 225f, phase = i * 1.4f))
         }
 
         // Submarine volcanoes along seafloor
-        val vCount = if (isSingleBiome) 1 else 4
+        val vCount = if (isSingleBiome) 1 else 7
         for (i in 0 until vCount) {
-            val vx = minX + span * (0.62f + (i * 0.23f) % 0.82f).coerceIn(0.12f, 0.90f)
+            val vx = minX + span * (0.10f + i * (0.82f / vCount.coerceAtLeast(1)))
             volcanoes.add(
                 UnderwaterVolcano(
                     id = i,
                     x = vx,
                     y = worldHeight - 36f,
-                    baseWidth = 175f,
+                    baseWidth = 195f,
                     eruptTimer = 4f + i * 5f,
-                    erupting = i == 0
+                    erupting = i % 3 == 0
                 )
             )
         }
 
+        // Sculpted HD underwater ruins (aqueduct arches, fluted colonnades, sunken domes, rune obelisks)
+        val ruinCount = if (isSingleBiome) 4 else 28
+        for (i in 0 until ruinCount) {
+            val rx = minX + span * (0.08f + i * (0.86f / ruinCount.coerceAtLeast(1))) + (rng.nextFloat() - 0.5f) * 60f
+            val kind = i % 4
+            val rw = when (kind) {
+                0 -> 280f + rng.nextFloat() * 60f
+                1 -> 240f + rng.nextFloat() * 50f
+                2 -> 210f + rng.nextFloat() * 40f
+                else -> 68f
+            }
+            val rh = when (kind) {
+                0 -> 210f + rng.nextFloat() * 45f
+                1 -> 195f + rng.nextFloat() * 40f
+                2 -> 175f + rng.nextFloat() * 35f
+                else -> 220f + rng.nextFloat() * 60f
+            }
+            ruins.add(UnderwaterRuin(i, rx, worldHeight - 24f, rw, rh, kind, rng.nextFloat() * 10f))
+        }
+
         // Secret treasure caves along deep seafloor
-        val caveCount = if (isSingleBiome) 2 else 6
+        val caveCount = if (isSingleBiome) 2 else 10
         for (i in 0 until caveCount) {
-            val cx = minX + span * (0.16f + i * (0.72f / caveCount.coerceAtLeast(1)))
-            caves.add(SecretCave(i, cx, worldHeight - 86f, 88f))
+            val cx = minX + span * (0.12f + i * (0.78f / caveCount.coerceAtLeast(1)))
+            caves.add(SecretCave(i, cx, worldHeight - 86f, 102f))
         }
 
         // Bubble geysers
-        val gCount = if (isSingleBiome) 2 else 8
+        val gCount = if (isSingleBiome) 2 else 12
         for (i in 0 until gCount) {
             val gx = minX + span * (0.09f + i * (0.84f / gCount.coerceAtLeast(1)))
             geysers.add(BubbleGeyser(i, gx, worldHeight - 24f, 440f + (i % 3) * 90f, 52f, i * 0.9f))

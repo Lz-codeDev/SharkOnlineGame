@@ -28,6 +28,7 @@ class GameWorldState(
 ) {
     val sharkSpec: SharkSpec = GameCatalog.sharkById(account.selectedSharkId)
     val mutationSpec: MutationSpec = OceanEvolutionCatalog.mutationById(account.selectedMutationId)
+    val isEndlessOcean: Boolean = startBiomeId == "endless_sea"
     val lockedBiome = GameCatalog.biomes.find { it.id == startBiomeId } ?: GameCatalog.biomes.first()
     private val upgrades = GameCatalog.parseUpgrades(account.sharkUpgradesCsv)[sharkSpec.id] ?: Triple(1, 1, 1)
     private val boosterMap = GameCatalog.parseBoosters(account.activeBoostersCsv)
@@ -111,7 +112,7 @@ class GameWorldState(
         populateFauna()
         populateRivals()
         populateBosses()
-        oceanEnv.seedForBounds(lockedBiome.startX + 800f, isSingleBiome = true)
+        oceanEnv.seedForBounds(lockedBiome.startX + 800f, isSingleBiome = !isEndlessOcean)
         if (sharkSpec.isAncientMegalodon) {
             oceanEnv.triggerMegalodonEntrance()
             sound.playRoar()
@@ -977,8 +978,8 @@ class GameWorldState(
         val currentSpeed = hypot(vx, vy)
         swimPhase += dt * (4.5f + currentSpeed * 0.022f)
 
-        // Keep biome ambient audio locked to the selected room/match biome
-        sound.setBiome(lockedBiome.id)
+        // Keep biome ambient audio locked to the selected biome or dynamically track in Endless Ocean
+        sound.setBiome(if (isEndlessOcean) GameCatalog.biomeAt(playerX).id else lockedBiome.id)
 
         // Rich Trail particles matching equipped trail (Common, Rare, Legendary, Mythic, OP & Emoji!)
         val trailSpec = TrailRenderer.styleFor(account.selectedTrailId)
@@ -1577,40 +1578,82 @@ class GameWorldState(
         val biome = lockedBiome
         val nearBoss = bosses.firstOrNull { it.alive && wrapDist(playerX, playerY, it.x, it.y) < 1200f }
         val nearBossSpec = nearBoss?.let { GameCatalog.bossById(it.bossId) }
+        val activeBiome = if (isEndlessOcean) GameCatalog.biomeAt(playerX) else lockedBiome
         val board = (rivals.map { it.name to it.kills } + (account.username to kills))
             .sortedByDescending { it.second }
             .take(4)
 
-        val radarRange = 1750f
-        val radarBlips = ArrayList<RadarBlip>(40)
-        // Enemies (red)
+        val radarRange = 2200f
+        val radarBlips = ArrayList<RadarBlip>(48)
+        val worldMapBlips = ArrayList<WorldMapBlip>(48)
+        val ySpan = (GameCatalog.WORLD_HEIGHT - GameCatalog.SKY_MIN_Y).coerceAtLeast(1f)
+
+        // Real remote online players (electric cyan-violet) vs AI bots (crimson red)
         rivals.forEach { r ->
             val dx = signedWrapDx(playerX, r.x)
             val dy = r.y - playerY
             val dist = hypot(dx, dy)
+            val kind = if (r.isRemotePlayer) "PLAYER" else "ENEMY"
             if (dist <= radarRange) {
-                radarBlips.add(RadarBlip(dx / radarRange, dy / radarRange, "ENEMY"))
-            } else if (dist <= radarRange * 2.2f && radarBlips.size < 18) {
-                radarBlips.add(RadarBlip((dx / dist) * 0.92f, (dy / dist) * 0.92f, "ENEMY"))
+                radarBlips.add(RadarBlip(dx / radarRange, dy / radarRange, kind, if (r.isRemotePlayer) r.name else ""))
+            } else if (r.isRemotePlayer || (dist <= radarRange * 2.4f && radarBlips.size < 20)) {
+                radarBlips.add(RadarBlip((dx / dist.coerceAtLeast(1f)) * 0.90f, (dy / dist.coerceAtLeast(1f)) * 0.90f, kind, if (r.isRemotePlayer) r.name else ""))
             }
+            worldMapBlips.add(
+                WorldMapBlip(
+                    xRatio = (wrapX(r.x) / GameCatalog.WORLD_WIDTH).coerceIn(0f, 1f),
+                    yRatio = ((r.y - GameCatalog.SKY_MIN_Y) / ySpan).coerceIn(0f, 1f),
+                    kind = kind,
+                    name = r.name,
+                    hpRatio = (r.hp / r.maxHp).coerceIn(0f, 1f)
+                )
+            )
         }
-        // Bosses (pulsing orange/red)
+        // Alive Bosses (pulsing gold-orange, always visible on full world map & edge-pinned on radar!)
         bosses.forEach { b ->
             if (!b.alive) return@forEach
+            val bSpec = GameCatalog.bossById(b.bossId)
             val dx = signedWrapDx(playerX, b.x)
             val dy = b.y - playerY
             val dist = hypot(dx, dy)
-            if (dist <= radarRange * 1.4f) {
-                val scale = dist.coerceAtLeast(1f).coerceAtMost(radarRange)
-                val nx = if (dist > radarRange) dx / scale else dx / radarRange
-                val ny = if (dist > radarRange) dy / scale else dy / radarRange
-                radarBlips.add(RadarBlip(nx.coerceIn(-0.92f, 0.92f), ny.coerceIn(-0.92f, 0.92f), "BOSS"))
+            if (dist <= radarRange * 2.6f) {
+                val scale = dist.coerceAtLeast(1f)
+                val nx = if (dist > radarRange) (dx / scale) * 0.92f else dx / radarRange
+                val ny = if (dist > radarRange) (dy / scale) * 0.92f else dy / radarRange
+                radarBlips.add(RadarBlip(nx.coerceIn(-0.92f, 0.92f), ny.coerceIn(-0.92f, 0.92f), "BOSS", bSpec.nameEs))
             }
+            worldMapBlips.add(
+                WorldMapBlip(
+                    xRatio = (wrapX(b.x) / GameCatalog.WORLD_WIDTH).coerceIn(0f, 1f),
+                    yRatio = ((b.y - GameCatalog.SKY_MIN_Y) / ySpan).coerceIn(0f, 1f),
+                    kind = "BOSS",
+                    name = bSpec.nameEs,
+                    hpRatio = (b.hp / b.maxHp).coerceIn(0f, 1f)
+                )
+            )
         }
-        // Nearby food/prey (green)
+        // Unlooted Secret Treasure Caves (golden diamond)
+        oceanEnv.caves.forEach { cave ->
+            if (cave.looted) return@forEach
+            val dx = signedWrapDx(playerX, cave.x)
+            val dy = cave.y - playerY
+            val dist = hypot(dx, dy)
+            if (dist <= radarRange * 1.1f) {
+                radarBlips.add(RadarBlip((dx / radarRange).coerceIn(-0.90f, 0.90f), (dy / radarRange).coerceIn(-0.90f, 0.90f), "CAVE"))
+            }
+            worldMapBlips.add(
+                WorldMapBlip(
+                    xRatio = (wrapX(cave.x) / GameCatalog.WORLD_WIDTH).coerceIn(0f, 1f),
+                    yRatio = ((cave.y - GameCatalog.SKY_MIN_Y) / ySpan).coerceIn(0f, 1f),
+                    kind = "CAVE",
+                    name = "Cueva Tesoro"
+                )
+            )
+        }
+        // Nearby food/prey (emerald green)
         var preyAdded = 0
         for (f in fauna) {
-            if (preyAdded >= 22) break
+            if (preyAdded >= 20) break
             if (f.kind == FaunaKind.BIRD) continue
             val dx = signedWrapDx(playerX, f.x)
             val dy = f.y - playerY
@@ -1629,9 +1672,9 @@ class GameWorldState(
             xpEarned = xpEarned,
             kills = kills,
             bossKills = bossKills,
-            biomeNameEs = biome.nameEs,
-            biomeNameEn = biome.nameEn,
-            biomeId = biome.id,
+            biomeNameEs = activeBiome.nameEs,
+            biomeNameEn = activeBiome.nameEn,
+            biomeId = activeBiome.id,
             power1Cooldown = power1Cd,
             power1Max = effectiveCooldown(sharkSpec.primaryPower),
             power2Cooldown = power2Cd,
@@ -1646,7 +1689,7 @@ class GameWorldState(
             isVictory = isVictory,
             mmrDelta = mmrDelta,
             playerXRatio = playerX / GameCatalog.WORLD_WIDTH,
-            playerYRatio = ((playerY - GameCatalog.SKY_MIN_Y) / (GameCatalog.WORLD_HEIGHT - GameCatalog.SKY_MIN_Y)).coerceIn(0f, 1f),
+            playerYRatio = ((playerY - GameCatalog.SKY_MIN_Y) / ySpan).coerceIn(0f, 1f),
             playerAngleRad = playerAngle,
             weatherIcon = oceanEnv.weather.icon,
             weatherLabel = oceanEnv.weather.labelEs,
@@ -1657,6 +1700,7 @@ class GameWorldState(
             cavesLooted = oceanEnv.cavesLootedCount,
             killFeed = killFeed.toList(),
             radarBlips = radarBlips,
+            worldMapBlips = worldMapBlips,
             isOnlineMode = isOnlineMode,
             realPlayerCount = 1 + rivals.count { it.isRemotePlayer },
             gemFishTimerSec = gemFishTimer,

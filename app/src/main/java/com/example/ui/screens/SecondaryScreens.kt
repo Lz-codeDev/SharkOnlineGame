@@ -194,20 +194,52 @@ fun MapsScreen(
                                 .border(1.4.dp, b.ambientAccent.copy(alpha = 0.92f), RoundedCornerShape(12.dp))
                         )
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(
-                                if (lang == "EN") b.nameEn else b.nameEs,
-                                color = Color.White,
-                                fontFamily = SharkDisplayFont,
-                                fontSize = 16.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    if (lang == "EN") b.nameEn else b.nameEs,
+                                    color = Color.White,
+                                    fontFamily = SharkDisplayFont,
+                                    fontSize = 16.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (b.id == "endless_sea") {
+                                    Text(
+                                        if (lang == "EN") "INFINITE" else "SIN FIN",
+                                        color = Color(0xFF001A26),
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Black,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(Color(0xFF00F0FF))
+                                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                                    )
+                                } else if (b.id in setOf("atlantis", "abyss_trench", "void_sanctum")) {
+                                    Text(
+                                        if (lang == "EN") "NEW HD" else "NUEVO HD",
+                                        color = Color.White,
+                                        fontSize = 8.5.sp,
+                                        fontWeight = FontWeight.Black,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(Color(0xFFD500F9))
+                                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                                    )
+                                }
+                            }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
-                                    "☠ ${if (lang == "EN") boss.nameEn else boss.nameEs}",
+                                    if (b.id == "endless_sea") {
+                                        if (lang == "EN") "ALL 12 BIOMES • ${boss.nameEn}" else "12 BIOMAS • ${boss.nameEs}"
+                                    } else {
+                                        "☠ ${if (lang == "EN") boss.nameEn else boss.nameEs}"
+                                    },
                                     color = Color(0xFFFFD54F),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,

@@ -41,6 +41,10 @@ object BiomeArt {
         "arctic" -> R.drawable.img_biome_arctic
         "volcano" -> R.drawable.img_biome_volcano
         "islands" -> R.drawable.img_biome_islands
+        "atlantis" -> R.drawable.img_biome_atlantis
+        "abyss_trench" -> R.drawable.img_biome_abyss_trench
+        "void_sanctum" -> R.drawable.img_biome_abyss_trench
+        "endless_sea" -> R.drawable.img_biome_atlantis
         else -> R.drawable.img_biome_coral
     }
 
@@ -174,7 +178,9 @@ object BiomeArt {
         // Subtle animated drifting caustic sun shafts over the upper water
         val rayColor = when (biome.id) {
             "volcano" -> Color(0xFFFF6D00)
-            "ocean" -> Color(0xFF82B1FF)
+            "ocean", "abyss_trench" -> Color(0xFF82B1FF)
+            "void_sanctum" -> Color(0xFFE040FB)
+            "atlantis", "endless_sea" -> Color(0xFFFFF1B5)
             "arctic" -> Color(0xFF80FFFF)
             "islands" -> Color(0xFFB9F6CA)
             else -> Color(0xFFFFF8E1)
@@ -218,7 +224,7 @@ object BiomeArt {
                 "arctic" -> {
                     drawCircle(Color(0xFFE0F7FA).copy(alpha = alpha * 0.8f), radius = 1.6f + (i % 3) * 1.0f, center = Offset(px, py))
                 }
-                "ocean" -> {
+                "ocean", "abyss_trench" -> {
                     val spore = when (i % 3) {
                         0 -> Color(0xFF00E5FF)
                         1 -> Color(0xFFE040FB)
@@ -226,8 +232,17 @@ object BiomeArt {
                     }
                     drawCircle(spore.copy(alpha = alpha * 0.85f), radius = 2.0f + (i % 3) * 1.2f, center = Offset(px, py), blendMode = BlendMode.Screen)
                 }
-                "sunken" -> {
-                    drawCircle(Color(0xFF80FFFF).copy(alpha = alpha * 0.65f), radius = 1.6f + (i % 2) * 1.1f, center = Offset(px, py), blendMode = BlendMode.Screen)
+                "void_sanctum" -> {
+                    val voidSpore = when (i % 3) {
+                        0 -> Color(0xFFE040FB)
+                        1 -> Color(0xFF7C4DFF)
+                        else -> Color(0xFFFF4081)
+                    }
+                    drawCircle(voidSpore.copy(alpha = alpha * 0.9f), radius = 2.2f + (i % 3) * 1.3f, center = Offset(px, py), blendMode = BlendMode.Screen)
+                }
+                "sunken", "atlantis", "endless_sea" -> {
+                    val glint = if (i % 3 == 0) Color(0xFFFFD54F) else Color(0xFF80FFFF)
+                    drawCircle(glint.copy(alpha = alpha * 0.72f), radius = 1.8f + (i % 2) * 1.2f, center = Offset(px, py), blendMode = BlendMode.Screen)
                 }
                 else -> {
                     // Crisp translucent rising water bubbles with glint
