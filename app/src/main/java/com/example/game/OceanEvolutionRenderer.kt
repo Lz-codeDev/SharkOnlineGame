@@ -519,6 +519,96 @@ object OceanEvolutionRenderer {
             )
         }
 
+        // 7b. Collectible Mission Relics (Golden Pearls, Atlantean Relics, Void Cores)
+        for (rel in env.missionRelics) {
+            if (rel.collected) continue
+            val sx = (rel.x - camX) * zoom
+            val sy = (rel.y + sin(time * 2.8f + rel.bobPhase) * 9f - camY) * zoom
+            val r = 20f * zoom
+            if (sx + r * 3f < -50f || sx - r * 3f > w + 50f || sy + r * 3f < -50f || sy - r * 3f > h + 50f) continue
+            val pulse = 0.85f + sin(time * 4.2f + rel.bobPhase) * 0.18f
+            val (mainCol, coreCol, haloCol) = when (rel.kind) {
+                0 -> Triple(Color(0xFFFFD600), Color(0xFFFFFFF0), Color(0xFFFFAB00)) // Golden Pearl
+                1 -> Triple(Color(0xFF00E5FF), Color(0xFFE0FFFF), Color(0xFFFFD54F)) // Atlantean Relic
+                else -> Triple(Color(0xFFD500F9), Color(0xFFFF80AB), Color(0xFF651FFF)) // Void Core
+            }
+            // Radial luminous beacon halo
+            drawCircle(
+                brush = Brush.radialGradient(
+                    listOf(mainCol.copy(alpha = 0.56f * pulse), haloCol.copy(alpha = 0.22f), Color.Transparent),
+                    center = Offset(sx, sy),
+                    radius = r * 2.8f * pulse
+                ),
+                radius = r * 2.8f * pulse,
+                center = Offset(sx, sy),
+                blendMode = BlendMode.Screen
+            )
+            // Rotating rune ring
+            drawCircle(
+                color = haloCol.copy(alpha = 0.72f),
+                radius = r * 1.42f * pulse,
+                center = Offset(sx, sy),
+                style = Stroke(width = 2.0f * zoom)
+            )
+            // Ascending shimmer rays
+            for (s in 0..3) {
+                val ang = time * 1.8f + rel.bobPhase + s * (PI.toFloat() * 0.5f)
+                drawLine(
+                    color = coreCol.copy(alpha = 0.65f),
+                    start = Offset(sx + cos(ang) * r * 0.9f, sy + sin(ang) * r * 0.9f),
+                    end = Offset(sx + cos(ang) * r * 1.8f, sy + sin(ang) * r * 1.8f),
+                    strokeWidth = 2.0f * zoom,
+                    cap = StrokeCap.Round
+                )
+            }
+            when (rel.kind) {
+                0 -> { // Golden Pearl inside open scalloped shell
+                    val shell = Path().apply {
+                        moveTo(sx - r * 1.0f, sy + r * 0.15f)
+                        quadraticTo(sx, sy + r * 1.15f, sx + r * 1.0f, sy + r * 0.15f)
+                        lineTo(sx + r * 0.65f, sy - r * 0.18f)
+                        lineTo(sx - r * 0.65f, sy - r * 0.18f)
+                        close()
+                    }
+                    drawPath(shell, color = Color(0xFF8D6E63))
+                    drawPath(shell, color = mainCol, style = Stroke(width = 1.8f * zoom))
+                    drawCircle(
+                        brush = Brush.radialGradient(listOf(coreCol, mainCol, Color(0xFFFF8F00)), Offset(sx - r * 0.2f, sy - r * 0.25f), r * 0.8f),
+                        radius = r * 0.68f,
+                        center = Offset(sx, sy - r * 0.12f)
+                    )
+                }
+                1 -> { // Atlantean Relic (glowing crystal diamond with golden cross-bar)
+                    val d = r * 1.05f
+                    val diamond = Path().apply {
+                        moveTo(sx, sy - d * 1.15f)
+                        lineTo(sx + d * 0.85f, sy)
+                        lineTo(sx, sy + d * 1.15f)
+                        lineTo(sx - d * 0.85f, sy)
+                        close()
+                    }
+                    drawPath(diamond, brush = Brush.verticalGradient(listOf(coreCol, mainCol, Color(0xFF00838F))))
+                    drawPath(diamond, color = haloCol, style = Stroke(width = 2.4f * zoom))
+                    drawCircle(coreCol, r * 0.28f, Offset(sx, sy))
+                }
+                else -> { // Void Core (dark pulsing singularity sphere with neon magenta ring)
+                    drawCircle(Color(0xFF12002B), r * 0.88f, Offset(sx, sy))
+                    drawCircle(mainCol, r * 0.88f, Offset(sx, sy), style = Stroke(width = 2.6f * zoom))
+                    drawCircle(
+                        brush = Brush.radialGradient(listOf(coreCol, mainCol.copy(alpha = 0.7f), Color.Transparent), Offset(sx, sy), r * 0.62f),
+                        radius = r * 0.62f,
+                        center = Offset(sx, sy)
+                    )
+                    drawOval(
+                        color = coreCol.copy(alpha = 0.85f),
+                        topLeft = Offset(sx - r * 1.3f, sy - r * 0.35f),
+                        size = Size(r * 2.6f, r * 0.7f),
+                        style = Stroke(width = 1.8f * zoom)
+                    )
+                }
+            }
+        }
+
         // 8. Debris burst particles (barrels, chests, jellyfish sparks)
         for (d in env.debris) {
             val sx = (d.x - camX) * zoom

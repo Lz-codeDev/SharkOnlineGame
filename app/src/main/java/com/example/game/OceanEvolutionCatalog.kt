@@ -33,7 +33,12 @@ enum class MutationAbility(
     VOLCANIC_CORE("volcanic_core", "Núcleo Magma", "Magma Core", "Brasas vivas y +12% daño de mordida.", "Living embers & +12% bite damage."),
     VOID_ECHO("void_echo", "Eco Abisal", "Abyss Echo", "Placas óseas abisales y +10% resistencia.", "Abyssal bone plates & +10% resistance."),
     PRISM_TIDE("prism_tide", "Marea Prisma", "Prism Tide", "Reflejo arcoíris y +12% XP.", "Rainbow shimmer & +12% XP."),
-    ANCIENT_WRATH("ancient_wrath", "Furia Ancestral", "Ancient Wrath", "Runas del Megalodón: +15% daño y +12% vida.", "Megalodon runes: +15% damage & +12% HP.")
+    ANCIENT_WRATH("ancient_wrath", "Furia Ancestral", "Ancient Wrath", "Runas del Megalodón: +15% daño y +12% vida.", "Megalodon runes: +15% damage & +12% HP."),
+    PLAGUE_CARAPACE("plague_carapace", "Coraza de Plaga", "Plague Carapace", "Armadura ósea tóxica: +16% daño y +10% vida.", "Toxic bone armor: +16% damage & +10% HP."),
+    BLOOD_SCYTHE("blood_scythe", "Guadaña Carmesí", "Blood Scythe", "Aletas de sangre: +18% daño y +8% velocidad.", "Crimson scythe fins: +18% damage & +8% speed."),
+    ATLANTIS_AEGIS("atlantis_aegis", "Égida Atlante", "Atlantis Aegis", "Mármol rúnico sagrado: +18% vida y +10% XP.", "Sacred rune marble: +18% HP & +10% XP."),
+    VOID_SINGULARITY("void_singularity", "Singularidad", "Singularity", "Grietas del vacío: +20% daño y +12% velocidad.", "Void fissures: +20% damage & +12% speed."),
+    OMEGA_HALO("omega_halo", "Halo Omega", "Omega Halo", "Energía celestial suprema: +25% daño, +20% vida y +15% vel.", "Supreme celestial power: +25% DMG, +20% HP & +15% SPD.")
 }
 
 data class MutationSpec(
@@ -103,9 +108,36 @@ data class AncientMegalodonChallengeState(
         }
 }
 
+data class MissionGoal(
+    val labelEs: String,
+    val labelEn: String,
+    val current: Int,
+    val goal: Int,
+    val color: Color
+)
+
+data class MissionSharkChallengeState(
+    val sharkId: String,
+    val titleEs: String,
+    val titleEn: String,
+    val subtitleEs: String,
+    val subtitleEn: String,
+    val accent: Color,
+    val rewardGems: Int,
+    val goals: List<MissionGoal>,
+    val isUnlocked: Boolean
+) {
+    val allGoalsMet: Boolean get() = goals.all { it.current >= it.goal }
+    val overallProgress: Float
+        get() = if (goals.isEmpty()) 0f else goals.map { (it.current.toFloat() / it.goal.coerceAtLeast(1)).coerceIn(0f, 1f) }.average().toFloat()
+}
+
 object OceanEvolutionCatalog {
 
     const val ANCIENT_MEGALODON_ID = "ancient_megalodon"
+    const val MISSION_ATLANTIS_ID = "mission_atlantis_guardian"
+    const val MISSION_VOID_ID = "mission_void_executioner"
+    const val MISSION_SENTINEL_ID = "mission_abyssal_sovereign"
 
     val mutations: List<MutationSpec> = listOf(
         MutationSpec(
@@ -342,6 +374,88 @@ object OceanEvolutionCatalog {
             hpBonusPct = 12,
             speedBonusPct = 6,
             emblem = "🔱"
+        ),
+        // ===== 5 NUEVAS MUTACIONES EXCLUSIVAS DEL LABORATORIO (SOLO GEMAS) =====
+        MutationSpec(
+            id = "mut_plague_lord",
+            nameEs = "Señor de la Plaga",
+            nameEn = "Plague Lord Form",
+            rarity = MutationRarity.LEGENDARY,
+            ability = MutationAbility.PLAGUE_CARAPACE,
+            priceCoins = 0,
+            priceGems = 120,
+            primaryGlow = Color(0xFF8BC34A),
+            secondaryGlow = Color(0xFFC6FF00),
+            finAccent = Color(0xFF76FF03),
+            particleColor = Color(0xFFCCFF90),
+            damageBonusPct = 16,
+            hpBonusPct = 10,
+            emblem = "🦠"
+        ),
+        MutationSpec(
+            id = "mut_blood_reaper",
+            nameEs = "Segador Carmesí",
+            nameEn = "Blood Reaper Form",
+            rarity = MutationRarity.LEGENDARY,
+            ability = MutationAbility.BLOOD_SCYTHE,
+            priceCoins = 0,
+            priceGems = 165,
+            primaryGlow = Color(0xFFFF1744),
+            secondaryGlow = Color(0xFFFF5252),
+            finAccent = Color(0xFFD50000),
+            particleColor = Color(0xFFFF8A80),
+            damageBonusPct = 18,
+            speedBonusPct = 8,
+            emblem = "🩸"
+        ),
+        MutationSpec(
+            id = "mut_atlantis_armor",
+            nameEs = "Armadura Atlante",
+            nameEn = "Atlantis Armor",
+            rarity = MutationRarity.MYTHIC,
+            ability = MutationAbility.ATLANTIS_AEGIS,
+            priceCoins = 0,
+            priceGems = 210,
+            primaryGlow = Color(0xFF00E5FF),
+            secondaryGlow = Color(0xFFFFD54F),
+            finAccent = Color(0xFF84FFFF),
+            particleColor = Color(0xFFFFF59D),
+            hpBonusPct = 18,
+            xpBonusPct = 10,
+            emblem = "🏛️"
+        ),
+        MutationSpec(
+            id = "mut_void_star",
+            nameEs = "Verdugo del Vacío",
+            nameEn = "Void Executioner",
+            rarity = MutationRarity.MYTHIC,
+            ability = MutationAbility.VOID_SINGULARITY,
+            priceCoins = 0,
+            priceGems = 260,
+            primaryGlow = Color(0xFFD500F9),
+            secondaryGlow = Color(0xFFFF4081),
+            finAccent = Color(0xFFEA80FC),
+            particleColor = Color(0xFFAA00FF),
+            damageBonusPct = 20,
+            speedBonusPct = 12,
+            emblem = "🌑"
+        ),
+        MutationSpec(
+            id = "mut_omega_god",
+            nameEs = "Forma Omega Eterna",
+            nameEn = "Eternal Omega Form",
+            rarity = MutationRarity.MYTHIC,
+            ability = MutationAbility.OMEGA_HALO,
+            priceCoins = 0,
+            priceGems = 340,
+            primaryGlow = Color(0xFF00F0FF),
+            secondaryGlow = Color(0xFFFFD600),
+            finAccent = Color(0xFFEA80FC),
+            particleColor = Color(0xFFFFEA00),
+            damageBonusPct = 25,
+            hpBonusPct = 20,
+            speedBonusPct = 15,
+            emblem = "🌌"
         )
     )
 
@@ -368,9 +482,12 @@ object OceanEvolutionCatalog {
     fun serializeCsv(ids: Set<String>): String =
         ids.filter { it.isNotBlank() }.sorted().joinToString(",")
 
+    fun relicCount(account: AccountEntity, kindKey: String): Int =
+        parseCsv(account.oceanDiscoveriesCsv).count { it.startsWith("rel_${kindKey}_") }
+
     fun ancientMegalodonState(account: AccountEntity): AncientMegalodonChallengeState {
         val unlocked = parseCsv(account.unlockedSharksCsv).contains(ANCIENT_MEGALODON_ID)
-        val discCount = parseCsv(account.oceanDiscoveriesCsv).size
+        val discCount = parseCsv(account.oceanDiscoveriesCsv).count { it.startsWith("disc_") }
         return AncientMegalodonChallengeState(
             kills = account.kills,
             killsGoal = 12,
@@ -384,6 +501,57 @@ object OceanEvolutionCatalog {
             discoveriesGoal = 3,
             isUnlocked = unlocked,
             hasBadge = account.ancientMegalodonBadge || unlocked
+        )
+    }
+
+    fun missionChallenges(account: AccountEntity): List<MissionSharkChallengeState> {
+        val ownedSharks = parseCsv(account.unlockedSharksCsv)
+        val atlantisRelics = relicCount(account, "atlantis")
+        val voidCores = relicCount(account, "void")
+        val goldPearls = relicCount(account, "gold")
+        return listOf(
+            MissionSharkChallengeState(
+                sharkId = MISSION_ATLANTIS_ID,
+                titleEs = "Guardián Atlante",
+                titleEn = "Atlantis Guardian",
+                subtitleEs = "Explora los mapas y recoge Reliquias Atlantes turquesa brillantes.",
+                subtitleEn = "Explore ocean maps and gather glowing turquoise Atlantean Relics.",
+                accent = Color(0xFF00E5FF),
+                rewardGems = 40,
+                goals = listOf(
+                    MissionGoal("Reliquias Atlantes", "Atlantean Relics", atlantisRelics, 6, Color(0xFF00E5FF)),
+                    MissionGoal("Barriles Rotos", "Barrels Broken", account.barrelsBroken, 6, Color(0xFFFFB74D))
+                ),
+                isUnlocked = ownedSharks.contains(MISSION_ATLANTIS_ID)
+            ),
+            MissionSharkChallengeState(
+                sharkId = MISSION_SENTINEL_ID,
+                titleEs = "Centinela Abisal",
+                titleEn = "Abyssal Sentinel",
+                subtitleEs = "Encuentra Perlas Doradas flotando en el mar y saquea cuevas secretas.",
+                subtitleEn = "Find floating Golden Pearls and loot secret treasure caves.",
+                accent = Color(0xFFFFD600),
+                rewardGems = 60,
+                goals = listOf(
+                    MissionGoal("Perlas Doradas", "Golden Pearls", goldPearls, 5, Color(0xFFFFD600)),
+                    MissionGoal("Cuevas Saqueadas", "Caves Looted", account.cavesLooted, 3, Color(0xFF00E676))
+                ),
+                isUnlocked = ownedSharks.contains(MISSION_SENTINEL_ID)
+            ),
+            MissionSharkChallengeState(
+                sharkId = MISSION_VOID_ID,
+                titleEs = "Verdugo del Vacío",
+                titleEn = "Void Executioner",
+                subtitleEs = "Reúne Núcleos Abisales violetas y demuestra tu poder cazando.",
+                subtitleEn = "Collect violet Void Cores and prove your strength hunting foes.",
+                accent = Color(0xFFE040FB),
+                rewardGems = 85,
+                goals = listOf(
+                    MissionGoal("Núcleos Abisales", "Void Cores", voidCores, 4, Color(0xFFE040FB)),
+                    MissionGoal("Eliminaciones", "Kills", account.kills, 15, Color(0xFFFF5252))
+                ),
+                isUnlocked = ownedSharks.contains(MISSION_VOID_ID)
+            )
         )
     }
 }

@@ -758,8 +758,15 @@ class SharkRepository(private val db: SharkDatabase) {
             )
             return ActionResult.Success("☠ ¡${shark.nameEs} desbloqueado para Staff!")
         }
-        val updated = if (useGems) {
-            if (acc.gems < shark.priceGems) return ActionResult.Error("Gemas insuficientes.")
+        if (shark.challengeOnly) {
+            return ActionResult.Error("Este tiburón solo se desbloquea completando su misión en el Laboratorio.")
+        }
+        val gemsOnly = shark.priceCoins <= 0 && shark.priceGems > 0
+        val updated = if (useGems || gemsOnly) {
+            if (!useGems && gemsOnly) {
+                return ActionResult.Error("Este tiburón solo se compra con ${shark.priceGems} Gemas.")
+            }
+            if (acc.gems < shark.priceGems) return ActionResult.Error("Gemas insuficientes: necesitas ${shark.priceGems}.")
             acc.copy(gems = acc.gems - shark.priceGems)
         } else {
             if (acc.coins < shark.priceCoins) return ActionResult.Error("Monedas insuficientes.")
@@ -1025,15 +1032,20 @@ class SharkRepository(private val db: SharkDatabase) {
             )
             return ActionResult.Success("¡Mutación mítica equipada: ${spec.nameEs}!")
         }
-        val canAfford = if (useGems && spec.priceGems > 0) acc.gems >= spec.priceGems else acc.coins >= spec.priceCoins
+        val gemsOnly = spec.priceCoins <= 0 && spec.priceGems > 0
+        val payWithGems = (useGems && spec.priceGems > 0) || gemsOnly
+        if (!useGems && gemsOnly) {
+            return ActionResult.Error("Esta mutación solo se desbloquea con ${spec.priceGems} Gemas.")
+        }
+        val canAfford = if (payWithGems) acc.gems >= spec.priceGems else acc.coins >= spec.priceCoins
         if (!canAfford) {
             return ActionResult.Error(
-                if (useGems) "Gemas insuficientes: necesitas ${spec.priceGems} (tienes ${acc.gems})."
+                if (payWithGems) "Gemas insuficientes: necesitas ${spec.priceGems} (tienes ${acc.gems})."
                 else "Monedas insuficientes: necesitas ${spec.priceCoins} (tienes ${acc.coins})."
             )
         }
-        val newCoins = if (useGems && spec.priceGems > 0) acc.coins else acc.coins - spec.priceCoins
-        val newGems = if (useGems && spec.priceGems > 0) acc.gems - spec.priceGems else acc.gems
+        val newCoins = if (payWithGems) acc.coins else acc.coins - spec.priceCoins
+        val newGems = if (payWithGems) acc.gems - spec.priceGems else acc.gems
         unlocked.add(spec.id)
         accountDao.update(
             acc.copy(
@@ -1079,6 +1091,32 @@ class SharkRepository(private val db: SharkDatabase) {
             )
         )
         return ActionResult.Success("¡MEGALODÓN ANTIGUO DESBLOQUEADO! +Insignia Legendaria +15 Gemas")
+    }
+
+    suspend fun claimMissionShark(accountId: Int, sharkId: String): ActionResult {
+        val acc = accountDao.findById(accountId) ?: return ActionResult.Error("Cuenta no encontrada.")
+        val challenge = com.example.game.OceanEvolutionCatalog.missionChallenges(acc).find { it.sharkId == sharkId }
+            ?: return ActionResult.Error("Misión no encontrada.")
+        if (challenge.isUnlocked) {
+            accountDao.update(acc.copy(selectedSharkId = sharkId))
+            return ActionResult.Success("¡${challenge.titleEs} equipado!")
+        }
+        if (!challenge.allGoalsMet) {
+            return ActionResult.Error("Completa todos los objetivos de esta misión para desbloquearlo.")
+        }
+        val sharks = com.example.game.OceanEvolutionCatalog.parseCsv(acc.unlockedSharksCsv).toMutableSet()
+        sharks.add(sharkId)
+        val upgs = GameCatalog.parseUpgrades(acc.sharkUpgradesCsv).toMutableMap()
+        upgs.putIfAbsent(sharkId, Triple(1, 1, 1))
+        accountDao.update(
+            acc.copy(
+                unlockedSharksCsv = com.example.game.OceanEvolutionCatalog.serializeCsv(sharks),
+                sharkUpgradesCsv = GameCatalog.serializeUpgrades(upgs),
+                selectedSharkId = sharkId,
+                gems = acc.gems + challenge.rewardGems
+            )
+        )
+        return ActionResult.Success("¡${challenge.titleEs} desbloqueado! +${challenge.rewardGems} Gemas")
     }
 
     private fun applyXp(level: Int, currentXp: Int, added: Int): Pair<Int, Int> {

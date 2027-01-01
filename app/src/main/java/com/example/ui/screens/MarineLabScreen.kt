@@ -89,7 +89,7 @@ private enum class LabTab(val labelEs: String, val labelEn: String) {
     OBSERVE("OBSERVAR", "OBSERVE"),
     MUTATIONS("MUTACIONES", "MUTATIONS"),
     COMPARE("COMPARAR", "COMPARE"),
-    MEGALODON("MEGALODÓN", "MEGALODON"),
+    MEGALODON("MISIONES", "MISSIONS"),
     DISCOVERIES("HALLAZGOS", "DISCOVERY")
 }
 
@@ -101,6 +101,7 @@ fun MarineLabScreen(
     statusIsError: Boolean = false,
     onUnlockOrEquipMutation: (String, Boolean) -> Unit,
     onClaimAncientMegalodon: () -> Unit,
+    onClaimMissionShark: (String) -> Unit = {},
     onBack: () -> Unit
 ) {
     BackHandler { onBack() }
@@ -108,6 +109,7 @@ fun MarineLabScreen(
     val sprites = rememberSharkSprites()
     var activeTab by remember { mutableStateOf(LabTab.OBSERVE) }
     var previewMutationId by remember(account.selectedMutationId) { mutableStateOf(account.selectedMutationId) }
+    var selectedMissionSharkId by remember { mutableStateOf(OceanEvolutionCatalog.ANCIENT_MEGALODON_ID) }
     var localFeedback by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     var compareSharkId by remember { mutableStateOf("megalodon") }
     var nightPreview by remember { mutableStateOf(false) }
@@ -137,11 +139,16 @@ fun MarineLabScreen(
     val equippedShark = remember(account.selectedSharkId) { GameCatalog.sharkById(account.selectedSharkId) }
     val megSpec = remember { GameCatalog.sharkById(OceanEvolutionCatalog.ANCIENT_MEGALODON_ID) }
     val megState = remember(account) { OceanEvolutionCatalog.ancientMegalodonState(account) }
+    val missionStates = remember(account) { OceanEvolutionCatalog.missionChallenges(account) }
     val unlockedMutations = remember(account.unlockedMutationsCsv) { OceanEvolutionCatalog.parseCsv(account.unlockedMutationsCsv) }
     val discoveredIds = remember(account.oceanDiscoveriesCsv) { OceanEvolutionCatalog.parseCsv(account.oceanDiscoveriesCsv) }
-    val previewShark = if (activeTab == LabTab.MEGALODON) megSpec else equippedShark
+    val previewShark = if (activeTab == LabTab.MEGALODON) GameCatalog.sharkById(selectedMissionSharkId) else equippedShark
     val previewMutation = OceanEvolutionCatalog.mutationById(
-        if (activeTab == LabTab.MEGALODON) "mut_ancient_rune" else previewMutationId
+        when {
+            activeTab == LabTab.MEGALODON && selectedMissionSharkId == OceanEvolutionCatalog.ANCIENT_MEGALODON_ID -> "mut_ancient_rune"
+            activeTab == LabTab.MEGALODON -> "none"
+            else -> previewMutationId
+        }
     )
     val comparePool = remember(account.role) {
         GameCatalog.sharks.filterNot { it.staffOnly }.take(20)
@@ -467,11 +474,13 @@ fun MarineLabScreen(
                                 val spec = OceanEvolutionCatalog.mutationById(id)
                                 val alreadyUnlocked = id == "none" || unlockedMutations.contains(id) || (id == "mut_ancient_rune" && megState.isUnlocked)
                                 if (!alreadyUnlocked && id != "mut_ancient_rune") {
-                                    val canBuy = if (useGems && spec.priceGems > 0) account.gems >= spec.priceGems else account.coins >= spec.priceCoins
+                                    val gemsOnly = spec.priceCoins <= 0 && spec.priceGems > 0
+                                    val payGems = (useGems && spec.priceGems > 0) || gemsOnly
+                                    val canBuy = if (payGems) account.gems >= spec.priceGems else account.coins >= spec.priceCoins
                                     localFeedback = if (canBuy) {
                                         (if (lang == "EN") "Unlocking ${spec.nameEn}..." else "Desbloqueando ${spec.nameEs}...") to false
                                     } else {
-                                        (if (useGems) {
+                                        (if (payGems) {
                                             if (lang == "EN") "Not enough gems: need ${spec.priceGems} (have ${account.gems})"
                                             else "Gemas insuficientes: necesitas ${spec.priceGems} (tienes ${account.gems})"
                                         } else {
@@ -486,7 +495,15 @@ fun MarineLabScreen(
                             }
                         )
                         LabTab.COMPARE -> ComparePanel(equippedShark, previewMutation, compareShark, comparePool, lang) { compareSharkId = it }
-                        LabTab.MEGALODON -> MegalodonPanel(megState, lang, onClaimAncientMegalodon)
+                        LabTab.MEGALODON -> MegalodonPanel(
+                            state = megState,
+                            missions = missionStates,
+                            selectedSharkId = selectedMissionSharkId,
+                            lang = lang,
+                            onSelectPreview = { selectedMissionSharkId = it },
+                            onClaimMegalodon = onClaimAncientMegalodon,
+                            onClaimMissionShark = onClaimMissionShark
+                        )
                         LabTab.DISCOVERIES -> DiscoveriesPanel(discoveredIds, lang)
                     }
                 }
@@ -625,23 +642,25 @@ private fun MutationsPanel(
                         Text(if (lang == "EN") "CHALLENGE" else "DESAFÍO", color = SharkGold, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
                     }
                     else -> Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Box(
-                            modifier = Modifier
-                                .height(48.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (canAffordCoins) SharkGold else Color(0xFF3E3520))
-                                .border(1.dp, if (canAffordCoins) Color(0xFFFFF59D) else Color(0xFF6B5D38), RoundedCornerShape(10.dp))
-                                .testTag("lab_buy_coins_${m.id}")
-                                .clickable { onBuyOrEquip(m.id, false) }
-                                .padding(horizontal = 8.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                "🪙${com.example.ui.components.formatNumber(m.priceCoins)}",
-                                color = if (canAffordCoins) Color(0xFF021426) else Color(0xFFD6C8A0),
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 9.5.sp
-                            )
+                        if (m.priceCoins > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (canAffordCoins) SharkGold else Color(0xFF3E3520))
+                                    .border(1.dp, if (canAffordCoins) Color(0xFFFFF59D) else Color(0xFF6B5D38), RoundedCornerShape(10.dp))
+                                    .testTag("lab_buy_coins_${m.id}")
+                                    .clickable { onBuyOrEquip(m.id, false) }
+                                    .padding(horizontal = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    "🪙${com.example.ui.components.formatNumber(m.priceCoins)}",
+                                    color = if (canAffordCoins) Color(0xFF021426) else Color(0xFFD6C8A0),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 9.5.sp
+                                )
+                            }
                         }
                         if (m.priceGems > 0) {
                             Box(
@@ -719,51 +738,143 @@ private fun ComparePanel(
 @Composable
 private fun MegalodonPanel(
     state: com.example.game.AncientMegalodonChallengeState,
+    missions: List<com.example.game.MissionSharkChallengeState>,
+    selectedSharkId: String,
     lang: String,
-    onClaim: () -> Unit
+    onSelectPreview: (String) -> Unit,
+    onClaimMegalodon: () -> Unit,
+    onClaimMissionShark: (String) -> Unit
 ) {
-    Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("🔱 MEGALODÓN ANTIGUO", color = SharkGold, fontFamily = SharkDisplayFont, fontSize = 15.sp)
-        Text(
-            if (lang == "EN") "Complete these ocean challenges to unlock the Ancient Megalodon, its Mythic Runes mutation, and the Legendary Profile Badge!"
-            else "Completa estos desafíos oceánicos para desbloquear al Megalodón Antiguo, sus Runas Míticas y la Insignia Legendaria de perfil.",
-            color = Color(0xFFD6E4F0),
-            fontSize = 10.5.sp
-        )
-        ChallengeRow(if (lang == "EN") "Kills" else "Eliminaciones", state.kills, state.killsGoal, Color(0xFFFF5252))
-        ChallengeRow(if (lang == "EN") "Bosses Defeated" else "Jefes Derrotados", state.bossKills, state.bossKillsGoal, SharkGold)
-        ChallengeRow(if (lang == "EN") "Barrels Broken" else "Barriles Rotos", state.barrelsBroken, state.barrelsGoal, Color(0xFFFFB74D))
-        ChallengeRow(if (lang == "EN") "Secret Caves Looted" else "Cuevas Saqueadas", state.cavesLooted, state.cavesGoal, SharkEmerald)
-        ChallengeRow(if (lang == "EN") "Ocean Discoveries" else "Hallazgos Marinos", state.discoveries, state.discoveriesGoal, SharkCyan)
-
-        Spacer(Modifier.height(4.dp))
-        Box(
+    Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // Card 1: Ancient Megalodon
+        val megSelected = selectedSharkId == OceanEvolutionCatalog.ANCIENT_MEGALODON_ID
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(50.dp)
                 .clip(RoundedCornerShape(14.dp))
-                .background(
-                    when {
-                        state.isUnlocked -> Brush.horizontalGradient(listOf(SharkEmerald, Color(0xFF00A152)))
-                        state.allGoalsMet -> Brush.horizontalGradient(listOf(SharkGold, Color(0xFFFF8F00)))
-                        else -> Brush.horizontalGradient(listOf(Color(0xFF26384B), Color(0xFF1A2836)))
-                    }
-                )
-                .border(1.6.dp, if (state.isUnlocked || state.allGoalsMet) Color.White else GlassPanelBorder, RoundedCornerShape(14.dp))
-                .testTag("lab_claim_megalodon")
-                .clickable(enabled = state.isUnlocked || state.allGoalsMet, onClick = onClaim),
-            contentAlignment = Alignment.Center
+                .background(if (megSelected) SharkGold.copy(alpha = 0.14f) else Color(0xAA062238))
+                .border(1.5.dp, if (megSelected) SharkGold else GlassPanelBorder, RoundedCornerShape(14.dp))
+                .clickable { onSelectPreview(OceanEvolutionCatalog.ANCIENT_MEGALODON_ID) }
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+            Text("🔱 MEGALODÓN ANTIGUO", color = SharkGold, fontFamily = SharkDisplayFont, fontSize = 13.5.sp)
             Text(
-                when {
-                    state.isUnlocked -> if (lang == "EN") "EQUIP ANCIENT MEGALODON" else "EQUIPAR MEGALODÓN ANTIGUO"
-                    state.allGoalsMet -> if (lang == "EN") "UNLOCK LEGENDARY SHARK!" else "¡DESBLOQUEAR + INSIGNIA!"
-                    else -> "${(state.overallProgress * 100).toInt()}% ${if (lang == "EN") "COMPLETED" else "COMPLETADO"}"
-                },
-                color = if (state.allGoalsMet && !state.isUnlocked) Color(0xFF021426) else Color.White,
-                fontFamily = SharkDisplayFont,
-                fontSize = 11.sp
+                if (lang == "EN") "Complete ocean challenges to unlock the Ancient Megalodon, its Mythic Runes, and Badge!"
+                else "Completa desafíos oceánicos para desbloquear al Megalodón Antiguo, Runas Míticas e Insignia.",
+                color = Color(0xFFD6E4F0),
+                fontSize = 9.5.sp
             )
+            ChallengeRow(if (lang == "EN") "Kills" else "Eliminaciones", state.kills, state.killsGoal, Color(0xFFFF5252))
+            ChallengeRow(if (lang == "EN") "Bosses Defeated" else "Jefes Derrotados", state.bossKills, state.bossKillsGoal, SharkGold)
+            ChallengeRow(if (lang == "EN") "Barrels Broken" else "Barriles Rotos", state.barrelsBroken, state.barrelsGoal, Color(0xFFFFB74D))
+            ChallengeRow(if (lang == "EN") "Secret Caves Looted" else "Cuevas Saqueadas", state.cavesLooted, state.cavesGoal, SharkEmerald)
+            ChallengeRow(if (lang == "EN") "Ocean Discoveries" else "Hallazgos Marinos", state.discoveries, state.discoveriesGoal, SharkCyan)
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(
+                        when {
+                            state.isUnlocked -> Brush.horizontalGradient(listOf(SharkEmerald, Color(0xFF00A152)))
+                            state.allGoalsMet -> Brush.horizontalGradient(listOf(SharkGold, Color(0xFFFF8F00)))
+                            else -> Brush.horizontalGradient(listOf(Color(0xFF26384B), Color(0xFF1A2836)))
+                        }
+                    )
+                    .border(1.5.dp, if (state.isUnlocked || state.allGoalsMet) Color.White else GlassPanelBorder, RoundedCornerShape(12.dp))
+                    .testTag("lab_claim_megalodon")
+                    .clickable(enabled = state.isUnlocked || state.allGoalsMet, onClick = onClaimMegalodon),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    when {
+                        state.isUnlocked -> if (lang == "EN") "EQUIP ANCIENT MEGALODON" else "EQUIPAR MEGALODÓN ANTIGUO"
+                        state.allGoalsMet -> if (lang == "EN") "UNLOCK LEGENDARY SHARK!" else "¡DESBLOQUEAR + INSIGNIA!"
+                        else -> "${(state.overallProgress * 100).toInt()}% ${if (lang == "EN") "COMPLETED" else "COMPLETADO"}"
+                    },
+                    color = if (state.allGoalsMet && !state.isUnlocked) Color(0xFF021426) else Color.White,
+                    fontFamily = SharkDisplayFont,
+                    fontSize = 10.5.sp
+                )
+            }
+        }
+
+        // Cards 2..4: 3 New Collectible Mission Sharks
+        Text(
+            if (lang == "EN") "MAP RELIC MISSIONS (3 SHARKS)" else "MISIONES DE RELIQUIAS EN MAPAS (3 TIBURONES)",
+            color = SharkCyan,
+            fontFamily = SharkDisplayFont,
+            fontSize = 11.5.sp
+        )
+        missions.forEach { m ->
+            val selected = selectedSharkId == m.sharkId
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (selected) m.accent.copy(alpha = 0.16f) else Color(0xAA062238))
+                    .border(1.5.dp, if (selected) m.accent else GlassPanelBorder, RoundedCornerShape(14.dp))
+                    .clickable { onSelectPreview(m.sharkId) }
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        if (lang == "EN") m.titleEn else m.titleEs,
+                        color = m.accent,
+                        fontFamily = SharkDisplayFont,
+                        fontSize = 12.5.sp
+                    )
+                    Text(
+                        "+💎${m.rewardGems}",
+                        color = SharkCyan,
+                        fontFamily = SharkDisplayFont,
+                        fontSize = 10.5.sp
+                    )
+                }
+                Text(
+                    if (lang == "EN") m.subtitleEn else m.subtitleEs,
+                    color = Color(0xFFD6E4F0),
+                    fontSize = 9.5.sp
+                )
+                m.goals.forEach { g ->
+                    ChallengeRow(if (lang == "EN") g.labelEn else g.labelEs, g.current, g.goal, g.color)
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(
+                            when {
+                                m.isUnlocked -> Brush.horizontalGradient(listOf(SharkEmerald, Color(0xFF00A152)))
+                                m.allGoalsMet -> Brush.horizontalGradient(listOf(m.accent, m.accent.copy(alpha = 0.72f)))
+                                else -> Brush.horizontalGradient(listOf(Color(0xFF26384B), Color(0xFF1A2836)))
+                            }
+                        )
+                        .border(1.4.dp, if (m.isUnlocked || m.allGoalsMet) Color.White else GlassPanelBorder, RoundedCornerShape(12.dp))
+                        .testTag("lab_claim_${m.sharkId}")
+                        .clickable(enabled = m.isUnlocked || m.allGoalsMet) { onClaimMissionShark(m.sharkId) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        when {
+                            m.isUnlocked -> if (lang == "EN") "EQUIP ${m.titleEn.uppercase()}" else "EQUIPAR"
+                            m.allGoalsMet -> if (lang == "EN") "CLAIM SHARK + ${m.rewardGems} GEMS" else "¡RECLAMAR + ${m.rewardGems} GEMAS!"
+                            else -> "${(m.overallProgress * 100).toInt()}% ${if (lang == "EN") "COMPLETED" else "COMPLETADO"}"
+                        },
+                        color = if (m.allGoalsMet && !m.isUnlocked) Color(0xFF021426) else Color.White,
+                        fontFamily = SharkDisplayFont,
+                        fontSize = 10.5.sp
+                    )
+                }
+            }
         }
     }
 }

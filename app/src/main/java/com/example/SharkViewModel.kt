@@ -1535,6 +1535,18 @@ class SharkViewModel(
         }
     }
 
+    fun claimMissionShark(sharkId: String) {
+        val accId = _activeAccountId.value ?: return
+        viewModelScope.launch {
+            val res = repository.claimMissionShark(accId, sharkId)
+            applyResult(res, playSuccessSfx = res is ActionResult.Success)
+            if (res is ActionResult.Success) {
+                soundManager.playLevelUp()
+                syncCurrentProfileToCloud()
+            }
+        }
+    }
+
     fun finishMatch(
         coins: Int, gems: Int, xp: Int, kills: Int, bossKills: Int,
         mmrDelta: Int, won: Boolean, consumed: List<String>,

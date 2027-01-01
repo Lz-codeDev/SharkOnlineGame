@@ -105,6 +105,16 @@ data class JellyfishHazard(
     var stingCooldown: Float = 0f
 )
 
+data class MissionRelic(
+    val id: Int,
+    val x: Float,
+    val y: Float,
+    val kind: Int, // 0 = Perla Dorada, 1 = Reliquia Atlante, 2 = Núcleo Abisal
+    var collected: Boolean = false,
+    var respawnTimer: Float = 0f,
+    val bobPhase: Float = 0f
+)
+
 data class SwayingPlant(
     val x: Float,
     val height: Float,
@@ -189,6 +199,8 @@ class OceanEnvironmentEngine(
     var cavesLootedCount: Int = 0
         private set
     val discoveredIds: MutableSet<String> = mutableSetOf()
+    private val matchSeed: Long = (System.currentTimeMillis() / 1000L) % 1_000_000L
+    private var relicPickupSeq: Int = 0
 
     // World interactive features
     val currents = mutableListOf<MarineCurrent>()
@@ -200,6 +212,7 @@ class OceanEnvironmentEngine(
     val props = mutableListOf<DestructibleProp>()
     val jellyfish = mutableListOf<JellyfishHazard>()
     val plants = mutableListOf<SwayingPlant>()
+    val missionRelics = mutableListOf<MissionRelic>()
     val debris = mutableListOf<OceanDebris>()
     val rainDrops = mutableListOf<RainDrop>()
     val dust = mutableListOf<AmbientDust>()
@@ -231,6 +244,7 @@ class OceanEnvironmentEngine(
         props.clear()
         jellyfish.clear()
         plants.clear()
+        missionRelics.clear()
         rainDrops.clear()
         dust.clear()
 
@@ -355,6 +369,22 @@ class OceanEnvironmentEngine(
                     kind = kind,
                     color = if (kind == 0) Color(0xFF1B8A5A) else plantPalette[i % plantPalette.size],
                     phaseOffset = rng.nextFloat() * 6.28f
+                )
+            )
+        }
+
+        // Collectible Mission Relics across every map (Golden Pearls, Atlantean Relics, Void Cores)
+        val relicCount = if (isSingleBiome) 9 else 30
+        for (i in 0 until relicCount) {
+            val rx = minX + span * (0.06f + i * (0.88f / relicCount.coerceAtLeast(1))) + (rng.nextFloat() - 0.5f) * 35f
+            val ry = surfaceY + 135f + rng.nextFloat() * (worldHeight - surfaceY - 230f)
+            missionRelics.add(
+                MissionRelic(
+                    id = i,
+                    x = rx.coerceIn(minX, maxX),
+                    y = ry,
+                    kind = i % 3,
+                    bobPhase = rng.nextFloat() * 6.28f
                 )
             )
         }
@@ -628,6 +658,34 @@ class OceanEnvironmentEngine(
                 if (discoveredIds.add("disc_jelly_field")) {
                     postBanner("🪼 ¡Medusa Bioluminiscente descubierta!", 2.5f)
                 }
+            }
+        }
+
+        // Collectible Mission Relics (swim through to collect & progress 3 Lab Mission Sharks!)
+        for (rel in missionRelics) {
+            if (rel.collected) {
+                rel.respawnTimer -= dt
+                if (rel.respawnTimer <= 0f) rel.collected = false
+                continue
+            }
+            val d = hypot(playerX - rel.x, playerY - rel.y)
+            if (d < 82f) {
+                rel.collected = true
+                rel.respawnTimer = 46f
+                val key: String
+                val name: String
+                val color: Color
+                val gemGain: Int
+                when (rel.kind) {
+                    0 -> { key = "gold"; name = "Perla Dorada"; color = Color(0xFFFFD600); gemGain = 2 }
+                    1 -> { key = "atlantis"; name = "Reliquia Atlante"; color = Color(0xFF00E5FF); gemGain = 2 }
+                    else -> { key = "void"; name = "Núcleo Abisal"; color = Color(0xFFE040FB); gemGain = 3 }
+                }
+                val token = "rel_${key}_${matchSeed}_${rel.id}_r${relicPickupSeq++}"
+                discoveredIds.add(token)
+                spawnBurst(rel.x, rel.y, color, 16)
+                postBanner("✨ ¡$name recolectada! +$gemGain💎 (Misión Lab)", 2.8f)
+                onReward(12, gemGain, 45, "✨ $name +$gemGain💎")
             }
         }
     }

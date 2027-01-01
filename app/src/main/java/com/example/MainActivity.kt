@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.core.view.WindowCompat
@@ -23,6 +24,7 @@ import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.ChatScreen
 import com.example.ui.screens.CreatorPanelScreen
 import com.example.ui.screens.GameScreen
+import com.example.ui.screens.IntroVideoScreen
 import com.example.ui.screens.MainMenuScreen
 import com.example.ui.screens.MapsScreen
 import com.example.ui.screens.MarineLabScreen
@@ -186,6 +188,12 @@ private fun SharkOnlineApp(vm: SharkViewModel) {
         (dedupedLocal + cloudAsEntities).sortedBy { it.timestamp }
     }
 
+    var showIntro by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(true) }
+    if (showIntro) {
+        IntroVideoScreen(onFinished = { showIntro = false })
+        return
+    }
+
     val activeAccount = account
     if (activeAccount == null) {
         Box(modifier = Modifier.fillMaxSize().background(AbyssVoid), contentAlignment = Alignment.Center) {
@@ -293,6 +301,7 @@ private fun SharkOnlineApp(vm: SharkViewModel) {
                 statusIsError = statusIsError,
                 onUnlockOrEquipMutation = vm::unlockOrSelectMutation,
                 onClaimAncientMegalodon = vm::claimAncientMegalodon,
+                onClaimMissionShark = vm::claimMissionShark,
                 onBack = { vm.navigate(AppScreen.MENU) }
             )
             AppScreen.CODES -> RedeemCodeScreen(

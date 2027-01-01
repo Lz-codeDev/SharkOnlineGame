@@ -426,6 +426,7 @@ fun ShopScreen(
                                     val equippedCard = account.selectedSharkId == shark.id
                                     val cardBadge = when {
                                         shark.isCreatorBoss -> "BOSS" to Color(0xFFFF1744)
+                                        shark.challengeOnly -> (if (lang == "EN") "MISSION" else "MISIÓN") to Color(0xFF00B8D4)
                                         shark.isMegaGod -> "MEGA" to Color(0xFF00B8D4)
                                         shark.isGod -> "DIOS" to Color(0xFFFFAB00)
                                         shark.isOpLegendary -> "OP" to Color(0xFFE040FB)
@@ -510,6 +511,7 @@ fun ShopScreen(
                                                             shark.isOpLegendary -> Color(0xFFEA80FC)
                                                             shark.isDemon -> Color(0xFFFF9E80)
                                                             shark.isInfected -> Color(0xFF69F0AE)
+                                                            shark.challengeOnly -> Color(0xFF80F8FF)
                                                             shark.isOmega -> Color(0xFFFFE082)
                                                             else -> Color.White
                                                         },
@@ -517,7 +519,8 @@ fun ShopScreen(
                                                         fontSize = 10.5.sp,
                                                         fontWeight = FontWeight.ExtraBold,
                                                         maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.padding(end = if (cardBadge != null) 66.dp else 0.dp)
                                                     )
                                                     if (equippedCard) {
                                                         Row(
@@ -560,6 +563,20 @@ fun ShopScreen(
                                                             text = "SOLO STAFF / GM",
                                                             color = Color(0xFFFFD600),
                                                             fontSize = 9.sp,
+                                                            fontWeight = FontWeight.ExtraBold
+                                                        )
+                                                    } else if (shark.challengeOnly) {
+                                                        Text(
+                                                            text = if (lang == "EN") "🔱 LAB MISSION" else "🔱 MISIÓN LAB",
+                                                            color = Color(0xFF80F8FF),
+                                                            fontSize = 9.sp,
+                                                            fontWeight = FontWeight.ExtraBold
+                                                        )
+                                                    } else if (shark.priceCoins <= 0 && shark.priceGems > 0) {
+                                                        Text(
+                                                            text = "💎 ${formatNumber(shark.priceGems)} ${if (lang == "EN") "GEMS" else "GEMAS"}",
+                                                            color = Color(0xFF6CE8FF),
+                                                            fontSize = 10.sp,
                                                             fontWeight = FontWeight.ExtraBold
                                                         )
                                                     } else {
@@ -1053,6 +1070,27 @@ fun ShopScreen(
                                     testTag = "btn_buy_shark_coins",
                                     onClick = { onBuyShark(selectedShark.id, false) }
                                 )
+                            } else if (selectedShark.priceCoins <= 0 && selectedShark.priceGems > 0) {
+                                // Exclusive Gems-only primary purchase button
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(50.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(Brush.verticalGradient(listOf(Color(0xFF29D4FF), Color(0xFF01579B))))
+                                        .border(2.dp, Color(0xFFB3E5FC), RoundedCornerShape(14.dp))
+                                        .clickable { onBuyShark(selectedShark.id, true) }
+                                        .padding(horizontal = 12.dp)
+                                        .testTag("btn_buy_shark_gems"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "${if (lang == "EN") "BUY WITH GEMS" else "COMPRAR CON GEMAS"} • 💎 ${formatNumber(selectedShark.priceGems)}",
+                                        color = Color.White,
+                                        fontFamily = SharkDisplayFont,
+                                        fontSize = 11.5.sp
+                                    )
+                                }
                             } else {
                                 GoldenBuyCta(
                                     label = if (lang == "EN") "BUY" else "COMPRAR",

@@ -1216,6 +1216,12 @@ fun GameScreen(
                                 }
                                 drawPath(diamond, color = Color(0xFFFFEA00))
                             }
+                            "RELIC" -> {
+                                val d = 3.8.dp.toPx() * pulse
+                                drawCircle(Color(0x6600E5FF), d * 1.45f, Offset(bx, by))
+                                drawCircle(Color(0xFFE040FB), d * 0.72f, Offset(bx, by))
+                                drawCircle(Color.White, 1.3.dp.toPx(), Offset(bx, by))
+                            }
                             else -> {
                                 drawCircle(Color(0x44FF3B5C), 4.2.dp.toPx(), Offset(bx, by))
                                 drawCircle(Color(0xFFFF3B5C), 2.7.dp.toPx(), Offset(bx, by))
@@ -1566,8 +1572,8 @@ private fun FullOceanMapOverlay(
                 drawLine(Color(0xCCFFFFFF), Offset(0f, surfaceLineY), Offset(w, surfaceLineY), strokeWidth = 2f)
 
                 val pulse = 0.8f + sin(worldTime * 6f) * 0.22f
-                // Render blips in order: CAVE -> ENEMY -> PLAYER -> BOSS
-                val order = listOf("CAVE", "ENEMY", "PLAYER", "BOSS")
+                // Render blips in order: CAVE -> RELIC -> ENEMY -> PLAYER -> BOSS
+                val order = listOf("CAVE", "RELIC", "ENEMY", "PLAYER", "BOSS")
                 order.forEach { targetKind ->
                     hud.worldMapBlips.filter { it.kind == targetKind }.forEach { blip ->
                         val mx = (blip.xRatio * w).coerceIn(8f, w - 8f)
@@ -1579,6 +1585,16 @@ private fun FullOceanMapOverlay(
                                     moveTo(mx, my - d); lineTo(mx + d, my); lineTo(mx, my + d); lineTo(mx - d, my); close()
                                 }
                                 drawPath(p, Color(0xFFFFEA00))
+                            }
+                            "RELIC" -> {
+                                val rc = when {
+                                    blip.name.contains("Perla") -> Color(0xFFFFD600)
+                                    blip.name.contains("Atlante") -> Color(0xFF00E5FF)
+                                    else -> Color(0xFFE040FB)
+                                }
+                                drawCircle(rc.copy(alpha = 0.45f), 8.5f * pulse, Offset(mx, my))
+                                drawCircle(rc, 4.4f, Offset(mx, my))
+                                drawCircle(Color.White, 1.8f, Offset(mx, my))
                             }
                             "ENEMY" -> {
                                 drawCircle(Color(0xFFFF3B5C), 4.2f, Offset(mx, my))
@@ -1661,6 +1677,7 @@ private fun FullOceanMapOverlay(
                 MapLegendChip(Color(0xFFFFD600), "BOSS", Color(0xFFFF6D00))
                 MapLegendChip(Color(0xFFFF3B5C), if (lang == "EN") "BOT AI" else "BOT IA")
                 MapLegendChip(Color(0xFFFFEA00), if (lang == "EN") "CAVE" else "CUEVA")
+                MapLegendChip(Color(0xFF00E5FF), if (lang == "EN") "RELIC" else "RELIQUIA", Color(0xFFE040FB))
                 MapLegendChip(Color(0xFF00E676), if (lang == "EN") "PREY" else "PRESA")
             }
         }

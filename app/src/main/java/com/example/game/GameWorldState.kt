@@ -1650,6 +1650,29 @@ class GameWorldState(
                 )
             )
         }
+        // Collectible Mission Relics (glowing aqua/magenta/gold star markers!)
+        oceanEnv.missionRelics.forEach { rel ->
+            if (rel.collected) return@forEach
+            val dx = signedWrapDx(playerX, rel.x)
+            val dy = rel.y - playerY
+            val dist = hypot(dx, dy)
+            val relName = when (rel.kind) {
+                0 -> "Perla Dorada"
+                1 -> "Reliquia Atlante"
+                else -> "Núcleo Abisal"
+            }
+            if (dist <= radarRange * 1.4f) {
+                radarBlips.add(RadarBlip((dx / radarRange).coerceIn(-0.92f, 0.92f), (dy / radarRange).coerceIn(-0.92f, 0.92f), "RELIC", relName))
+            }
+            worldMapBlips.add(
+                WorldMapBlip(
+                    xRatio = (wrapX(rel.x) / GameCatalog.WORLD_WIDTH).coerceIn(0f, 1f),
+                    yRatio = ((rel.y - GameCatalog.SKY_MIN_Y) / ySpan).coerceIn(0f, 1f),
+                    kind = "RELIC",
+                    name = relName
+                )
+            )
+        }
         // Nearby food/prey (emerald green)
         var preyAdded = 0
         for (f in fauna) {
