@@ -1,6 +1,7 @@
 package com.example.data
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -86,7 +87,7 @@ class SharkRepository(private val db: SharkDatabase) {
             val seeds = listOf(
                 makeSeedAccount(
                     "SharkDev", "admin2026", "CREADOR", 250000, 2500, 65, 3200, 2650,
-                    "cyber", allSharkIds, "ONLINE"
+                    "cyber", allSharkIds, "OFFLINE"
                 ),
                 makeSeedAccount(
                     "SharkOnline", "SharkOnline2", "JUGADOR", 18500, 350, 24, 2450, 1280,
@@ -191,10 +192,25 @@ class SharkRepository(private val db: SharkDatabase) {
             )
         }
 
-        // Ensure Creator account always has golden @Creador tag
+        // Ensure Creator account has golden @Creador tag and never fakes ONLINE before Google sign-in
         accountDao.findByUsername("SharkDev")?.let { creator ->
-            if (creator.customTag.isBlank() || creator.customTag.equals("SharkDev", ignoreCase = true)) {
-                accountDao.update(creator.copy(customTag = "Creador"))
+            val fixedTag = if (creator.customTag.isBlank() || creator.customTag.equals("SharkDev", ignoreCase = true)) {
+                "Creador"
+            } else creator.customTag
+            if (fixedTag != creator.customTag || creator.status == "ONLINE") {
+                accountDao.update(creator.copy(customTag = fixedTag, status = "OFFLINE"))
+            }
+        }
+        // Migrate stale bare "SharkDev" friend entries on non-Creator local accounts to pending confirmation
+        allAccounts.first().filter {
+            !it.username.startsWith("g_") && !it.role.equals("CREADOR", ignoreCase = true)
+        }.forEach { localAcc ->
+            val tokens = localAcc.friendsCsv.split(",").map { it.trim() }.filter { it.isNotBlank() }
+            if (tokens.any { it.equals("SharkDev", ignoreCase = true) }) {
+                val migrated = tokens.map { tok ->
+                    if (tok.equals("SharkDev", ignoreCase = true)) "pending:SharkDev" else tok
+                }.distinct().joinToString(",")
+                accountDao.update(localAcc.copy(friendsCsv = migrated))
             }
         }
 
@@ -206,7 +222,7 @@ class SharkRepository(private val db: SharkDatabase) {
                     GameRoomEntity(name = "Duelo Ranked 1v1", region = "LATAM-Sur", biomeId = "ocean", mode = "RANKED", maxPlayers = 2, currentPlayers = 0, hostName = "LaReinaDelMar"),
                     GameRoomEntity(name = "Caos Volcánico", region = "NA-Este", biomeId = "volcano", mode = "MULTIPLAYER", maxPlayers = 24, currentPlayers = 0, hostName = "ShadowJaws"),
                     GameRoomEntity(name = "Expedición Polo Norte (BOTS)", region = "ASIA-Norte", biomeId = "arctic", mode = "SINGLE_PLAYER", maxPlayers = 8, currentPlayers = 5, hostName = "Marina_22"),
-                    GameRoomEntity(name = "Sala Privada VIP", region = "OCEANIA-Pro", biomeId = "islands", mode = "MULTIPLAYER", maxPlayers = 12, currentPlayers = 0, isPrivate = true, roomCode = "SHK-777", hostName = "SharkDev")
+                    GameRoomEntity(name = "Islas Tropicales Abierta", region = "OCEANIA-Pro", biomeId = "islands", mode = "MULTIPLAYER", maxPlayers = 12, currentPlayers = 0, isPrivate = false, roomCode = "", hostName = "SharkDev")
                 )
             )
         }
@@ -304,10 +320,12 @@ class SharkRepository(private val db: SharkDatabase) {
                         kills = max(existing.kills, cloudProfile.kills.toInt()),
                         bossKills = max(existing.bossKills, cloudProfile.bossKills.toInt()),
                         unlockedSharksCsv = sharksSet.joinToString(",").ifBlank { allSharkIds },
+                        selectedSharkId = cloudProfile.selectedSharkId.ifBlank { existing.selectedSharkId },
                         streakDay = max(existing.streakDay, cloudProfile.streakDay.toInt()),
                         lastStreakClaimAt = max(existing.lastStreakClaimAt, cloudProfile.lastStreakClaimAt),
                         bannerUnlocked = existing.bannerUnlocked || cloudProfile.bannerUnlocked,
                         bannerBase64 = cloudProfile.bannerBase64.ifBlank { existing.bannerBase64 },
+                        country = cloudProfile.country.ifBlank { existing.country },
                         maskedEmail = cloudProfile.maskedEmail.ifBlank { existing.maskedEmail },
                         selectedRankTitleId = cloudProfile.selectedRankTitleId.ifBlank { existing.selectedRankTitleId },
                         friendsCsv = (existing.friendsCsv.split(",") + cloudProfile.friendsCsv.split(","))
@@ -356,6 +374,11 @@ class SharkRepository(private val db: SharkDatabase) {
                     streakDay = cloudProfile?.streakDay?.toInt() ?: 0,
                     lastStreakClaimAt = cloudProfile?.lastStreakClaimAt ?: 0L,
                     bannerUnlocked = cloudProfile?.bannerUnlocked ?: false,
+                    bannerBase64 = cloudProfile?.bannerBase64.orEmpty(),
+                    country = cloudProfile?.country.orEmpty(),
+                    maskedEmail = cloudProfile?.maskedEmail.orEmpty(),
+                    selectedRankTitleId = cloudProfile?.selectedRankTitleId.orEmpty(),
+                    friendsCsv = cloudProfile?.friendsCsv.orEmpty(),
                     status = "ONLINE",
                     lastSeenAt = System.currentTimeMillis()
                 )
@@ -452,6 +475,7 @@ class SharkRepository(private val db: SharkDatabase) {
                 bannerBase64 = cloudProfile?.bannerBase64 ?: "",
                 maskedEmail = cloudProfile?.maskedEmail ?: "",
                 country = cloudProfile?.country ?: "",
+                selectedRankTitleId = cloudProfile?.selectedRankTitleId ?: "",
                 friendsCsv = cloudProfile?.friendsCsv ?: "",
                 isBanned = cloudProfile?.isBanned ?: false,
                 isKicked = cloudProfile?.isKicked ?: false,
@@ -507,6 +531,36 @@ class SharkRepository(private val db: SharkDatabase) {
             accountDao.update(acc.copy(friendsCsv = current.joinToString(",")))
             ActionResult.Success("¡$friendName agregado a tus amigos!")
         }
+    }
+
+    suspend fun setLocalPendingFriend(accountId: Int, friendKey: String, friendName: String): ActionResult {
+        val acc = accountDao.findById(accountId) ?: return ActionResult.Error("Cuenta no encontrada.")
+        val cleanKey = friendKey.trim().replace(",", "").removePrefix("pending:")
+        if (cleanKey.isBlank()) return ActionResult.Error("Jugador inválido.")
+        val current = acc.friendsCsv.split(",").map { it.trim() }.filter { it.isNotBlank() }.toMutableList()
+        if (current.any { it.equals(cleanKey, ignoreCase = true) }) {
+            return ActionResult.Success("$friendName ya está en tu lista de amigos.")
+        }
+        val pendingEntry = "pending:$cleanKey"
+        return if (current.any { it.equals(pendingEntry, ignoreCase = true) }) {
+            ActionResult.Success("Solicitud pendiente a $friendName · Espera confirmación.")
+        } else {
+            current.add(pendingEntry)
+            accountDao.update(acc.copy(friendsCsv = current.joinToString(",")))
+            ActionResult.Success("Solicitud enviada a $friendName · Espera confirmación (No amigos).")
+        }
+    }
+
+    suspend fun removeLocalFriendEntry(accountId: Int, friendKey: String, friendName: String): ActionResult {
+        val acc = accountDao.findById(accountId) ?: return ActionResult.Error("Cuenta no encontrada.")
+        val cleanKey = friendKey.trim().replace(",", "").removePrefix("pending:")
+        if (cleanKey.isBlank()) return ActionResult.Error("Jugador inválido.")
+        val current = acc.friendsCsv.split(",").map { it.trim() }.filter { it.isNotBlank() }
+        val updated = current.filterNot {
+            it.equals(cleanKey, ignoreCase = true) || it.equals("pending:$cleanKey", ignoreCase = true)
+        }
+        accountDao.update(acc.copy(friendsCsv = updated.joinToString(",")))
+        return ActionResult.Success("Solicitud cancelada / $friendName eliminado.")
     }
 
     suspend fun claimDailyStreak(accountId: Int): ActionResult {
@@ -817,31 +871,120 @@ class SharkRepository(private val db: SharkDatabase) {
         bossKills: Int,
         mmrDelta: Int,
         won: Boolean,
-        consumedBoosters: List<String>
+        consumedBoosters: List<String>,
+        barrelsBroken: Int = 0,
+        cavesLooted: Int = 0,
+        newDiscoveries: Set<String> = emptySet()
     ) {
         val acc = accountDao.findById(accountId) ?: return
         val boosterMap = GameCatalog.parseBoosters(acc.activeBoostersCsv).toMutableMap()
         val coinMult = if (boosterMap["double_coins"] != null && consumedBoosters.contains("double_coins")) 2 else 1
         val xpMult = if (boosterMap["double_xp"] != null && consumedBoosters.contains("double_xp")) 2 else 1
+        val mut = com.example.game.OceanEvolutionCatalog.mutationById(acc.selectedMutationId)
+        val mutCoinBonus = if (mut.coinBonusPct > 0) (coinsEarned * mut.coinBonusPct) / 100 else 0
+        val mutXpBonus = if (mut.xpBonusPct > 0) (xpEarned * mut.xpBonusPct) / 100 else 0
         consumedBoosters.forEach { key ->
             val left = (boosterMap[key] ?: 0) - 1
             if (left > 0) boosterMap[key] = left else boosterMap.remove(key)
         }
-        val (newLevel, newXp) = applyXp(acc.level, acc.xp, xpEarned * xpMult)
+        val mergedDiscoveries = com.example.game.OceanEvolutionCatalog.parseCsv(acc.oceanDiscoveriesCsv).toMutableSet()
+        val newlyUnlocked = newDiscoveries.filter { mergedDiscoveries.add(it) }
+        val discCoins = newlyUnlocked.sumOf { com.example.game.OceanEvolutionCatalog.discoveryById(it)?.rewardCoins ?: 0 }
+        val discGems = newlyUnlocked.sumOf { com.example.game.OceanEvolutionCatalog.discoveryById(it)?.rewardGems ?: 0 }
+
+        val (newLevel, newXp) = applyXp(acc.level, acc.xp, xpEarned * xpMult + mutXpBonus)
         val levelBonus = if (newLevel > acc.level) (newLevel - acc.level) * 100 else 0
         accountDao.update(
             acc.copy(
-                coins = acc.coins + coinsEarned * coinMult + levelBonus,
-                gems = acc.gems + gemsEarned,
+                coins = acc.coins + coinsEarned * coinMult + mutCoinBonus + levelBonus + discCoins,
+                gems = acc.gems + gemsEarned + discGems,
                 level = newLevel,
                 xp = newXp,
                 rankedMmr = (acc.rankedMmr + mmrDelta).coerceAtLeast(0),
                 wins = acc.wins + if (won) 1 else 0,
                 kills = acc.kills + kills,
                 bossKills = acc.bossKills + bossKills,
-                activeBoostersCsv = GameCatalog.serializeBoosters(boosterMap)
+                activeBoostersCsv = GameCatalog.serializeBoosters(boosterMap),
+                barrelsBroken = acc.barrelsBroken + barrelsBroken,
+                cavesLooted = acc.cavesLooted + cavesLooted,
+                oceanDiscoveriesCsv = com.example.game.OceanEvolutionCatalog.serializeCsv(mergedDiscoveries)
             )
         )
+    }
+
+    suspend fun unlockOrSelectMutation(accountId: Int, mutationId: String, useGems: Boolean): ActionResult {
+        val acc = accountDao.findById(accountId) ?: return ActionResult.Error("Cuenta no encontrada.")
+        val spec = com.example.game.OceanEvolutionCatalog.mutationById(mutationId)
+        val unlocked = com.example.game.OceanEvolutionCatalog.parseCsv(acc.unlockedMutationsCsv).toMutableSet()
+        if (spec.id == "none" || unlocked.contains(spec.id)) {
+            accountDao.update(acc.copy(selectedMutationId = spec.id))
+            return ActionResult.Success("Mutación equipada: ${spec.nameEs}")
+        }
+        if (spec.id == "mut_ancient_rune") {
+            val hasMeg = com.example.game.OceanEvolutionCatalog.parseCsv(acc.unlockedSharksCsv).contains(com.example.game.OceanEvolutionCatalog.ANCIENT_MEGALODON_ID)
+            if (!hasMeg) {
+                return ActionResult.Error("Desbloquea al Megalodón Antiguo para activar sus Runas.")
+            }
+            unlocked.add(spec.id)
+            accountDao.update(
+                acc.copy(
+                    selectedMutationId = spec.id,
+                    unlockedMutationsCsv = com.example.game.OceanEvolutionCatalog.serializeCsv(unlocked)
+                )
+            )
+            return ActionResult.Success("¡Mutación mítica equipada: ${spec.nameEs}!")
+        }
+        val canAfford = if (useGems && spec.priceGems > 0) acc.gems >= spec.priceGems else acc.coins >= spec.priceCoins
+        if (!canAfford) {
+            return ActionResult.Error(if (useGems) "Gemas insuficientes para esta mutación." else "Monedas insuficientes para esta mutación.")
+        }
+        val newCoins = if (useGems && spec.priceGems > 0) acc.coins else acc.coins - spec.priceCoins
+        val newGems = if (useGems && spec.priceGems > 0) acc.gems - spec.priceGems else acc.gems
+        unlocked.add(spec.id)
+        accountDao.update(
+            acc.copy(
+                coins = newCoins,
+                gems = newGems,
+                selectedMutationId = spec.id,
+                unlockedMutationsCsv = com.example.game.OceanEvolutionCatalog.serializeCsv(unlocked)
+            )
+        )
+        return ActionResult.Success("¡Mutación desbloqueada y equipada: ${spec.nameEs}!")
+    }
+
+    suspend fun claimAncientMegalodon(accountId: Int): ActionResult {
+        val acc = accountDao.findById(accountId) ?: return ActionResult.Error("Cuenta no encontrada.")
+        val state = com.example.game.OceanEvolutionCatalog.ancientMegalodonState(acc)
+        if (state.isUnlocked) {
+            accountDao.update(
+                acc.copy(
+                    selectedSharkId = com.example.game.OceanEvolutionCatalog.ANCIENT_MEGALODON_ID,
+                    ancientMegalodonBadge = true
+                )
+            )
+            return ActionResult.Success("¡Megalodón Antiguo equipado!")
+        }
+        if (!state.allGoalsMet) {
+            return ActionResult.Error("Completa todos los desafíos oceánicos para desbloquearlo.")
+        }
+        val sharks = com.example.game.OceanEvolutionCatalog.parseCsv(acc.unlockedSharksCsv).toMutableSet()
+        sharks.add(com.example.game.OceanEvolutionCatalog.ANCIENT_MEGALODON_ID)
+        val muts = com.example.game.OceanEvolutionCatalog.parseCsv(acc.unlockedMutationsCsv).toMutableSet()
+        muts.add("mut_ancient_rune")
+        val upgs = GameCatalog.parseUpgrades(acc.sharkUpgradesCsv).toMutableMap()
+        upgs.putIfAbsent(com.example.game.OceanEvolutionCatalog.ANCIENT_MEGALODON_ID, Triple(1, 1, 1))
+        accountDao.update(
+            acc.copy(
+                unlockedSharksCsv = com.example.game.OceanEvolutionCatalog.serializeCsv(sharks),
+                sharkUpgradesCsv = GameCatalog.serializeUpgrades(upgs),
+                selectedSharkId = com.example.game.OceanEvolutionCatalog.ANCIENT_MEGALODON_ID,
+                unlockedMutationsCsv = com.example.game.OceanEvolutionCatalog.serializeCsv(muts),
+                selectedMutationId = "mut_ancient_rune",
+                ancientMegalodonBadge = true,
+                gems = acc.gems + 15
+            )
+        )
+        return ActionResult.Success("¡MEGALODÓN ANTIGUO DESBLOQUEADO! +Insignia Legendaria +15 Gemas")
     }
 
     private fun applyXp(level: Int, currentXp: Int, added: Int): Pair<Int, Int> {

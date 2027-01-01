@@ -131,6 +131,7 @@ fun ShopScreen(
     onEquipShark: (String) -> Unit,
     onUpgradeShark: (String, String) -> Unit,
     onBuyCosmetic: (ShopCosmetic, Boolean) -> Unit,
+    onOpenLab: () -> Unit = {},
     onBack: () -> Unit
 ) {
     BackHandler { onBack() }
@@ -1006,7 +1007,14 @@ fun ShopScreen(
 
                         // Radiant Golden COMPRAR CTA (real purchase when locked!)
                         if (!isUnlocked) {
-                            if (isCreatorBoss) {
+                            if (selectedShark.challengeOnly) {
+                                GoldenBuyCta(
+                                    label = if (lang == "EN") "LAB CHALLENGE" else "DESAFÍO LAB",
+                                    priceText = "🔱 ${if (lang == "EN") "OPEN LAB" else "IR AL LAB"}",
+                                    testTag = "btn_open_lab_challenge",
+                                    onClick = onOpenLab
+                                )
+                            } else if (isCreatorBoss) {
                                 GoldenBuyCta(
                                     label = if (lang == "EN") "CLAIM BOSS" else "OBTENER BOSS",
                                     priceText = if (lang == "EN") "FREE STAFF" else "GRATIS STAFF",

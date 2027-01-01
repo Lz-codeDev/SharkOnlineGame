@@ -151,20 +151,41 @@ private fun flagForCountry(country: String): String {
     return COUNTRY_OPTIONS.firstOrNull { it.first.equals(clean, ignoreCase = true) }?.second ?: "🌍"
 }
 
-private fun encodeBannerThumbnailBase64(context: Context, uri: Uri): String {
+private fun encodeBannerThumbnailFromFile(file: File): String {
     return runCatching {
+        if (!file.exists()) return ""
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-        var sample = 1
-        while (bounds.outWidth / sample > 1080 || bounds.outHeight / sample > 640) {
-            sample *= 2
-        }
-        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-        val raw = context.contentResolver.openInputStream(uri)?.use {
-            BitmapFactory.decodeStream(it, null, opts)
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        val raw: Bitmap = if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+            var sample = 1
+            while (bounds.outWidth / sample > 1080 || bounds.outHeight / sample > 640) {
+                sample *= 2
+            }
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            BitmapFactory.decodeFile(file.absolutePath, opts)
+        } else {
+            null
+        } ?: if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            runCatching {
+                val src = ImageDecoder.createSource(file)
+                ImageDecoder.decodeBitmap(src) { decoder, info, _ ->
+                    val w = info.size.width.coerceAtLeast(1)
+                    val h = info.size.height.coerceAtLeast(1)
+                    val ratio = minOf(640f / w, 320f / h, 1f)
+                    decoder.setTargetSize(
+                        (w * ratio).toInt().coerceAtLeast(1),
+                        (h * ratio).toInt().coerceAtLeast(1)
+                    )
+                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                }
+            }.getOrNull()
+        } else {
+            null
         } ?: return ""
-        val targetSizes = listOf(480 to 192, 384 to 154, 320 to 128, 260 to 104)
+
+        val targetSizes = listOf(480 to 192, 384 to 154, 320 to 128, 260 to 104, 200 to 80, 160 to 64)
         var bestBytes: ByteArray? = null
+        var smallestBytes: ByteArray? = null
         for ((maxW, maxH) in targetSizes) {
             val ratio = minOf(
                 maxW.toFloat() / raw.width.coerceAtLeast(1),
@@ -180,11 +201,14 @@ private fun encodeBannerThumbnailBase64(context: Context, uri: Uri): String {
                 )
             } else raw
             var quality = 78
-            while (quality >= 24) {
+            while (quality >= 18) {
                 val out = ByteArrayOutputStream()
                 scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
                 val bytes = out.toByteArray()
-                if (bytes.size <= 95_000) {
+                if (smallestBytes == null || bytes.size < smallestBytes.size) {
+                    smallestBytes = bytes
+                }
+                if (bytes.size <= 98_000) {
                     bestBytes = bytes
                     break
                 }
@@ -194,7 +218,8 @@ private fun encodeBannerThumbnailBase64(context: Context, uri: Uri): String {
             if (bestBytes != null) break
         }
         raw.recycle()
-        bestBytes?.let { Base64.encodeToString(it, Base64.NO_WRAP) }.orEmpty()
+        val chosen = bestBytes ?: smallestBytes?.takeIf { it.size <= 102_000 }
+        chosen?.let { Base64.encodeToString(it, Base64.NO_WRAP) }.orEmpty()
     }.getOrDefault("")
 }
 
@@ -204,6 +229,7 @@ fun ProfileModal(
     lang: String,
     connectedEmail: String? = null,
     feedbackMessage: String? = null,
+    offlineNotice: String? = null,
     isReadOnly: Boolean = false,
     isFriend: Boolean = false,
     friendStatus: FriendRelationStatus = if (isFriend) FriendRelationStatus.ACCEPTED else FriendRelationStatus.NONE,
@@ -244,7 +270,7 @@ fun ProfileModal(
         if (uri != null) {
             val savedPath = copyBannerToInternalStorage(context, uri, account.id)
             if (!savedPath.isNullOrBlank()) {
-                val base64Thumb = encodeBannerThumbnailBase64(context, uri)
+                val base64Thumb = encodeBannerThumbnailFromFile(File(savedPath))
                 onSaveBanner(savedPath, base64Thumb)
             }
         }
@@ -254,10 +280,11 @@ fun ProfileModal(
         account.bannerUri.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }
     }
     val cloudBannerBitmap = remember(account.bannerBase64) {
-        if (account.bannerBase64.isNotBlank()) {
+        val rawB64 = account.bannerBase64.substringAfter("base64,").trim()
+        if (rawB64.isNotBlank()) {
             runCatching {
-                val decoded = runCatching { Base64.decode(account.bannerBase64, Base64.NO_WRAP) }
-                    .getOrElse { Base64.decode(account.bannerBase64, Base64.DEFAULT) }
+                val decoded = runCatching { Base64.decode(rawB64, Base64.NO_WRAP) }
+                    .getOrElse { Base64.decode(rawB64, Base64.DEFAULT) }
                 BitmapFactory.decodeByteArray(decoded, 0, decoded.size)?.asImageBitmap()
             }.getOrNull()
         } else null
@@ -294,7 +321,7 @@ fun ProfileModal(
             .fillMaxSize()
             .background(Color(0xC8010A15))
             .clickable { onDismiss() }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 14.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center
     ) {
         Box(
@@ -389,8 +416,8 @@ fun ProfileModal(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp)
             ) {
                 // Top row: Creator welcome badge (left) + Banner Action Pill (right)
                 Row(
@@ -473,12 +500,32 @@ fun ProfileModal(
                         }
                     }
                 }
+                if (!offlineNotice.isNullOrBlank()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xCC3B2200))
+                            .border(1.dp, SharkGold.copy(alpha = 0.85f), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = offlineNotice,
+                            color = Color(0xFFFFE082),
+                            fontFamily = SharkHeadingFont,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
                 if (!feedbackMessage.isNullOrBlank()) {
                     Text(
                         text = feedbackMessage,
                         color = SharkGold,
                         fontFamily = SharkHeadingFont,
-                        fontSize = 11.sp,
+                        fontSize = 10.5.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -496,7 +543,7 @@ fun ProfileModal(
                         // Golden Double-Ring Circular Shark Avatar with SMOOTH REALISTIC FLAMES & CROWN
                         Box(
                             contentAlignment = Alignment.Center,
-                            modifier = Modifier.size(if (hasFlames) 132.dp else 94.dp)
+                            modifier = Modifier.size(if (hasFlames) 110.dp else 86.dp)
                         ) {
                             ProfileFlameAvatarRing(
                                 isCreator = isCreator,
@@ -506,8 +553,8 @@ fun ProfileModal(
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .padding(top = if (isCreator) 10.dp else 0.dp)
-                                    .size(90.dp)
+                                    .padding(top = if (isCreator) 8.dp else 0.dp)
+                                    .size(if (hasFlames) 76.dp else 78.dp)
                                     .shadow(
                                         elevation = 16.dp,
                                         shape = CircleShape,
@@ -561,8 +608,20 @@ fun ProfileModal(
                             }
                         }
 
-                        // Name + Verified badge + @handle + subtitle
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        // Name + Verified badge + @handle + subtitle (subtle scrim over custom banner)
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .then(
+                                    if (hasCustomBanner) {
+                                        Modifier
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(Color(0x99020D1A))
+                                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                                    } else Modifier
+                                )
+                        ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -711,12 +770,21 @@ fun ProfileModal(
                                 .size(48.dp)
                                 .testTag("profile_close_btn")
                         ) {
-                            Icon(
-                                Icons.Rounded.Close,
-                                contentDescription = if (lang == "EN") "Close profile" else "Cerrar perfil",
-                                tint = Color(0xFFBFE6FF),
-                                modifier = Modifier.size(22.dp)
-                            )
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xCC06223C))
+                                    .border(1.dp, SharkCyan.copy(alpha = 0.7f), CircleShape)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Close,
+                                    contentDescription = if (lang == "EN") "Close profile" else "Cerrar perfil",
+                                    tint = Color(0xFFDFF4FF),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -760,6 +828,26 @@ fun ProfileModal(
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Bold
                                 )
+                            }
+                            if (account.ancientMegalodonBadge) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(Color(0xDD04283D))
+                                        .border(1.4.dp, Color(0xFF00E5FF), RoundedCornerShape(14.dp))
+                                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                                        .testTag("profile_ancient_megalodon_badge")
+                                ) {
+                                    Text(
+                                        text = if (lang == "EN") "🔱 Ancient Megalodon" else "🔱 Megalodón Antiguo",
+                                        color = Color(0xFFFFD54F),
+                                        fontFamily = SharkHeadingFont,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                             }
                         }
 
@@ -919,7 +1007,7 @@ fun ProfileModal(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier
                             .weight(1.24f)
-                            .height(64.dp)
+                            .height(54.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .background(
                                 Brush.horizontalGradient(
@@ -1283,7 +1371,7 @@ private fun ProfileStatTile(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         modifier = modifier
-            .height(64.dp)
+            .height(54.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(
                 Brush.horizontalGradient(

@@ -27,6 +27,7 @@ class GameWorldState(
     val matchType: String = "DEATHMATCH"
 ) {
     val sharkSpec: SharkSpec = GameCatalog.sharkById(account.selectedSharkId)
+    val mutationSpec: MutationSpec = OceanEvolutionCatalog.mutationById(account.selectedMutationId)
     val lockedBiome = GameCatalog.biomes.find { it.id == startBiomeId } ?: GameCatalog.biomes.first()
     private val upgrades = GameCatalog.parseUpgrades(account.sharkUpgradesCsv)[sharkSpec.id] ?: Triple(1, 1, 1)
     private val boosterMap = GameCatalog.parseBoosters(account.activeBoostersCsv)
@@ -35,9 +36,10 @@ class GameWorldState(
     val hasDoubleXp = (boosterMap["double_xp"] ?: 0) > 0
     val startShieldUsed = (boosterMap["start_shield"] ?: 0) > 0
 
-    val damageStat: Float = sharkSpec.baseDamage * (1f + (upgrades.first - 1) * 0.16f)
-    val maxHp: Float = sharkSpec.baseHealth * (1f + (upgrades.second - 1) * 0.18f)
-    val maxSpeed: Float = (sharkSpec.baseSpeed * 7.2f + 160f) * (1f + (upgrades.third - 1) * 0.08f)
+    val damageStat: Float = sharkSpec.baseDamage * (1f + (upgrades.first - 1) * 0.16f + mutationSpec.damageBonusPct / 100f)
+    val maxHp: Float = sharkSpec.baseHealth * (1f + (upgrades.second - 1) * 0.18f + mutationSpec.hpBonusPct / 100f)
+    val maxSpeed: Float = (sharkSpec.baseSpeed * 7.2f + 160f) * (1f + (upgrades.third - 1) * 0.08f + mutationSpec.speedBonusPct / 100f)
+    val oceanEnv = OceanEnvironmentEngine(GameCatalog.WORLD_WIDTH, GameCatalog.WORLD_HEIGHT, GameCatalog.SURFACE_Y)
 
     // Player physics
     var playerX: Float = (GameCatalog.biomes.find { it.id == startBiomeId }?.startX ?: 1600f) + 600f
@@ -45,6 +47,7 @@ class GameWorldState(
     var vx: Float = 120f
     var vy: Float = 0f
     var playerAngle: Float = 0f
+    var playerTurnRate: Float = 0f
     var hp: Float = maxHp
     var swimPhase: Float = 0f
     var biteTimer: Float = 0f
@@ -108,6 +111,11 @@ class GameWorldState(
         populateFauna()
         populateRivals()
         populateBosses()
+        oceanEnv.seedForBounds(lockedBiome.startX + 800f, isSingleBiome = true)
+        if (sharkSpec.isAncientMegalodon) {
+            oceanEnv.triggerMegalodonEntrance()
+            sound.playRoar()
+        }
         sound.setBiome(startBiomeId)
     }
 
@@ -902,6 +910,7 @@ class GameWorldState(
         }
 
         val speedMult = (if (dashTimer > 0f) 1.75f else 1f) * (if (staffConfig.flyMode) 1.45f else 1f) * sensitivity.coerceIn(0.6f, 1.8f)
+        val prevPlayerAngle = playerAngle
         if (inWater || staffConfig.flyMode) {
             val mag = hypot(joyX, joyY)
             if (mag > 0.08f) {
@@ -924,9 +933,46 @@ class GameWorldState(
             vy += 1280f * dt
             playerAngle = lerpAngle(playerAngle, atan2(vy, vx), dt * 6f)
         }
+        var dAng = playerAngle - prevPlayerAngle
+        while (dAng > PI.toFloat()) dAng -= (2f * PI.toFloat())
+        while (dAng < -PI.toFloat()) dAng += (2f * PI.toFloat())
+        val rawTurn = (dAng / dt.coerceAtLeast(0.008f)).coerceIn(-4f, 4f) / 3f
+        playerTurnRate += (rawTurn - playerTurnRate) * min(1f, dt * 10f)
 
         playerX = wrapX(playerX + vx * dt)
         playerY = (playerY + vy * dt).coerceIn(GameCatalog.SKY_MIN_Y, GameCatalog.WORLD_HEIGHT - 70f)
+
+        // Dynamic Ocean Evolution environment step (weather, day/night, currents, whirlpools, volcanoes, caves, barrels, jellyfish)
+        oceanEnv.step(
+            dt = dt,
+            time = worldTime,
+            playerX = playerX,
+            playerY = playerY,
+            playerBiting = biteTimer > 0f || dashTimer > 0f,
+            playerMutationId = mutationSpec.id,
+            onForcePlayer = { fx, fy ->
+                vx += fx * dt * 2.1f
+                vy += fy * dt * 2.1f
+            },
+            onDamagePlayer = { dmg, label ->
+                if (shieldTimer <= 0f && !staffConfig.godMode) {
+                    hp = (hp - dmg).coerceAtLeast(0f)
+                    if (label != "Lava") {
+                        spawnFloatText(playerX, playerY - 46f, "$label -${dmg.toInt()}", Color(0xFFEA80FC))
+                    }
+                    if (hp <= 0f && !isGameOver) {
+                        finishMatch(victory = false)
+                    }
+                }
+            },
+            onReward = { c, g, xp, label ->
+                coinsEarned += c
+                gemsEarned += g
+                xpEarned += xp
+                sound.playCoin()
+                spawnFloatText(playerX, playerY - 56f, label, Color(0xFFFFD54F))
+            }
+        )
 
         val currentSpeed = hypot(vx, vy)
         swimPhase += dt * (4.5f + currentSpeed * 0.022f)
@@ -1027,6 +1073,20 @@ class GameWorldState(
                     f.x = wrapX(f.x + dx / d * 240f * dt)
                     f.y += dy / d * 240f * dt
                 }
+            }
+            // Prey flee AI & organic schooling motion when shark approaches
+            if (f.kind == FaunaKind.FISH || f.kind == FaunaKind.TURTLE) {
+                val dx = signedWrapDx(playerX, f.x)
+                val dy = f.y - playerY
+                val d = hypot(dx, dy)
+                if (d < 230f && d > 12f) {
+                    val fleeSpeed = if (f.kind == FaunaKind.FISH) 175f else 92f
+                    f.vx += ((dx / d) * fleeSpeed - f.vx) * (dt * 3.8f).coerceAtMost(1f)
+                    f.vy += ((dy / d) * fleeSpeed * 0.65f - f.vy) * (dt * 3.8f).coerceAtMost(1f)
+                } else {
+                    f.vy *= (1f - dt * 2.2f).coerceAtLeast(0f)
+                }
+                f.y = (f.y + f.vy * dt).coerceIn(GameCatalog.SURFACE_Y + 45f, GameCatalog.WORLD_HEIGHT - 70f)
             }
             f.x = wrapX(f.x + f.vx * dt)
             if (f.kind == FaunaKind.DOLPHIN) {
@@ -1588,6 +1648,13 @@ class GameWorldState(
             playerXRatio = playerX / GameCatalog.WORLD_WIDTH,
             playerYRatio = ((playerY - GameCatalog.SKY_MIN_Y) / (GameCatalog.WORLD_HEIGHT - GameCatalog.SKY_MIN_Y)).coerceIn(0f, 1f),
             playerAngleRad = playerAngle,
+            weatherIcon = oceanEnv.weather.icon,
+            weatherLabel = oceanEnv.weather.labelEs,
+            timeIcon = oceanEnv.timeOfDay.icon,
+            timeLabel = oceanEnv.timeOfDay.labelEs,
+            activeEventBanner = oceanEnv.activeEventBanner,
+            barrelsBroken = oceanEnv.barrelsBrokenCount,
+            cavesLooted = oceanEnv.cavesLootedCount,
             killFeed = killFeed.toList(),
             radarBlips = radarBlips,
             isOnlineMode = isOnlineMode,

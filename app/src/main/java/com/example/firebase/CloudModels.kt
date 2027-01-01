@@ -18,6 +18,15 @@ fun maskEmail(email: String?): String {
     return "*".repeat(starCount) + visibleSuffix + domain
 }
 
+const val ONLINE_HEARTBEAT_STALE_MS: Long = 90_000L
+
+fun isCloudPresenceOnline(status: String, updatedAt: Timestamp?): Boolean {
+    if (!status.equals("ONLINE", ignoreCase = true)) return false
+    val lastMs = updatedAt?.toDate()?.time ?: return false
+    val ageMs = System.currentTimeMillis() - lastMs
+    return ageMs in -60_000L..ONLINE_HEARTBEAT_STALE_MS
+}
+
 @Keep
 @IgnoreExtraProperties
 data class CloudUserProfile(

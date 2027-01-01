@@ -38,7 +38,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 enum class AppScreen {
-    MENU, GAME, SHOP, CODES, MAPS, SERVERS, RANKED, CHAT, SETTINGS, CREATOR, AUTH
+    MENU, GAME, SHOP, CODES, MAPS, SERVERS, RANKED, CHAT, SETTINGS, CREATOR, AUTH, LAB
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -247,12 +247,24 @@ class SharkViewModel(
                 cloudUserMatch?.xp?.toInt() ?: 0,
                 localMatch?.xp ?: 0
             ),
-            coins = cloudUserMatch?.coins?.toInt()
-                ?: localMatch?.coins
-                ?: account.coins,
-            gems = cloudUserMatch?.gems?.toInt()
-                ?: localMatch?.gems
-                ?: account.gems,
+            coins = if (isSameAccount && localMatch != null) {
+                localMatch.coins
+            } else {
+                maxOf(
+                    cloudUserMatch?.coins?.toInt() ?: 0,
+                    localMatch?.coins ?: 0,
+                    account.coins
+                )
+            },
+            gems = if (isSameAccount && localMatch != null) {
+                localMatch.gems
+            } else {
+                maxOf(
+                    cloudUserMatch?.gems?.toInt() ?: 0,
+                    localMatch?.gems ?: 0,
+                    account.gems
+                )
+            },
             wins = maxOf(
                 account.wins,
                 cloudUserMatch?.wins?.toInt() ?: 0,
@@ -277,6 +289,16 @@ class SharkViewModel(
                 cloudLbMatch?.rankedMmr?.toInt() ?: 0,
                 localMatch?.rankedMmr ?: 0
             ),
+            selectedSharkId = cloudUserMatch?.selectedSharkId?.takeIf { it.isNotBlank() }
+                ?: cloudLbMatch?.selectedSharkId?.takeIf { it.isNotBlank() }
+                ?: account.selectedSharkId.takeIf { it.isNotBlank() }
+                ?: localMatch?.selectedSharkId.orEmpty().ifBlank { "normal" },
+            status = when {
+                isSameAccount -> "ONLINE"
+                cloudUserMatch != null -> if (com.example.firebase.isCloudPresenceOnline(cloudUserMatch.status, cloudUserMatch.updatedAt)) "ONLINE" else "OFFLINE"
+                cloudLbMatch != null -> if (com.example.firebase.isCloudPresenceOnline(cloudLbMatch.status, cloudLbMatch.updatedAt)) "ONLINE" else "OFFLINE"
+                else -> "OFFLINE"
+            },
             selectedRankTitleId = cloudUserMatch?.selectedRankTitleId?.takeIf { it.isNotBlank() }
                 ?: cloudLbMatch?.selectedRankTitleId?.takeIf { it.isNotBlank() }
                 ?: localMatch?.selectedRankTitleId?.takeIf { it.isNotBlank() }
@@ -329,7 +351,7 @@ class SharkViewModel(
         val repo = cloudRepository
         val acc = currentAccount.value ?: return
         val uid = _firebaseUid.value
-        if (repo != null && !uid.isNullOrBlank() && !friendKey.startsWith("local:") && friendKey.length > 8) {
+        if (repo != null && !uid.isNullOrBlank() && !friendKey.startsWith("local:") && friendKey.length > 10) {
             viewModelScope.launch {
                 val res = repo.sendFriendRequest(friendKey, friendName, acc)
                 res.onSuccess { msg ->
@@ -343,8 +365,11 @@ class SharkViewModel(
                 }
             }
         } else {
-            // Fallback for offline/non-cloud accounts
-            toggleFriend(friendKey, friendName)
+            // Non-email or local fallback: mark strictly as PENDING confirmation ("No amigos")!
+            viewModelScope.launch {
+                val res = repository.setLocalPendingFriend(acc.id, friendKey, friendName)
+                applyResult(res, playSuccessSfx = true)
+            }
         }
     }
 
@@ -381,7 +406,11 @@ class SharkViewModel(
                 }
             }
         } else if (friendKey.isNotBlank()) {
-            toggleFriend(friendKey, friendKey)
+            val accId = _activeAccountId.value ?: return
+            viewModelScope.launch {
+                val res = repository.removeLocalFriendEntry(accId, friendKey, friendKey.removePrefix("pending:"))
+                applyResult(res, playSuccessSfx = false)
+            }
         }
     }
 
@@ -483,7 +512,17 @@ class SharkViewModel(
             try {
                 soundManager.startAmbientMusic()
             } catch (e: Exception) {
-                android.util.Log.w("Startup", "Ambient audio unavailable", e)
+                android.util.Log.w("Startup", "Music start failed: ${e.message}")
+            }
+        }
+        // Lightweight presence heartbeat so ONLINE/OFFLINE detection stays accurate
+        viewModelScope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(35_000L)
+                val repo = cloudRepository
+                if (repo != null && !_firebaseUid.value.isNullOrBlank()) {
+                    repo.updatePresence("ONLINE")
+                }
             }
         }
         viewModelScope.launch {
@@ -538,23 +577,29 @@ class SharkViewModel(
             // 2. Restore/sync full player profile from Google Cloud Firestore in background with timeout
             val repo = cloudRepository ?: return@launch
             try {
-                val cloudProfile = withTimeoutOrNull(8_000L) {
-                    repo.fetchUserProfile().getOrNull()
+                val fetchResult = withTimeoutOrNull(8_000L) {
+                    repo.fetchUserProfile()
                 }
-                val finalAccount = if (cloudProfile != null) {
-                    repository.linkOrRestoreGoogleAccount(
-                        firebaseUid = uid,
-                        googleDisplayName = user.displayName,
-                        isCreator = isCreator,
-                        cloudProfile = cloudProfile
-                    )
+                if (fetchResult != null && fetchResult.isSuccess) {
+                    val cloudProfile = fetchResult.getOrNull()
+                    val finalAccount = if (cloudProfile != null) {
+                        repository.linkOrRestoreGoogleAccount(
+                            firebaseUid = uid,
+                            googleDisplayName = user.displayName,
+                            isCreator = isCreator,
+                            cloudProfile = cloudProfile
+                        )
+                    } else {
+                        linkedLocal
+                    }
+                    _activeAccountId.value = finalAccount.id
+                    val region = com.example.data.GameCatalog.serverById(settings.value.activeServerId).name
+                    withTimeoutOrNull(8_000L) {
+                        repo.syncProfileAndLeaderboard(finalAccount, region)
+                    }
                 } else {
-                    linkedLocal
-                }
-                _activeAccountId.value = finalAccount.id
-                val region = com.example.data.GameCatalog.serverById(settings.value.activeServerId).name
-                withTimeoutOrNull(8_000L) {
-                    repo.syncProfileAndLeaderboard(finalAccount, region)
+                    // Do NOT overwrite Firestore with local fallback defaults when fetch failed/timed out
+                    android.util.Log.w("Auth", "Skipping cloud overwrite because fetchUserProfile did not succeed")
                 }
                 checkForGameUpdate()
             } catch (e: CancellationException) {
@@ -565,15 +610,28 @@ class SharkViewModel(
         }
     }
 
-    fun onCloudSignedOut() {
-        _firebaseUid.value = null
-        _firebaseEmail.value = null
+    fun setCloudPresence(status: String) {
+        val repo = cloudRepository ?: return
+        if (_firebaseUid.value.isNullOrBlank()) return
         viewModelScope.launch {
-            _activeAccountId.value = repository.getDefaultPlayerId()
+            repo.updatePresence(status)
         }
-        _statusIsError.value = false
-        _statusMsg.value = "Sesión cerrada. Elige una cuenta para volver a entrar."
-        _currentScreen.value = AppScreen.AUTH
+    }
+
+    fun onCloudSignedOut() {
+        val repo = cloudRepository
+        val hadUid = !_firebaseUid.value.isNullOrBlank()
+        viewModelScope.launch {
+            if (repo != null && hadUid) {
+                withTimeoutOrNull(2_000L) { repo.updatePresence("OFFLINE") }
+            }
+            _firebaseUid.value = null
+            _firebaseEmail.value = null
+            _activeAccountId.value = repository.getDefaultPlayerId()
+            _statusIsError.value = false
+            _statusMsg.value = "Sesión cerrada. Elige una cuenta para volver a entrar."
+            _currentScreen.value = AppScreen.AUTH
+        }
     }
 
     private val _availableUpdate = MutableStateFlow<com.example.firebase.CloudAppUpdate?>(null)
@@ -625,7 +683,19 @@ class SharkViewModel(
             val repo = cloudRepository
             if (fresh != null && repo != null && !_firebaseUid.value.isNullOrBlank()) {
                 val region = com.example.data.GameCatalog.serverById(settings.value.activeServerId).name
-                repo.syncProfileAndLeaderboard(fresh, region)
+                val syncRes = repo.syncProfileAndLeaderboard(fresh, region)
+                syncRes.onSuccess {
+                    if (fresh.bannerBase64.isNotBlank()) {
+                        _statusIsError.value = false
+                        _statusMsg.value = "¡Banner guardado permanentemente y visible para todos!"
+                    } else {
+                        _statusIsError.value = true
+                        _statusMsg.value = "Banner guardado solo local: no se pudo comprimir para la nube."
+                    }
+                }.onFailure { err ->
+                    _statusIsError.value = true
+                    _statusMsg.value = "Banner guardado local (error nube: ${err.localizedMessage ?: "reintenta"})."
+                }
             }
         }
     }
@@ -658,6 +728,9 @@ class SharkViewModel(
         soundManager.playClick()
         _statusMsg.value = null
         _statusIsError.value = false
+        if (screen == AppScreen.CREATOR || screen == AppScreen.MENU) {
+            syncCurrentProfileToCloud()
+        }
         _currentScreen.value = screen
     }
 
@@ -690,6 +763,7 @@ class SharkViewModel(
         matchType: String = "DEATHMATCH"
     ) {
         val host = currentAccount.value?.let { it.displayName.ifBlank { it.username } } ?: "SharkOnline"
+        val safeRoomCode = if (isPrivate) roomCode.trim().uppercase().ifBlank { "SHK-${(100..999).random()}" } else ""
         viewModelScope.launch {
             var createdCloudId = ""
             if (!_firebaseUid.value.isNullOrBlank() && cloudRepository != null) {
@@ -700,7 +774,7 @@ class SharkViewModel(
                     mode = mode,
                     maxPlayers = maxPlayers,
                     isPrivate = isPrivate,
-                    roomCode = roomCode,
+                    roomCode = safeRoomCode,
                     hostName = host,
                     matchType = matchType
                 ).getOrNull().orEmpty()
@@ -713,7 +787,7 @@ class SharkViewModel(
                     mode = mode,
                     maxPlayers = maxPlayers,
                     isPrivate = isPrivate,
-                    roomCode = roomCode,
+                    roomCode = safeRoomCode,
                     hostName = host,
                     matchType = matchType,
                     cloudRoomId = createdCloudId
@@ -979,13 +1053,40 @@ class SharkViewModel(
         }
     }
 
+    fun unlockOrSelectMutation(mutationId: String, useGems: Boolean = false) {
+        val accId = _activeAccountId.value ?: return
+        viewModelScope.launch {
+            val res = repository.unlockOrSelectMutation(accId, mutationId, useGems)
+            applyResult(res, playSuccessSfx = res is ActionResult.Success)
+            if (res is ActionResult.Success) syncCurrentProfileToCloud()
+        }
+    }
+
+    fun claimAncientMegalodon() {
+        val accId = _activeAccountId.value ?: return
+        viewModelScope.launch {
+            val res = repository.claimAncientMegalodon(accId)
+            applyResult(res, playSuccessSfx = res is ActionResult.Success)
+            if (res is ActionResult.Success) {
+                soundManager.playLevelUp()
+                syncCurrentProfileToCloud()
+            }
+        }
+    }
+
     fun finishMatch(
         coins: Int, gems: Int, xp: Int, kills: Int, bossKills: Int,
-        mmrDelta: Int, won: Boolean, consumed: List<String>
+        mmrDelta: Int, won: Boolean, consumed: List<String>,
+        barrelsBroken: Int = 0, cavesLooted: Int = 0, newDiscoveries: Set<String> = emptySet()
     ) {
         val accId = _activeAccountId.value ?: return
         viewModelScope.launch {
-            repository.awardMatchRewards(accId, coins, gems, xp, kills, bossKills, mmrDelta, won, consumed)
+            repository.awardMatchRewards(
+                accId, coins, gems, xp, kills, bossKills, mmrDelta, won, consumed,
+                barrelsBroken = barrelsBroken,
+                cavesLooted = cavesLooted,
+                newDiscoveries = newDiscoveries
+            )
             syncCurrentProfileToCloud()
         }
     }

@@ -163,7 +163,7 @@ service cloud.firestore {
                        request.auth.uid == userId &&
                        incoming().userId == request.auth.uid &&
                        incoming().keys().hasAll(['userId', 'displayName', 'role', 'coins', 'gems', 'level', 'xp', 'rankedMmr', 'wins', 'kills', 'selectedSharkId', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'displayName', 'role', 'customTag', 'maskedEmail', 'country', 'friendsCsv', 'bannerBase64', 'isBanned', 'isKicked', 'banReason', 'status', 'coins', 'gems', 'level', 'xp', 'rankedMmr', 'wins', 'kills', 'bossKills', 'selectedSharkId', 'selectedSkinId', 'selectedTrailId', 'selectedDecorId', 'unlockedSharksCsv', 'sharkUpgradesCsv', 'unlockedSkinsCsv', 'unlockedTrailsCsv', 'unlockedDecorsCsv', 'redeemedCodesCsv', 'streakDay', 'lastStreakClaimAt', 'bannerUnlocked', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'role', 'customTag', 'maskedEmail', 'country', 'selectedRankTitleId', 'friendsCsv', 'bannerBase64', 'isBanned', 'isKicked', 'banReason', 'status', 'coins', 'gems', 'level', 'xp', 'rankedMmr', 'wins', 'kills', 'bossKills', 'selectedSharkId', 'selectedSkinId', 'selectedTrailId', 'selectedDecorId', 'unlockedSharksCsv', 'sharkUpgradesCsv', 'unlockedSkinsCsv', 'unlockedTrailsCsv', 'unlockedDecorsCsv', 'redeemedCodesCsv', 'streakDay', 'lastStreakClaimAt', 'bannerUnlocked', 'createdAt', 'updatedAt']) &&
                        isValidUserProfile(incoming()) &&
                        (incoming().role == 'JUGADOR' || isCreatorEmail());
 
@@ -173,7 +173,7 @@ service cloud.firestore {
                        incoming().createdAt == existing().createdAt && (
                          (request.auth.uid == userId &&
                           (incoming().role == existing().role || isCreatorEmail()) &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'customTag', 'maskedEmail', 'country', 'friendsCsv', 'bannerBase64', 'status', 'coins', 'gems', 'level', 'xp', 'rankedMmr', 'wins', 'kills', 'bossKills', 'selectedSharkId', 'selectedSkinId', 'selectedTrailId', 'selectedDecorId', 'unlockedSharksCsv', 'sharkUpgradesCsv', 'unlockedSkinsCsv', 'unlockedTrailsCsv', 'unlockedDecorsCsv', 'redeemedCodesCsv', 'streakDay', 'lastStreakClaimAt', 'bannerUnlocked', 'updatedAt'])) ||
+                          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'customTag', 'maskedEmail', 'country', 'selectedRankTitleId', 'friendsCsv', 'bannerBase64', 'status', 'coins', 'gems', 'level', 'xp', 'rankedMmr', 'wins', 'kills', 'bossKills', 'selectedSharkId', 'selectedSkinId', 'selectedTrailId', 'selectedDecorId', 'unlockedSharksCsv', 'sharkUpgradesCsv', 'unlockedSkinsCsv', 'unlockedTrailsCsv', 'unlockedDecorsCsv', 'redeemedCodesCsv', 'streakDay', 'lastStreakClaimAt', 'bannerUnlocked', 'updatedAt'])) ||
                          (isCreatorEmail() &&
                           incoming().diff(existing()).affectedKeys().hasOnly(['role', 'customTag', 'coins', 'gems', 'level', 'isBanned', 'isKicked', 'banReason', 'status', 'updatedAt']))
                        );
@@ -192,7 +192,7 @@ service cloud.firestore {
                        request.auth.uid == userId &&
                        incoming().userId == request.auth.uid &&
                        incoming().keys().hasAll(['userId', 'displayName', 'role', 'level', 'rankedMmr', 'wins', 'kills', 'selectedSharkId', 'visibility', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'displayName', 'role', 'customTag', 'maskedEmail', 'country', 'bannerUnlocked', 'bannerBase64', 'bossKills', 'selectedSkinId', 'selectedTrailId', 'selectedDecorId', 'isBanned', 'banReason', 'status', 'level', 'rankedMmr', 'wins', 'kills', 'selectedSharkId', 'region', 'visibility', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'role', 'customTag', 'maskedEmail', 'country', 'selectedRankTitleId', 'bannerUnlocked', 'bannerBase64', 'bossKills', 'selectedSkinId', 'selectedTrailId', 'selectedDecorId', 'isBanned', 'banReason', 'status', 'level', 'rankedMmr', 'wins', 'kills', 'selectedSharkId', 'region', 'visibility', 'createdAt', 'updatedAt']) &&
                        isValidLeaderboardEntry(incoming()) &&
                        (incoming().role == 'JUGADOR' || isCreatorEmail());
 
@@ -202,7 +202,7 @@ service cloud.firestore {
                        incoming().createdAt == existing().createdAt && (
                          (request.auth.uid == userId &&
                           (incoming().role == existing().role || isCreatorEmail()) &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'customTag', 'maskedEmail', 'country', 'bannerUnlocked', 'bannerBase64', 'bossKills', 'selectedSkinId', 'selectedTrailId', 'selectedDecorId', 'status', 'level', 'rankedMmr', 'wins', 'kills', 'selectedSharkId', 'region', 'visibility', 'updatedAt'])) ||
+                          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'customTag', 'maskedEmail', 'country', 'selectedRankTitleId', 'bannerUnlocked', 'bannerBase64', 'bossKills', 'selectedSkinId', 'selectedTrailId', 'selectedDecorId', 'status', 'level', 'rankedMmr', 'wins', 'kills', 'selectedSharkId', 'region', 'visibility', 'updatedAt'])) ||
                          (isCreatorEmail() &&
                           incoming().diff(existing()).affectedKeys().hasOnly(['role', 'customTag', 'level', 'isBanned', 'banReason', 'status', 'updatedAt']))
                        );

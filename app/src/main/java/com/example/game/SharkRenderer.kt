@@ -41,7 +41,7 @@ fun sharkDrawableRes(sharkId: String): Int = when (sharkId) {
     "shadow_fin", "ghost", "god_hades", "megagod_void_emperor" -> R.drawable.spr_shark_ghost
     "hammerhead", "hammer_storm", "god_zeus" -> R.drawable.spr_shark_hammerhead
     "white", "white_alpha", "god_ares" -> R.drawable.spr_shark_white
-    "megalodon", "megalodon_abyss", "god_poseidon", "god_anubis", "megagod_leviathan" -> R.drawable.spr_shark_megalodon
+    "megalodon", "megalodon_abyss", "ancient_megalodon", "god_poseidon", "god_anubis", "megagod_leviathan" -> R.drawable.spr_shark_megalodon
     "lava", "lava_emperor", "god_kukulkan", "megagod_apocalypse" -> R.drawable.spr_shark_lava
     "golden", "god_ra", "megagod_phoenix" -> R.drawable.spr_shark_golden
     "hammer_purple_venom" -> R.drawable.spr_shark_venom_hammer
@@ -77,9 +77,25 @@ object SharkSpriteCache {
             "megagod_leviathan", "megagod_apocalypse", "megagod_void_emperor",
             "megagod_phoenix", "megagod_galaxy_titan",
             "hammer_purple_venom", "leviathan_crystal", "kraken_abyss_king",
-            "demon_hell_shark", "creator_boss_sovereign"
+            "demon_hell_shark", "ancient_megalodon", "creator_boss_sovereign"
         )
-        return ids.mapNotNull { id -> get(context, id)?.let { id to it } }.toMap()
+        val map = ids.mapNotNull { id -> get(context, id)?.let { id to it } }.toMap().toMutableMap()
+        val mutRes = listOf(
+            "mut_toxic" to R.drawable.spr_mut_toxic,
+            "mut_speed" to R.drawable.spr_mut_speed,
+            "mut_brutal" to R.drawable.spr_mut_brutal,
+            "mut_arctic" to R.drawable.spr_mut_arctic,
+            "mut_magma" to R.drawable.spr_mut_magma
+        )
+        mutRes.forEach { (key, resId) ->
+            cache[resId]?.let { map[key] = it } ?: runCatching {
+                BitmapFactory.decodeResource(context.resources, resId)?.asImageBitmap()?.also {
+                    cache[resId] = it
+                    map[key] = it
+                }
+            }
+        }
+        return map
     }
 }
 
@@ -332,10 +348,18 @@ object SharkRenderer {
         else -> null
     }
 
-    private fun nativeSkinFilter(skinId: String, stripeStyle: String, frozen: Boolean, venomized: Boolean): android.graphics.ColorFilter? {
+    private fun nativeSkinFilter(
+        skinId: String,
+        stripeStyle: String,
+        frozen: Boolean,
+        venomized: Boolean,
+        mutationId: String = "none"
+    ): android.graphics.ColorFilter? {
+        val mutMatrix = if (mutationId != "none") OceanEvolutionCatalog.mutationById(mutationId).tintMatrix else null
         return when {
             frozen -> android.graphics.PorterDuffColorFilter(Color(0x7080E5FF).toArgb(), android.graphics.PorterDuff.Mode.SRC_ATOP)
             venomized -> android.graphics.PorterDuffColorFilter(Color(0x66C63BFF).toArgb(), android.graphics.PorterDuff.Mode.SRC_ATOP)
+            mutMatrix != null -> android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix(mutMatrix))
             skinId == "neon_ocean" -> android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix(floatArrayOf(0.6f,0f,0f,0f,0f, 0f,1.15f,0f,0f,20f, 0f,0f,1.45f,0f,40f, 0f,0f,0f,1f,0f)))
             skinId == "crimson_war" -> android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix(floatArrayOf(1.45f,0f,0f,0f,35f, 0f,0.72f,0f,0f,0f, 0f,0f,0.72f,0f,0f, 0f,0f,0f,1f,0f)))
             skinId == "obsidian" -> android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix(floatArrayOf(0.75f,0f,0f,0f,18f, 0f,0.65f,0f,0f,0f, 0f,0f,1.25f,0f,30f, 0f,0f,0f,1f,0f)))
@@ -345,8 +369,8 @@ object SharkRenderer {
     }
 
     // Reusable mesh buffers so zero garbage allocations happen per frame!
-    private const val MESH_COLS = 16
-    private const val MESH_ROWS = 4
+    private const val MESH_COLS = 20
+    private const val MESH_ROWS = 6
     private val rigVerts = FloatArray((MESH_COLS + 1) * (MESH_ROWS + 1) * 2)
     private val rigPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
 
@@ -416,22 +440,42 @@ object SharkRenderer {
         shieldActive: Boolean = false,
         frozen: Boolean = false,
         venomized: Boolean = false,
-        ghostAlpha: Float = 1f
+        ghostAlpha: Float = 1f,
+        mutationId: String = "none",
+        turnVelocity: Float = 0f
     ) {
-        val bitmap = sprites[spec.id]
+        val mutSpriteKey = when (mutationId) {
+            "mut_toxic_spore" -> "mut_toxic"
+            "mut_reef_glow", "mut_storm_volt", "mut_prism_tide" -> "mut_speed"
+            "mut_coral_bloom", "mut_void_abyss", "mut_ancient_rune" -> "mut_brutal"
+            "mut_cryo_frost" -> "mut_arctic"
+            "mut_magma_vein", "mut_solar_gold" -> "mut_magma"
+            else -> null
+        }
+        val bitmap = mutSpriteKey?.let { sprites[it] } ?: sprites[spec.id]
         val baseAlpha = (if (spec.stripeStyle == "ghost") 0.88f else 1f) * ghostAlpha
-        val filter = skinColorFilter(skinId, spec.stripeStyle, frozen, venomized)
+        val mut = if (mutationId != "none") OceanEvolutionCatalog.mutationById(mutationId) else null
+        // Use natural art colors for the 5 exact mutated shark forms; apply clean tint matrix only for color variants.
+        val needsTintVariant = mutationId in setOf("mut_reef_glow", "mut_storm_volt", "mut_prism_tide", "mut_void_abyss", "mut_ancient_rune", "mut_solar_gold")
+        val filter = if (needsTintVariant && mut?.tintMatrix != null && !frozen && !venomized) {
+            ColorFilter.colorMatrix(ColorMatrix(mut.tintMatrix))
+        } else {
+            skinColorFilter(skinId, spec.stripeStyle, frozen, venomized)
+        }
         val effectiveDecor = if (decorId != "none") decorId else when (spec.stripeStyle) {
             "omega_solar" -> "horns"
             "omega_god" -> "halo"
             else -> "none"
         }
 
+        val clampedTurn = turnVelocity.coerceIn(-1.2f, 1.2f)
+        // Subtle living head pitch/nod even while cruising or idling
+        val headPitchDeg = sin(swimPhase * 0.85f) * 2.4f + clampedTurn * 5.8f - biteAmount * 3.5f
         withTransform({
             translate(center.x, center.y)
-            rotate(degrees = (angleRad * 180f / PI).toFloat(), pivot = Offset.Zero)
-            val biteStretchX = 1f + biteAmount * 0.12f
-            val biteSquashY = 1f + biteAmount * 0.06f
+            rotate(degrees = (angleRad * 180f / PI).toFloat() + headPitchDeg, pivot = Offset.Zero)
+            val biteStretchX = 1f + biteAmount * 0.11f
+            val biteSquashY = 1f + biteAmount * 0.05f
             scale(
                 scaleX = scale * biteStretchX,
                 scaleY = (if (flipY) -scale else scale) * biteSquashY,
@@ -527,6 +571,15 @@ object SharkRenderer {
                     else -> 9.8f
                 }
 
+                // Living jaw physics: continuous breathing + gentle snapping even while swimming/idling
+                val idleJawBreath = (sin(swimPhase * 0.72f) * 0.5f + 0.5f).let { it * it * 0.34f }
+                val idleJawSnap = (sin(swimPhase * 1.48f + 0.9f) * 0.5f + 0.5f).let {
+                    if (it > 0.78f) ((it - 0.78f) / 0.22f) * 0.22f else 0f
+                }
+                val effectiveJaw = maxOf(biteAmount, (idleJawBreath + idleJawSnap).coerceAtMost(0.45f))
+                val gillBreath = sin(swimPhase * 0.72f - 0.75f)
+                val headBob = sin(swimPhase * 0.92f + 0.35f) * (3.2f + biteAmount * 4.2f)
+
                 var vi = 0
                 for (row in 0..MESH_ROWS) {
                     val v = row.toFloat() / MESH_ROWS
@@ -534,26 +587,44 @@ object SharkRenderer {
                     for (col in 0..MESH_COLS) {
                         val u = col.toFloat() / MESH_COLS // 0 tail .. 1 snout
                         val inv = 1f - u
-                        // Smooth quadratic-exponential skeletal spine flexibility: tail whips, head stays steady!
-                        val flex = inv * inv * (0.45f + 0.55f * inv)
-                        val bodyBreath = 1f + sin(swimPhase * 0.85f) * 0.025f * sin(u * PI.toFloat())
-                        // Bite opens mouth slightly & lunges snout forward smoothly
-                        val jawStretch = if (u > 0.72f) biteAmount * ((u - 0.72f) / 0.28f) * 7.5f else 0f
-                        val jawSpread = if (u > 0.68f && v > 0.5f) biteAmount * ((u - 0.68f) / 0.32f) * 5.2f else 0f
-                        val spineWave = sin(swimPhase - u * 4.2f) * flex * waveAmp
+                        // Smooth carangiform spine wave: strong tail whip + gentle counter-motion at head
+                        val tailFlex = inv * inv * (0.45f + 0.55f * inv)
+                        val headFlex = if (u > 0.52f) ((u - 0.52f) / 0.48f) else 0f
+                        // Gill breathing expansion across chest/gills
+                        val gillZone = if (u in 0.46f..0.76f) sin(((u - 0.46f) / 0.30f) * PI.toFloat()) else 0f
+                        val bodyBreath = 1f + gillBreath * 0.042f * gillZone + sin(swimPhase * 0.85f) * 0.022f * sin(u * PI.toFloat())
+
+                        // Independent articulated UPPER snout lift & LOWER jaw drop around hinge u=0.58
+                        val upperJawMask = if (u > 0.62f && v <= 0.52f) {
+                            ((u - 0.62f) / 0.38f) * ((0.52f - v) / 0.52f).coerceIn(0f, 1f)
+                        } else 0f
+                        val lowerJawMask = if (u > 0.56f && v > 0.48f) {
+                            ((u - 0.56f) / 0.44f) * ((v - 0.48f) / 0.52f).coerceIn(0f, 1f)
+                        } else 0f
+                        val jawOpenPx = effectiveJaw * 16.5f
+                        val upperSnoutLift = -upperJawMask * jawOpenPx * 0.58f
+                        val lowerJawDrop = lowerJawMask * jawOpenPx * 1.05f
+                        val lowerJawRecoil = -lowerJawMask * effectiveJaw * 4.5f
+                        val snoutLunge = if (u > 0.70f) biteAmount * ((u - 0.70f) / 0.30f) * 8.5f else 0f
+
+                        // Spine bends naturally during turning + constant subtle head sway
+                        val turnBend = -clampedTurn * inv * inv * 19f
+                        val spineWave = sin(swimPhase - u * 4.2f) * tailFlex * waveAmp
+                        val headSway = headBob * headFlex * headFlex + clampedTurn * headFlex * 5.5f
                         val tentacleRipple = if (isKraken && u < 0.65f) {
                             sin(swimPhase * 1.55f - u * 5.4f + v * 4.0f) * (0.65f - u) * 10.5f
                         } else 0f
-                        val x = -halfW + u * drawW + jawStretch
-                        val y = centeredV * drawH * bodyBreath + spineWave + tentacleRipple + jawSpread
+                        val x = -halfW + u * drawW + snoutLunge + lowerJawRecoil
+                        val y = centeredV * drawH * bodyBreath + spineWave + headSway + turnBend + tentacleRipple + upperSnoutLift + lowerJawDrop
                         rigVerts[vi++] = x
                         rigVerts[vi++] = y
                     }
                 }
 
                 val customArt = spec.id in setOf("hammer_purple_venom", "leviathan_crystal", "kraken_abyss_king", "demon_hell_shark", "creator_boss_sovereign")
-                val effectiveFilter = if (customArt && !frozen && !venomized && skinId == "default") null
-                else nativeSkinFilter(skinId, spec.stripeStyle, frozen, venomized)
+                val effectiveMutId = if (needsTintVariant) mutationId else "none"
+                val effectiveFilter = if (customArt && !frozen && !venomized && skinId == "default" && effectiveMutId == "none") null
+                else nativeSkinFilter(skinId, spec.stripeStyle, frozen, venomized, effectiveMutId)
                 rigPaint.alpha = (baseAlpha * 255f).toInt().coerceIn(0, 255)
                 rigPaint.colorFilter = effectiveFilter
                 drawContext.canvas.nativeCanvas.drawBitmapMesh(
@@ -742,6 +813,15 @@ object SharkRenderer {
                     size = Size(60f, 11f),
                     style = Stroke(width = 1.4f)
                 )
+            }
+
+            // Ancient Megalodon Carved Scars & Crown Crest (when not using full-body mutated sprite)
+            if (spec.isAncientMegalodon && mutSpriteKey == null) {
+                val scarColor = Color(0xFF84FFFF).copy(alpha = 0.88f * baseAlpha)
+                drawLine(scarColor, Offset(18f, -14f), Offset(42f, 8f), strokeWidth = 2.8f, cap = StrokeCap.Round)
+                drawLine(scarColor, Offset(-14f, -18f), Offset(4f, 12f), strokeWidth = 2.4f, cap = StrokeCap.Round)
+                drawLine(Color(0xFFFFD54F).copy(alpha = 0.90f * baseAlpha), Offset(-48f, -8f), Offset(-30f, 10f), strokeWidth = 2.4f, cap = StrokeCap.Round)
+                drawLine(Color(0xFFFFCA28).copy(alpha = 0.92f * baseAlpha), Offset(-8f, -40f), Offset(-28f, -18f), strokeWidth = 3.0f, cap = StrokeCap.Round)
             }
 
             // Shield Overlay

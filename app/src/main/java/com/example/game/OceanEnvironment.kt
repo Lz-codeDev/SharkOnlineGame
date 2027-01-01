@@ -1,0 +1,623 @@
+package com.example.game
+
+import androidx.compose.ui.graphics.Color
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.sin
+import kotlin.random.Random
+
+enum class WeatherType(val labelEs: String, val labelEn: String, val icon: String) {
+    CLEAR("Despejado", "Clear", "☀️"),
+    FOG("Neblina", "Fog", "🌫️"),
+    RAIN("Lluvia", "Rain", "🌧️"),
+    STORM("Tormenta", "Storm", "⛈️")
+}
+
+enum class TimeOfDayPhase(val labelEs: String, val labelEn: String, val icon: String) {
+    DAWN("Amanecer", "Dawn", "🌅"),
+    DAY("Día", "Day", "☀️"),
+    DUSK("Atardecer", "Dusk", "🌇"),
+    NIGHT("Noche", "Night", "🌙")
+}
+
+data class MarineCurrent(
+    val id: Int,
+    val x: Float,
+    val y: Float,
+    val width: Float,
+    val height: Float,
+    val dirX: Float,
+    val dirY: Float,
+    val strength: Float
+)
+
+data class Whirlpool(
+    val id: Int,
+    val x: Float,
+    val y: Float,
+    val radius: Float,
+    val strength: Float,
+    var phase: Float = 0f
+)
+
+data class UnderwaterVolcano(
+    val id: Int,
+    val x: Float,
+    val y: Float,
+    val baseWidth: Float,
+    var eruptTimer: Float,
+    var erupting: Boolean = false,
+    var plumeHeight: Float = 0f
+)
+
+data class SecretCave(
+    val id: Int,
+    val x: Float,
+    val y: Float,
+    val radius: Float,
+    var looted: Boolean = false,
+    var respawnTimer: Float = 0f
+)
+
+data class BubbleGeyser(
+    val id: Int,
+    val x: Float,
+    val y: Float,
+    val height: Float,
+    val width: Float,
+    var phase: Float = 0f
+)
+
+data class DestructibleProp(
+    val id: Int,
+    val x: Float,
+    val y: Float,
+    val radius: Float,
+    val kind: Int, // 0 = barrel, 1 = supply crate, 2 = coral urn
+    var hp: Float,
+    val maxHp: Float,
+    var alive: Boolean = true,
+    var respawnTimer: Float = 0f,
+    var hitFlash: Float = 0f,
+    val bobOffset: Float = 0f
+)
+
+data class JellyfishHazard(
+    val id: Int,
+    var x: Float,
+    var y: Float,
+    val anchorX: Float,
+    val anchorY: Float,
+    val radius: Float,
+    val color: Color,
+    var phase: Float,
+    var stingCooldown: Float = 0f
+)
+
+data class SwayingPlant(
+    val x: Float,
+    val height: Float,
+    val blades: Int,
+    val kind: Int, // 0 = kelp, 1 = coral fan, 2 = glowing anemone
+    val color: Color,
+    val phaseOffset: Float
+)
+
+data class AmbientDust(
+    var x: Float,
+    var y: Float,
+    val size: Float,
+    val speedX: Float,
+    val speedY: Float,
+    val alpha: Float,
+    val isBubble: Boolean
+)
+
+data class RainDrop(
+    var x: Float,
+    var y: Float,
+    val len: Float,
+    val speed: Float
+)
+
+data class OceanDebris(
+    var x: Float,
+    var y: Float,
+    var vx: Float,
+    var vy: Float,
+    var life: Float,
+    val maxLife: Float,
+    val size: Float,
+    val color: Color
+)
+
+data class OceanEffectConfig(
+    val enableWeather: Boolean = true,
+    val enableVolumetricRays: Boolean = true,
+    val enableParticles: Boolean = true,
+    val enableEvents: Boolean = true,
+    val enableDayNight: Boolean = true,
+    val graphicsQuality: String = "ALTA" // ALTA, MEDIA, BAJA
+)
+
+class OceanEnvironmentEngine(
+    private val worldWidth: Float,
+    private val worldHeight: Float,
+    private val surfaceY: Float
+) {
+    private val rng = Random(4207)
+
+    // Dynamic day-night cycle (0f..1f: 0..0.25 dawn, 0.25..0.55 day, 0.55..0.78 dusk, 0.78..1.0 night)
+    var dayProgress: Float = 0.34f
+        private set
+    val timeOfDay: TimeOfDayPhase
+        get() = when {
+            dayProgress < 0.22f -> TimeOfDayPhase.DAWN
+            dayProgress < 0.56f -> TimeOfDayPhase.DAY
+            dayProgress < 0.78f -> TimeOfDayPhase.DUSK
+            else -> TimeOfDayPhase.NIGHT
+        }
+
+    var weather: WeatherType = WeatherType.CLEAR
+        private set
+    private var weatherTimer: Float = 38f
+    var weatherIntensity: Float = 0f // smoothly lerped 0..1
+        private set
+    var lightningFlash: Float = 0f
+        private set
+    private var lightningTimer: Float = 6f
+
+    // Event state & player feedback
+    var activeEventBanner: String? = null
+        private set
+    private var bannerTimer: Float = 0f
+    var megalodonEntranceFlash: Float = 0f
+        private set
+    var barrelsBrokenCount: Int = 0
+        private set
+    var cavesLootedCount: Int = 0
+        private set
+    val discoveredIds: MutableSet<String> = mutableSetOf()
+
+    // World interactive features
+    val currents = mutableListOf<MarineCurrent>()
+    val whirlpools = mutableListOf<Whirlpool>()
+    val volcanoes = mutableListOf<UnderwaterVolcano>()
+    val caves = mutableListOf<SecretCave>()
+    val geysers = mutableListOf<BubbleGeyser>()
+    val props = mutableListOf<DestructibleProp>()
+    val jellyfish = mutableListOf<JellyfishHazard>()
+    val plants = mutableListOf<SwayingPlant>()
+    val debris = mutableListOf<OceanDebris>()
+    val rainDrops = mutableListOf<RainDrop>()
+    val dust = mutableListOf<AmbientDust>()
+
+    var config: OceanEffectConfig = OceanEffectConfig()
+    private var seeded = false
+    private var lastBiomeOffset = 0f
+
+    fun triggerMegalodonEntrance() {
+        megalodonEntranceFlash = 1.0f
+        postBanner("🔱 ¡MEGALODÓN ANTIGUO HA EMERGIDO!", 3.8f)
+    }
+
+    fun postBanner(text: String, duration: Float = 2.6f) {
+        activeEventBanner = text
+        bannerTimer = duration
+    }
+
+    fun seedForBounds(centerX: Float = worldWidth * 0.5f, isSingleBiome: Boolean = false) {
+        if (seeded && kotlin.math.abs(lastBiomeOffset - centerX) < 120f) return
+        seeded = true
+        lastBiomeOffset = centerX
+        currents.clear()
+        whirlpools.clear()
+        volcanoes.clear()
+        caves.clear()
+        geysers.clear()
+        props.clear()
+        jellyfish.clear()
+        plants.clear()
+        rainDrops.clear()
+        dust.clear()
+
+        val minX = if (isSingleBiome) (centerX - 800f).coerceAtLeast(120f) else 180f
+        val maxX = if (isSingleBiome) (centerX + 800f).coerceAtMost(worldWidth - 120f) else worldWidth - 180f
+        val span = (maxX - minX).coerceAtLeast(900f)
+
+        // Marine currents
+        val currCount = if (isSingleBiome) 2 else 7
+        for (i in 0 until currCount) {
+            val cx = minX + span * (i + 0.5f) / currCount
+            val cy = surfaceY + 180f + (i % 3) * 180f
+            val dirX = if (i % 2 == 0) 1f else -1f
+            currents.add(MarineCurrent(i, cx, cy, 320f, 118f, dirX, if (i % 3 == 0) -0.18f else 0.08f, 195f))
+        }
+
+        // Whirlpools
+        val wpCount = if (isSingleBiome) 1 else 4
+        for (i in 0 until wpCount) {
+            val wx = minX + span * (0.28f + i * 0.22f).coerceIn(0.15f, 0.88f)
+            val wy = surfaceY + 260f + (i % 2) * 210f
+            whirlpools.add(Whirlpool(i, wx, wy, 145f, 225f, phase = i * 1.4f))
+        }
+
+        // Submarine volcanoes along seafloor
+        val vCount = if (isSingleBiome) 1 else 4
+        for (i in 0 until vCount) {
+            val vx = minX + span * (0.62f + (i * 0.23f) % 0.82f).coerceIn(0.12f, 0.90f)
+            volcanoes.add(
+                UnderwaterVolcano(
+                    id = i,
+                    x = vx,
+                    y = worldHeight - 36f,
+                    baseWidth = 175f,
+                    eruptTimer = 4f + i * 5f,
+                    erupting = i == 0
+                )
+            )
+        }
+
+        // Secret treasure caves along deep seafloor
+        val caveCount = if (isSingleBiome) 2 else 6
+        for (i in 0 until caveCount) {
+            val cx = minX + span * (0.16f + i * (0.72f / caveCount.coerceAtLeast(1)))
+            caves.add(SecretCave(i, cx, worldHeight - 86f, 88f))
+        }
+
+        // Bubble geysers
+        val gCount = if (isSingleBiome) 2 else 8
+        for (i in 0 until gCount) {
+            val gx = minX + span * (0.09f + i * (0.84f / gCount.coerceAtLeast(1)))
+            geysers.add(BubbleGeyser(i, gx, worldHeight - 24f, 440f + (i % 3) * 90f, 52f, i * 0.9f))
+        }
+
+        // Destructible barrels, supply crates & coral urns
+        val propCount = if (isSingleBiome) 8 else 24
+        for (i in 0 until propCount) {
+            val px = minX + rng.nextFloat() * span
+            val kind = i % 3
+            val py = if (kind == 0) surfaceY + 42f + rng.nextFloat() * 140f else surfaceY + 280f + rng.nextFloat() * (worldHeight - surfaceY - 360f)
+            val maxHp = if (kind == 1) 48f else 32f
+            props.add(DestructibleProp(i, px, py, if (kind == 1) 28f else 24f, kind, maxHp, maxHp, bobOffset = rng.nextFloat() * 6.28f))
+        }
+
+        // Bioluminescent Jellyfish hazards
+        val jCount = if (isSingleBiome) 5 else 16
+        val jColors = listOf(Color(0xFFEA80FC), Color(0xFF80D8FF), Color(0xFFFF80AB), Color(0xFF69F0AE))
+        for (i in 0 until jCount) {
+            val jx = minX + rng.nextFloat() * span
+            val jy = surfaceY + 150f + rng.nextFloat() * (worldHeight - surfaceY - 260f)
+            jellyfish.add(
+                JellyfishHazard(
+                    id = i,
+                    x = jx,
+                    y = jy,
+                    anchorX = jx,
+                    anchorY = jy,
+                    radius = 22f + rng.nextFloat() * 8f,
+                    color = jColors[i % jColors.size],
+                    phase = rng.nextFloat() * 6.28f
+                )
+            )
+        }
+
+        // Swaying kelp, coral fans & glowing anemones
+        val plantCount = if (isSingleBiome) 26 else 72
+        val plantPalette = listOf(
+            Color(0xFF1F9D55),
+            Color(0xFF0E7490),
+            Color(0xFFFF5C8A),
+            Color(0xFF7C4DFF),
+            Color(0xFF00E5FF)
+        )
+        for (i in 0 until plantCount) {
+            val fx = minX + (span * i / plantCount.coerceAtLeast(1)) + (rng.nextFloat() - 0.5f) * 40f
+            val kind = i % 3
+            plants.add(
+                SwayingPlant(
+                    x = fx,
+                    height = if (kind == 0) 95f + rng.nextFloat() * 110f else 48f + rng.nextFloat() * 44f,
+                    blades = if (kind == 0) 3 + (i % 3) else 4,
+                    kind = kind,
+                    color = if (kind == 0) Color(0xFF1B8A5A) else plantPalette[i % plantPalette.size],
+                    phaseOffset = rng.nextFloat() * 6.28f
+                )
+            )
+        }
+
+        // Rain drops (screen-space normalized 0..1)
+        for (i in 0 until 68) {
+            rainDrops.add(
+                RainDrop(
+                    x = rng.nextFloat(),
+                    y = rng.nextFloat(),
+                    len = 0.03f + rng.nextFloat() * 0.04f,
+                    speed = 1.2f + rng.nextFloat() * 0.7f
+                )
+            )
+        }
+
+        // Floating marine dust / plankton / micro-bubbles (screen-space normalized 0..1)
+        for (i in 0 until 64) {
+            val isBubble = i % 4 == 0
+            dust.add(
+                AmbientDust(
+                    x = rng.nextFloat(),
+                    y = rng.nextFloat(),
+                    size = if (isBubble) 2.2f + rng.nextFloat() * 3.8f else 1.1f + rng.nextFloat() * 2.2f,
+                    speedX = (rng.nextFloat() - 0.5f) * 0.025f,
+                    speedY = if (isBubble) -0.05f - rng.nextFloat() * 0.04f else -0.006f + rng.nextFloat() * 0.012f,
+                    alpha = if (isBubble) 0.35f + rng.nextFloat() * 0.35f else 0.16f + rng.nextFloat() * 0.25f,
+                    isBubble = isBubble
+                )
+            )
+        }
+    }
+
+    fun step(
+        dt: Float,
+        time: Float,
+        playerX: Float,
+        playerY: Float,
+        playerBiting: Boolean,
+        playerMutationId: String,
+        onForcePlayer: (fx: Float, fy: Float) -> Unit,
+        onDamagePlayer: (dmg: Float, label: String) -> Unit,
+        onReward: (coins: Int, gems: Int, xp: Int, label: String) -> Unit
+    ) {
+        if (bannerTimer > 0f) {
+            bannerTimer -= dt
+            if (bannerTimer <= 0f) activeEventBanner = null
+        }
+        if (megalodonEntranceFlash > 0f) {
+            megalodonEntranceFlash = (megalodonEntranceFlash - dt * 0.45f).coerceAtLeast(0f)
+        }
+
+        // Day-night cycle (full cycle ~180 seconds)
+        if (config.enableDayNight) {
+            dayProgress = (dayProgress + dt / 180f) % 1f
+        } else {
+            dayProgress = 0.36f
+        }
+
+        // Weather cycle
+        if (config.enableWeather) {
+            weatherTimer -= dt
+            if (weatherTimer <= 0f) {
+                weather = when (weather) {
+                    WeatherType.CLEAR -> if (rng.nextFloat() < 0.45f) WeatherType.FOG else WeatherType.RAIN
+                    WeatherType.FOG -> WeatherType.CLEAR
+                    WeatherType.RAIN -> if (rng.nextFloat() < 0.55f) WeatherType.STORM else WeatherType.CLEAR
+                    WeatherType.STORM -> WeatherType.CLEAR
+                }
+                weatherTimer = when (weather) {
+                    WeatherType.CLEAR -> 36f + rng.nextFloat() * 18f
+                    WeatherType.FOG -> 20f + rng.nextFloat() * 10f
+                    WeatherType.RAIN -> 22f + rng.nextFloat() * 10f
+                    WeatherType.STORM -> 18f + rng.nextFloat() * 8f
+                }
+                if (weather == WeatherType.STORM) {
+                    postBanner("⛈️ ¡Tormenta eléctrica en el océano!", 3.2f)
+                    if (discoveredIds.add("disc_storm_witness")) {
+                        onReward(0, 0, 40, "¡Descubrimiento: Tormenta!")
+                    }
+                }
+            }
+            val targetIntensity = when (weather) {
+                WeatherType.CLEAR -> 0f
+                WeatherType.FOG -> 0.45f
+                WeatherType.RAIN -> 0.72f
+                WeatherType.STORM -> 1f
+            }
+            weatherIntensity += (targetIntensity - weatherIntensity) * (dt * 0.8f).coerceAtMost(1f)
+            if (weather == WeatherType.STORM) {
+                lightningTimer -= dt
+                if (lightningTimer <= 0f) {
+                    lightningFlash = 0.92f
+                    lightningTimer = 3.5f + rng.nextFloat() * 5.0f
+                }
+            }
+            lightningFlash = (lightningFlash - dt * 2.4f).coerceAtLeast(0f)
+
+            val rainLimit = if (config.graphicsQuality == "BAJA") 20 else if (config.graphicsQuality == "MEDIA") 40 else rainDrops.size
+            for (i in 0 until rainLimit) {
+                val r = rainDrops[i]
+                r.y += r.speed * dt
+                r.x -= 0.14f * dt
+                if (r.y > 1.05f || r.x < -0.05f) {
+                    r.y = -0.05f
+                    r.x = rng.nextFloat() * 1.15f
+                }
+            }
+        } else {
+            weather = WeatherType.CLEAR
+            weatherIntensity = 0f
+            lightningFlash = 0f
+        }
+
+        // Ambient particles
+        if (config.enableParticles) {
+            val dustLimit = if (config.graphicsQuality == "BAJA") 18 else if (config.graphicsQuality == "MEDIA") 38 else dust.size
+            for (i in 0 until dustLimit) {
+                val p = dust[i]
+                p.x += (p.speedX + sin(time * 0.8f + i) * 0.008f) * dt
+                p.y += p.speedY * dt
+                if (p.y < -0.04f) { p.y = 1.04f; p.x = rng.nextFloat() }
+                if (p.y > 1.04f) { p.y = -0.04f; p.x = rng.nextFloat() }
+                if (p.x < -0.04f) p.x = 1.04f
+                if (p.x > 1.04f) p.x = -0.04f
+            }
+        }
+
+        // Update debris particles
+        val debrisIt = debris.iterator()
+        while (debrisIt.hasNext()) {
+            val d = debrisIt.next()
+            d.x += d.vx * dt
+            d.y += d.vy * dt
+            d.vx *= 0.96f
+            d.vy *= 0.96f
+            d.life -= dt
+            if (d.life <= 0f) debrisIt.remove()
+        }
+
+        if (!config.enableEvents) return
+
+        val cryoResist = if (playerMutationId == "mut_cryo_frost") 0.45f else 1f
+
+        // Currents push player
+        for (c in currents) {
+            if (kotlin.math.abs(playerX - c.x) < c.width * 0.5f && kotlin.math.abs(playerY - c.y) < c.height * 0.5f) {
+                onForcePlayer(c.dirX * c.strength * cryoResist, c.dirY * c.strength * cryoResist)
+                if (discoveredIds.add("disc_current_ride")) {
+                    postBanner("🌊 ¡Corriente Oceánica descubierta!", 2.6f)
+                    onReward(40, 0, 25, "🌊 Corriente")
+                }
+            }
+        }
+
+        // Whirlpools swirl & pull player
+        for (wp in whirlpools) {
+            wp.phase += dt * 3.2f
+            val dx = wp.x - playerX
+            val dy = wp.y - playerY
+            val dist = hypot(dx, dy)
+            if (dist < wp.radius && dist > 8f) {
+                val pull = (1f - dist / wp.radius) * wp.strength * cryoResist
+                val tx = -dy / dist
+                val ty = dx / dist
+                onForcePlayer((dx / dist) * pull * 0.85f + tx * pull * 0.95f, (dy / dist) * pull * 0.7f + ty * pull * 0.5f)
+                if (discoveredIds.add("disc_whirlpool")) {
+                    postBanner("🌀 ¡Vórtice Abisal descubierto!", 2.8f)
+                    onReward(60, 0, 35, "🌀 Vórtice")
+                }
+            }
+        }
+
+        // Bubble geysers lift player upward
+        for (g in geysers) {
+            g.phase += dt * 4.2f
+            if (kotlin.math.abs(playerX - g.x) < g.width * 0.65f && playerY > g.y - g.height && playerY < g.y) {
+                onForcePlayer(sin(time * 6f + g.id) * 28f, -290f)
+                if (discoveredIds.add("disc_geyser")) {
+                    postBanner("🫧 ¡Géiser de Burbujas descubierto!", 2.5f)
+                    onReward(40, 0, 20, "🫧 Géiser")
+                }
+            }
+        }
+
+        // Submarine volcanoes erupt periodically
+        for (v in volcanoes) {
+            v.eruptTimer -= dt
+            if (v.eruptTimer <= 0f) {
+                v.erupting = !v.erupting
+                v.eruptTimer = if (v.erupting) 5.5f + rng.nextFloat() * 2.5f else 9f + rng.nextFloat() * 5f
+                if (v.erupting && kotlin.math.abs(playerX - v.x) < 760f) {
+                    postBanner("🌋 ¡Volcán submarino en erupción!", 2.6f)
+                }
+            }
+            val targetPlume = if (v.erupting) 320f else 55f
+            v.plumeHeight += (targetPlume - v.plumeHeight) * (dt * 2.2f).coerceAtMost(1f)
+            if (v.erupting && kotlin.math.abs(playerX - v.x) < 62f && playerY > v.y - v.plumeHeight && playerY < v.y) {
+                onDamagePlayer(18f * dt, "Lava")
+                onForcePlayer(0f, -150f)
+                if (discoveredIds.add("disc_volcano")) {
+                    onReward(75, 0, 45, "🌋 Volcán")
+                }
+            } else if (v.erupting && kotlin.math.abs(playerX - v.x) < 260f && discoveredIds.add("disc_volcano")) {
+                postBanner("🌋 ¡Erupción Submarina descubierta!", 2.6f)
+                onReward(75, 0, 45, "🌋 Volcán")
+            }
+        }
+
+        // Secret caves grant treasure chests
+        for (cave in caves) {
+            if (cave.looted) {
+                cave.respawnTimer -= dt
+                if (cave.respawnTimer <= 0f) cave.looted = false
+                continue
+            }
+            val d = hypot(playerX - cave.x, playerY - cave.y)
+            if (d < cave.radius * 0.92f) {
+                cave.looted = true
+                cave.respawnTimer = 42f
+                cavesLootedCount++
+                spawnBurst(cave.x, cave.y - 12f, Color(0xFFFFD54F), 14)
+                postBanner("🗝️ ¡Tesoro de Cueva Secreta! +120 Oro", 2.8f)
+                discoveredIds.add("disc_cave_coral")
+                onReward(120, 0, 55, "🗝️ +120")
+            }
+        }
+
+        // Destructible barrels / supply crates / urns
+        for (p in props) {
+            if (p.hitFlash > 0f) p.hitFlash = (p.hitFlash - dt * 4f).coerceAtLeast(0f)
+            if (!p.alive) {
+                p.respawnTimer -= dt
+                if (p.respawnTimer <= 0f) {
+                    p.alive = true
+                    p.hp = p.maxHp
+                }
+                continue
+            }
+            val d = hypot(playerX - p.x, playerY - p.y)
+            if (d < p.radius + (if (playerBiting) 68f else 44f)) {
+                val dmg = if (playerBiting) 60f else 18f * dt * 8f
+                p.hp -= dmg
+                p.hitFlash = 1f
+                if (p.hp <= 0f) {
+                    p.alive = false
+                    p.respawnTimer = 28f
+                    barrelsBrokenCount++
+                    val burstColor = if (p.kind == 1) Color(0xFFFFCA28) else Color(0xFFBCAAA4)
+                    spawnBurst(p.x, p.y, burstColor, 10)
+                    val coinGain = if (p.kind == 1) 45 else 25
+                    onReward(coinGain, 0, 18, "🪵 +$coinGain")
+                    if (discoveredIds.add("disc_barrels")) {
+                        postBanner("🪵 ¡Barril saqueado! Descubre 8 para el Megalodón", 2.5f)
+                    }
+                }
+            }
+        }
+
+        // Jellyfish drift & sting
+        for (j in jellyfish) {
+            j.phase += dt * 1.9f
+            j.x = j.anchorX + sin(j.phase * 0.65f + j.id) * 44f
+            j.y = j.anchorY + cos(j.phase * 0.9f) * 30f
+            if (j.stingCooldown > 0f) j.stingCooldown -= dt
+            val d = hypot(playerX - j.x, playerY - j.y)
+            if (d < j.radius + 32f && j.stingCooldown <= 0f) {
+                j.stingCooldown = 1.6f
+                onDamagePlayer(9f, "⚡")
+                spawnBurst(j.x, j.y, j.color, 6)
+                if (discoveredIds.add("disc_jelly_field")) {
+                    postBanner("🪼 ¡Medusa Bioluminiscente descubierta!", 2.5f)
+                }
+            }
+        }
+    }
+
+    private fun spawnBurst(x: Float, y: Float, color: Color, count: Int) {
+        val cap = if (config.graphicsQuality == "BAJA") (count / 2).coerceAtLeast(4) else count
+        for (i in 0 until cap) {
+            if (debris.size >= 70) break
+            val ang = rng.nextFloat() * 2f * PI.toFloat()
+            val spd = 70f + rng.nextFloat() * 145f
+            debris.add(
+                OceanDebris(
+                    x = x,
+                    y = y,
+                    vx = cos(ang) * spd,
+                    vy = sin(ang) * spd - 20f,
+                    life = 0.55f + rng.nextFloat() * 0.35f,
+                    maxLife = 0.9f,
+                    size = 4f + rng.nextFloat() * 5f,
+                    color = color
+                )
+            )
+        }
+    }
+}

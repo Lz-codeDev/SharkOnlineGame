@@ -45,6 +45,7 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material3.Icon
+import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -115,6 +116,7 @@ fun MainMenuScreen(
     onOpenSettings: () -> Unit,
     onOpenCreatorPanel: () -> Unit,
     onOpenAuth: () -> Unit,
+    onOpenLab: () -> Unit = {},
     onUpdateDisplayName: (String) -> Unit,
     onUpdateCountry: (String) -> Unit = {},
     onSaveBanner: (String, String) -> Unit = { _, _ -> },
@@ -397,6 +399,7 @@ fun MainMenuScreen(
                         cloudLeaderboard = cloudLeaderboard,
                         globalChat = globalChat,
                         localAccounts = allAccounts,
+                        statusMessage = statusMessage,
                         onSendFriendRequest = onSendFriendRequest,
                         onRespondFriendRequest = onRespondFriendRequest,
                         onCancelOrRemoveFriend = onCancelOrRemoveFriend,
@@ -548,11 +551,23 @@ fun MainMenuScreen(
                         icon = Icons.Rounded.EmojiEvents,
                         topColor = SharkGold,
                         bottomColor = SharkGoldDark,
-                        height = 44.dp,
-                        fontSize = 14.sp,
+                        height = 42.dp,
+                        fontSize = 13.sp,
                         modifier = Modifier.fillMaxWidth(),
                         testTag = "menu_ranked",
                         onClick = onOpenRanked
+                    )
+                    GlossyMenuButton(
+                        text = if (lang == "EN") "LAB" else "LABORATORIO",
+                        icon = Icons.Rounded.Science,
+                        topColor = Color(0xFF00B8D4),
+                        bottomColor = Color(0xFF004D73),
+                        borderColor = Color(0xFF84FFFF),
+                        height = 40.dp,
+                        fontSize = 12.sp,
+                        modifier = Modifier.fillMaxWidth(),
+                        testTag = "menu_lab",
+                        onClick = onOpenLab
                     )
                 }
             }

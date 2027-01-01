@@ -291,8 +291,21 @@ class CloudRepository(private val db: FirebaseFirestore) {
             val masked = maskEmail(auth.currentUser?.email).ifBlank { account.maskedEmail }.take(80)
             val safeBanner64 = account.bannerBase64.takeIf { it.length <= 138000 }.orEmpty()
             val userRef = db.collection("users").document(uid)
+            val lbRef = db.collection("leaderboard").document(uid)
             docPath = userRef.path
             val existingUser = userRef.get().await()
+            val existingLb = runCatching { lbRef.get().await() }.getOrNull()
+            val existingUserBanner = existingUser.getString("bannerBase64").orEmpty()
+            val existingLbBanner = existingLb?.getString("bannerBase64").orEmpty()
+            val preservedBanner64 = safeBanner64
+                .ifBlank { existingUserBanner }
+                .ifBlank { existingLbBanner }
+                .takeIf { it.length <= 138000 }
+                .orEmpty()
+            val preservedBannerUnlocked = account.bannerUnlocked ||
+                (existingUser.getBoolean("bannerUnlocked") == true) ||
+                (existingLb?.getBoolean("bannerUnlocked") == true) ||
+                preservedBanner64.isNotBlank()
             if (!existingUser.exists()) {
                 val createMap = mapOf(
                     "userId" to uid,
@@ -303,7 +316,7 @@ class CloudRepository(private val db: FirebaseFirestore) {
                     "country" to account.country.trim().take(40),
                     "selectedRankTitleId" to account.selectedRankTitleId.trim().take(40),
                     "friendsCsv" to account.friendsCsv.take(2000),
-                    "bannerBase64" to safeBanner64,
+                    "bannerBase64" to preservedBanner64,
                     "isBanned" to account.isBanned,
                     "isKicked" to account.isKicked,
                     "banReason" to account.banReason.take(200),
@@ -328,7 +341,7 @@ class CloudRepository(private val db: FirebaseFirestore) {
                     "redeemedCodesCsv" to account.redeemedCodesCsv.take(2000),
                     "streakDay" to account.streakDay.coerceIn(0, 7).toLong(),
                     "lastStreakClaimAt" to account.lastStreakClaimAt.coerceAtLeast(0L),
-                    "bannerUnlocked" to account.bannerUnlocked,
+                    "bannerUnlocked" to preservedBannerUnlocked,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 ).filterValues { it != null }
@@ -341,7 +354,6 @@ class CloudRepository(private val db: FirebaseFirestore) {
                     "country" to account.country.trim().take(40),
                     "selectedRankTitleId" to account.selectedRankTitleId.trim().take(40),
                     "friendsCsv" to account.friendsCsv.take(2000),
-                    "bannerBase64" to safeBanner64,
                     "status" to account.status.take(20).ifBlank { "ONLINE" },
                     "coins" to account.coins.coerceIn(0, 999999999).toLong(),
                     "gems" to account.gems.coerceIn(0, 999999999).toLong(),
@@ -363,17 +375,16 @@ class CloudRepository(private val db: FirebaseFirestore) {
                     "redeemedCodesCsv" to account.redeemedCodesCsv.take(2000),
                     "streakDay" to account.streakDay.coerceIn(0, 7).toLong(),
                     "lastStreakClaimAt" to account.lastStreakClaimAt.coerceAtLeast(0L),
-                    "bannerUnlocked" to account.bannerUnlocked,
+                    "bannerUnlocked" to preservedBannerUnlocked,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
+                if (preservedBanner64.isNotBlank()) updateMap["bannerBase64"] = preservedBanner64
                 if (isVerifiedCreator()) updateMap["role"] = "CREADOR"
                 userRef.update(updateMap).await()
             }
 
-            val lbRef = db.collection("leaderboard").document(uid)
             docPath = lbRef.path
-            val existingLb = lbRef.get().await()
-            if (!existingLb.exists()) {
+            if (existingLb == null || !existingLb.exists()) {
                 lbRef.set(
                     mapOf(
                         "userId" to uid,
@@ -383,8 +394,8 @@ class CloudRepository(private val db: FirebaseFirestore) {
                         "maskedEmail" to masked,
                         "country" to account.country.trim().take(40),
                         "selectedRankTitleId" to account.selectedRankTitleId.trim().take(40),
-                        "bannerUnlocked" to account.bannerUnlocked,
-                        "bannerBase64" to safeBanner64,
+                        "bannerUnlocked" to preservedBannerUnlocked,
+                        "bannerBase64" to preservedBanner64,
                         "bossKills" to account.bossKills.coerceIn(0, 9999999).toLong(),
                         "selectedSkinId" to account.selectedSkinId.take(40).ifBlank { "default" },
                         "selectedTrailId" to account.selectedTrailId.take(40).ifBlank { "bubbles" },
@@ -410,8 +421,7 @@ class CloudRepository(private val db: FirebaseFirestore) {
                     "maskedEmail" to masked,
                     "country" to account.country.trim().take(40),
                     "selectedRankTitleId" to account.selectedRankTitleId.trim().take(40),
-                    "bannerUnlocked" to account.bannerUnlocked,
-                    "bannerBase64" to safeBanner64,
+                    "bannerUnlocked" to preservedBannerUnlocked,
                     "bossKills" to account.bossKills.coerceIn(0, 9999999).toLong(),
                     "selectedSkinId" to account.selectedSkinId.take(40).ifBlank { "default" },
                     "selectedTrailId" to account.selectedTrailId.take(40).ifBlank { "bubbles" },
@@ -426,6 +436,7 @@ class CloudRepository(private val db: FirebaseFirestore) {
                     "visibility" to "PUBLIC",
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
+                if (preservedBanner64.isNotBlank()) lbUpdate["bannerBase64"] = preservedBanner64
                 if (isVerifiedCreator()) lbUpdate["role"] = "CREADOR"
                 lbRef.update(lbUpdate).await()
             }
@@ -434,6 +445,27 @@ class CloudRepository(private val db: FirebaseFirestore) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updatePresence(status: String): Result<Unit> {
+        val safeStatus = when (status.uppercase()) {
+            "ONLINE", "AFK", "OFFLINE" -> status.uppercase()
+            else -> "OFFLINE"
+        }
+        return try {
+            val uid = requireUserId()
+            val payload = mapOf(
+                "status" to safeStatus,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            runCatching { db.collection("users").document(uid).update(payload).await() }
+            runCatching { db.collection("leaderboard").document(uid).update(payload).await() }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
             Result.failure(e)
         }
     }
@@ -468,7 +500,7 @@ class CloudRepository(private val db: FirebaseFirestore) {
                 "maxPlayers" to maxPlayers.coerceIn(2, 64).toLong(),
                 "currentPlayers" to 1L,
                 "visibility" to if (isPrivate) "PRIVATE" else "PUBLIC",
-                "roomCode" to roomCode.trim().take(20),
+                "roomCode" to if (isPrivate) roomCode.trim().take(20) else "",
                 "status" to "WAITING",
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()

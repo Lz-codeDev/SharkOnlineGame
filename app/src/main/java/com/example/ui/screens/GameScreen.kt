@@ -71,12 +71,17 @@ import com.example.data.GameMode
 import com.example.data.GameRoomEntity
 import com.example.data.SettingsEntity
 import com.example.firebase.CloudRoomPlayer
-import com.example.game.BiomeArt.drawHdBiomePanorama
+import com.example.game.BiomeRenderer.drawBiomeSkyAndHorizon
+import com.example.game.BiomeRenderer.drawBiomeWaterAndStructures
 import com.example.game.ColorFilterHelper
 import com.example.game.FaunaRenderer.drawFauna
-import com.example.game.rememberBiomeBitmaps
 import com.example.game.GameWorldState
 import com.example.game.HudSnapshot
+import com.example.game.OceanEffectConfig
+import com.example.game.OceanEvolutionRenderer.drawAtmosphereBack
+import com.example.game.OceanEvolutionRenderer.drawAtmosphereFront
+import com.example.game.OceanEvolutionRenderer.drawEnvironmentEvents
+import com.example.game.OceanEvolutionRenderer.drawSharkShadow
 import com.example.game.SharkRenderer.drawBoss
 import com.example.game.SharkRenderer.drawShark
 import com.example.game.StaffModeConfig
@@ -121,7 +126,10 @@ fun GameScreen(
     selfUid: String? = null,
     onSyncPresence: (Float, Float, Float, Int, Int, Int) -> Unit = { _, _, _, _, _, _ -> },
     onLeavePresence: () -> Unit = {},
-    onMatchFinished: (coins: Int, gems: Int, xp: Int, kills: Int, bossKills: Int, mmrDelta: Int, won: Boolean, consumed: List<String>) -> Unit,
+    onMatchFinished: (
+        coins: Int, gems: Int, xp: Int, kills: Int, bossKills: Int, mmrDelta: Int, won: Boolean,
+        consumed: List<String>, barrelsBroken: Int, cavesLooted: Int, newDiscoveries: Set<String>
+    ) -> Unit,
     onExit: () -> Unit
 ) {
     val effectiveStartBiomeId = activeRoom?.biomeId?.takeIf { it.isNotBlank() } ?: startBiomeId
@@ -148,19 +156,38 @@ fun GameScreen(
     }
 
     val sharkSprites = rememberSharkSprites()
-    val biomeBitmaps = rememberBiomeBitmaps(effectiveStartBiomeId)
     var tick by remember { mutableIntStateOf(0) }
     var hud by remember { mutableStateOf(world.toHudSnapshot()) }
     var rewardSaved by remember { mutableStateOf(false) }
     var joyKnob by remember { mutableStateOf(Offset.Zero) }
     val lang = settings.language
 
+    LaunchedEffect(
+        settings.enableWeatherEffects,
+        settings.enableVolumetricRays,
+        settings.enableEnvParticles,
+        settings.enableEnvEvents,
+        settings.enableDayNightCycle,
+        settings.graphicsQuality,
+        world
+    ) {
+        world.oceanEnv.config = OceanEffectConfig(
+            enableWeather = settings.enableWeatherEffects,
+            enableVolumetricRays = settings.enableVolumetricRays,
+            enableParticles = settings.enableEnvParticles,
+            enableEvents = settings.enableEnvEvents,
+            enableDayNight = settings.enableDayNightCycle,
+            graphicsQuality = settings.graphicsQuality
+        )
+    }
+
     BackHandler {
-        if (!rewardSaved && (world.coinsEarned > 0 || world.kills > 0)) {
+        if (!rewardSaved && (world.coinsEarned > 0 || world.kills > 0 || world.oceanEnv.barrelsBrokenCount > 0 || world.oceanEnv.cavesLootedCount > 0)) {
             rewardSaved = true
             onMatchFinished(
                 world.coinsEarned, world.gemsEarned, world.xpEarned,
-                world.kills, world.bossKills, world.mmrDelta, world.isVictory, world.consumedBoosters()
+                world.kills, world.bossKills, world.mmrDelta, world.isVictory, world.consumedBoosters(),
+                world.oceanEnv.barrelsBrokenCount, world.oceanEnv.cavesLootedCount, world.oceanEnv.discoveredIds.toSet()
             )
         }
         onLeavePresence()
@@ -213,7 +240,8 @@ fun GameScreen(
             rewardSaved = true
             onMatchFinished(
                 world.coinsEarned, world.gemsEarned, world.xpEarned,
-                world.kills, world.bossKills, world.mmrDelta, world.isVictory, world.consumedBoosters()
+                world.kills, world.bossKills, world.mmrDelta, world.isVictory, world.consumedBoosters(),
+                world.oceanEnv.barrelsBrokenCount, world.oceanEnv.cavesLootedCount, world.oceanEnv.discoveredIds.toSet()
             )
         }
     }
@@ -270,15 +298,40 @@ fun GameScreen(
             val biome = GameCatalog.biomes.find { it.id == effectiveBiomeId } ?: GameCatalog.biomes.first()
             val surfaceScreenY = GameCatalog.SURFACE_Y - camY
 
-            // Photorealistic HD Biome Panorama locked strictly to the room/match map
-            drawHdBiomePanorama(
+            // Seamless procedural biome sky, ocean water gradient, and seabed terrain (no mirrored photo backdrop!)
+            drawBiomeSkyAndHorizon(
                 biome = biome,
-                bitmaps = biomeBitmaps,
+                world = world,
+                camX = camX,
+                surfaceScreenY = surfaceScreenY,
+                graphicsQuality = settings.graphicsQuality
+            )
+            drawBiomeWaterAndStructures(
+                biome = biome,
                 world = world,
                 camX = camX,
                 camY = camY,
-                graphicsQuality = settings.graphicsQuality,
-                lockToSingleBiome = true
+                surfaceScreenY = surfaceScreenY,
+                graphicsQuality = settings.graphicsQuality
+            )
+
+            // Ocean Evolution: dynamic sky, clouds, day/night tint, volumetric rays, refraction, waves & swaying kelp
+            drawAtmosphereBack(
+                env = world.oceanEnv,
+                camX = camX,
+                camY = camY,
+                surfaceScreenY = surfaceScreenY,
+                time = world.worldTime,
+                zoom = 1f
+            )
+
+            // Ocean Evolution: marine currents, whirlpools, erupting volcanoes, secret caves, bubble geysers, destructibles & jellyfish
+            drawEnvironmentEvents(
+                env = world.oceanEnv,
+                camX = camX,
+                camY = camY,
+                zoom = 1f,
+                time = world.worldTime
             )
 
             // Fauna & Hostile NPCs
@@ -353,6 +406,7 @@ fun GameScreen(
                             }
                         }
                     }
+                    drawSharkShadow(Offset(sx, sy), spec.scale * 0.85f, 0.24f)
                     drawShark(
                         spec = spec,
                         sprites = sharkSprites,
@@ -489,6 +543,7 @@ fun GameScreen(
                 scale = inGameScale.coerceIn(0.65f, 1.45f),
                 isLobby = false
             )
+            drawSharkShadow(Offset(px, py), inGameScale, 0.30f)
             drawShark(
                 spec = world.sharkSpec,
                 sprites = sharkSprites,
@@ -500,7 +555,9 @@ fun GameScreen(
                 flipY = pFlip,
                 swimPhase = world.swimPhase,
                 biteAmount = (world.biteTimer / 0.35f).coerceIn(0f, 1f),
-                shieldActive = world.shieldTimer > 0f
+                shieldActive = world.shieldTimer > 0f,
+                mutationId = account.selectedMutationId,
+                turnVelocity = if (pFlip) -world.playerTurnRate else world.playerTurnRate
             )
             // Animated Role @Tag Pill drawn right above the player shark inside the game!
             val tagText = formatRoleTagText(account.role, account.customTag)
@@ -679,6 +736,13 @@ fun GameScreen(
                     }
                 )
             }
+            // Ocean Evolution: foreground marine dust, micro-bubbles, fog, rain, lightning & Megalodón entrance
+            drawAtmosphereFront(
+                env = world.oceanEnv,
+                surfaceScreenY = surfaceScreenY,
+                time = world.worldTime
+            )
+
             if (activePaint != null) {
                 drawContext.canvas.restore()
             }
@@ -702,7 +766,8 @@ fun GameScreen(
                             rewardSaved = true
                             onMatchFinished(
                                 world.coinsEarned, world.gemsEarned, world.xpEarned,
-                                world.kills, world.bossKills, world.mmrDelta, world.isVictory, world.consumedBoosters()
+                                world.kills, world.bossKills, world.mmrDelta, world.isVictory, world.consumedBoosters(),
+                                world.oceanEnv.barrelsBrokenCount, world.oceanEnv.cavesLootedCount, world.oceanEnv.discoveredIds.toSet()
                             )
                         }
                         onLeavePresence()
@@ -947,6 +1012,44 @@ fun GameScreen(
                         }
                     }
                 }
+            }
+        }
+
+        // Dynamic Ocean Weather / Time Pill + Live Event Toast Banner
+        hud.activeEventBanner?.let { eventText ->
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(top = 60.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Brush.horizontalGradient(listOf(Color(0xEE042842), Color(0xEE0A3E63))))
+                    .border(1.5.dp, SharkGold, RoundedCornerShape(16.dp))
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                    .testTag("ocean_event_banner")
+            ) {
+                Text(eventText, color = SharkGold, fontFamily = SharkHeadingFont, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(bottom = 14.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color(0xAA021526))
+                .border(1.dp, Color(0x5529D4FF), RoundedCornerShape(12.dp))
+                .padding(horizontal = 10.dp, vertical = 4.dp)
+                .testTag("ocean_weather_pill")
+        ) {
+            Text("${hud.timeIcon} ${hud.timeLabel}", color = Color(0xFFE0F7FA), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Text("•", color = Color(0x55FFFFFF), fontSize = 10.sp)
+            Text("${hud.weatherIcon} ${hud.weatherLabel}", color = SharkCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            if (hud.barrelsBroken > 0 || hud.cavesLooted > 0) {
+                Text("•", color = Color(0x55FFFFFF), fontSize = 10.sp)
+                Text("🪵${hud.barrelsBroken} 🗝️${hud.cavesLooted}", color = SharkGold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             }
         }
 

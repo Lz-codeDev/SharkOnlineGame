@@ -40,12 +40,14 @@ data class SharkSpec(
     val finColor: Color,
     val accentColor: Color,
     val stripeStyle: String, // none, hammer, tiger, scars, ghost, lava, ice, gold, cyber, omega_*, god_*, megagod_*, boss_creator_*
-    val staffOnly: Boolean = false
+    val staffOnly: Boolean = false,
+    val challengeOnly: Boolean = false
 ) {
     val isGod: Boolean get() = stripeStyle.startsWith("god_") || stripeStyle.startsWith("megagod_") || stripeStyle.startsWith("boss_creator_")
     val isMegaGod: Boolean get() = stripeStyle.startsWith("megagod_")
     val isCreatorBoss: Boolean get() = staffOnly || stripeStyle.startsWith("boss_creator_")
     val isOmega: Boolean get() = stripeStyle.startsWith("omega_")
+    val isAncientMegalodon: Boolean get() = id == "ancient_megalodon"
 }
 
 data class ShopCosmetic(
@@ -1035,6 +1037,30 @@ object GameCatalog {
             finColor = Color(0xFFFF1744),
             accentColor = Color(0xFFFF9100),
             stripeStyle = "megagod_hell_demon"
+        ),
+        // ===== TIBURÓN LEGENDARIO POR DESAFÍO (LABORATORIO MARINO) =====
+        SharkSpec(
+            id = "ancient_megalodon",
+            nameEs = "Megalodón Antiguo",
+            nameEn = "Ancient Megalodon",
+            descEs = "Depredador ancestral desbloqueable mediante desafíos del Laboratorio Marino. Mantiene la silueta del Megalodón con aura rúnica.",
+            descEn = "Ancestral predator unlocked via Marine Laboratory challenges. Preserves the Megalodon model with ancient rune aura.",
+            priceCoins = 0,
+            priceGems = 0,
+            baseDamage = 640,
+            baseHealth = 1150,
+            baseSpeed = 196,
+            baseBitePower = 360,
+            tier = 6,
+            scale = 2.18f,
+            primaryPower = SpecialPower.SONIC_ROAR,
+            secondaryPower = SpecialPower.SUPER_BITE,
+            bodyTop = Color(0xFF0A2438),
+            bodyBottom = Color(0xFF8BE8FF),
+            finColor = Color(0xFF00B8D4),
+            accentColor = Color(0xFFFFCA28),
+            stripeStyle = "ancient_megalodon",
+            challengeOnly = true
         ),
         // ===== BOSS EXCLUSIVO PARA CREADOR / STAFF / GM (OCULTO PARA JUGADORES) =====
         SharkSpec(

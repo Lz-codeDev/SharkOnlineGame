@@ -125,6 +125,7 @@ fun FriendsChatPanel(
     globalChat: List<ChatMessageEntity>,
     localAccounts: List<AccountEntity> = emptyList(),
     initialTab: String = "AMIGOS",
+    statusMessage: String? = null,
     onSendFriendRequest: (friendKey: String, friendName: String) -> Unit,
     onRespondFriendRequest: (reqId: String, accept: Boolean) -> Unit,
     onCancelOrRemoveFriend: (reqId: String, friendKey: String, friendName: String) -> Unit,
@@ -171,7 +172,7 @@ fun FriendsChatPanel(
                 bannerBase64 = cu.bannerBase64,
                 maskedEmail = cu.maskedEmail,
                 country = cu.country,
-                isOnline = cu.status.equals("ONLINE", ignoreCase = true)
+                isOnline = com.example.firebase.isCloudPresenceOnline(cu.status, cu.updatedAt)
             )
         }
         cloudLeaderboard.forEach { lb ->
@@ -196,7 +197,7 @@ fun FriendsChatPanel(
                 bannerBase64 = lb.bannerBase64,
                 maskedEmail = lb.maskedEmail,
                 country = lb.country,
-                isOnline = lb.status.equals("ONLINE", ignoreCase = true)
+                isOnline = com.example.firebase.isCloudPresenceOnline(lb.status, lb.updatedAt)
             )
         }
         // Ensure real Creator account (SharkDev) is always findable even for non-Creator players
@@ -229,7 +230,7 @@ fun FriendsChatPanel(
                     bannerBase64 = creator.bannerBase64,
                     maskedEmail = creator.maskedEmail,
                     country = creator.country,
-                    isOnline = true
+                    isOnline = false
                 )
             }
         }
@@ -417,6 +418,40 @@ fun FriendsChatPanel(
 
             Spacer(Modifier.height(6.dp))
 
+            if (!statusMessage.isNullOrBlank()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 5.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xCC063322))
+                        .border(1.dp, SharkEmerald.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = statusMessage,
+                        color = Color(0xFFB9F6CA),
+                        fontSize = 8.8.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            val rawLocalFriendEntries = remember(account.friendsCsv) {
+                account.friendsCsv.split(",").map { it.trim() }.filter { it.isNotBlank() }
+            }
+            val localPendingKeys = remember(rawLocalFriendEntries) {
+                rawLocalFriendEntries
+                    .filter { it.startsWith("pending:", ignoreCase = true) }
+                    .map { it.substringAfter(":").trim() }
+                    .filter { it.isNotBlank() }
+            }
+            val localAcceptedKeys = remember(rawLocalFriendEntries) {
+                rawLocalFriendEntries.filter { !it.startsWith("pending:", ignoreCase = true) }
+            }
+
             LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(5.dp)
@@ -437,9 +472,15 @@ fun FriendsChatPanel(
                             val req = cloudFriendRequests.firstOrNull {
                                 (it.fromUid == p.uid || it.toUid == p.uid) && it.status != "REJECTED"
                             }
+                            val isLocalAccepted = localAcceptedKeys.any {
+                                it.equals(p.uid, ignoreCase = true) || it.equals(p.displayName, ignoreCase = true)
+                            }
+                            val isLocalPending = localPendingKeys.any {
+                                it.equals(p.uid, ignoreCase = true) || it.equals(p.displayName, ignoreCase = true)
+                            }
                             val status = when {
-                                req?.status == "ACCEPTED" -> FriendRelationStatus.ACCEPTED
-                                req?.status == "PENDING" && req.fromUid == selfUid -> FriendRelationStatus.PENDING_OUT
+                                req?.status == "ACCEPTED" || isLocalAccepted -> FriendRelationStatus.ACCEPTED
+                                (req?.status == "PENDING" && req.fromUid == selfUid) || isLocalPending -> FriendRelationStatus.PENDING_OUT
                                 req?.status == "PENDING" && req.toUid == selfUid -> FriendRelationStatus.PENDING_IN
                                 else -> FriendRelationStatus.NONE
                             }
@@ -581,7 +622,122 @@ fun FriendsChatPanel(
                                 }
                             }
                         }
-                    } else if (incoming.isEmpty() && outgoing.isEmpty()) {
+                    }
+                    // LOCAL FRIENDS & LOCAL PENDING (for non-email / offline accounts)
+                    val cloudFriendKeys = acceptedRequests.flatMap { listOf(it.fromUid.lowercase(), it.toUid.lowercase(), it.fromName.lowercase(), it.toName.lowercase()) }.toSet()
+                    val cloudOutgoingKeys = outgoing.flatMap { listOf(it.toUid.lowercase(), it.toName.lowercase()) }.toSet()
+                    val extraLocalFriends = localAcceptedKeys.filter { it.lowercase() !in cloudFriendKeys }
+                    val extraLocalPending = localPendingKeys.filter {
+                        it.lowercase() !in cloudFriendKeys && it.lowercase() !in cloudOutgoingKeys
+                    }
+                    if (extraLocalFriends.isNotEmpty()) {
+                        items(extraLocalFriends, key = { "lf_$it" }) { fKey ->
+                            val info = directory.firstOrNull {
+                                it.uid.equals(fKey, ignoreCase = true) || it.displayName.equals(fKey, ignoreCase = true)
+                            }
+                            val fName = info?.displayName ?: fKey.removePrefix("local:")
+                            val isOnline = info?.isOnline == true
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0xAA052440))
+                                    .border(1.dp, Color(0x4438C8FF), RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        val acc = info?.toAccountEntity() ?: AccountEntity(
+                                            id = -1, username = fName.take(16), displayName = fName,
+                                            passwordSalt = "", passwordHash = "", role = "JUGADOR"
+                                        )
+                                        onViewProfile(acc, info?.uid ?: fKey, info?.maskedEmail?.takeIf { it.isNotBlank() })
+                                    }
+                                    .padding(horizontal = 7.dp, vertical = 5.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF0B3F6B))
+                                        .border(1.2.dp, if (isOnline) SharkEmerald else Color.Gray, CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(fName.take(1).uppercase(), color = Color.White, fontFamily = SharkDisplayFont, fontSize = 11.sp)
+                                }
+                                Column(Modifier.weight(1f)) {
+                                    Text(fName, color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        if (isOnline) "EN LÍNEA" else "DESCONECTADO",
+                                        color = if (isOnline) SharkEmerald else Color(0xFF7B9AB0),
+                                        fontSize = 7.8.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(Color(0x883A0B14))
+                                        .border(1.dp, SharkRuby, RoundedCornerShape(6.dp))
+                                        .clickable { onCancelOrRemoveFriend("", fKey, fName) }
+                                        .padding(horizontal = 6.dp, vertical = 3.dp)
+                                ) {
+                                    Text("×", color = Color(0xFFFF8A80), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                    if (extraLocalPending.isNotEmpty() && outgoing.isEmpty()) {
+                        item {
+                            Text(
+                                if (lang == "EN") "SENT REQUESTS" else "ENVIADAS",
+                                color = SharkGold,
+                                fontFamily = SharkDisplayFont,
+                                fontSize = 9.5.sp,
+                                modifier = Modifier.padding(top = 4.dp)
+                            )
+                        }
+                    }
+                    if (extraLocalPending.isNotEmpty()) {
+                        items(extraLocalPending, key = { "lp_$it" }) { fKey ->
+                            val info = directory.firstOrNull {
+                                it.uid.equals(fKey, ignoreCase = true) || it.displayName.equals(fKey, ignoreCase = true)
+                            }
+                            val fName = info?.displayName ?: fKey.removePrefix("local:")
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0x99302404))
+                                    .border(1.dp, SharkGold.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        val acc = info?.toAccountEntity() ?: AccountEntity(
+                                            id = -1, username = fName.take(16), displayName = fName,
+                                            passwordSalt = "", passwordHash = "", role = "JUGADOR"
+                                        )
+                                        onViewProfile(acc, info?.uid ?: fKey, info?.maskedEmail?.takeIf { it.isNotBlank() })
+                                    }
+                                    .padding(horizontal = 7.dp, vertical = 5.dp)
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(fName, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("⏳ Espera confirmación · \"No amigos\"", color = SharkGold, fontSize = 7.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(Color(0x883A0B14))
+                                        .border(1.dp, SharkRuby, RoundedCornerShape(6.dp))
+                                        .clickable { onCancelOrRemoveFriend("", "pending:$fKey", fName) }
+                                        .padding(horizontal = 6.dp, vertical = 3.dp)
+                                ) {
+                                    Text("×", color = Color(0xFFFF8A80), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                    if (extraLocalFriends.isEmpty() && extraLocalPending.isEmpty() && acceptedRequests.isEmpty() && incoming.isEmpty() && outgoing.isEmpty()) {
                         item {
                             Text(
                                 if (lang == "EN") "Search real players above to add friends." else "Busca jugadores reales arriba para agregar amigos.",

@@ -25,6 +25,7 @@ import com.example.ui.screens.CreatorPanelScreen
 import com.example.ui.screens.GameScreen
 import com.example.ui.screens.MainMenuScreen
 import com.example.ui.screens.MapsScreen
+import com.example.ui.screens.MarineLabScreen
 import com.example.ui.screens.RankedScreen
 import com.example.ui.screens.RedeemCodeScreen
 import com.example.ui.screens.ServersScreen
@@ -35,6 +36,8 @@ import com.example.ui.theme.SharkCyan
 import com.example.ui.theme.SharkOnlineTheme
 
 class MainActivity : ComponentActivity() {
+    private var activeVm: SharkViewModel? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -49,6 +52,7 @@ class MainActivity : ComponentActivity() {
                 val vm: SharkViewModel = viewModel(
                     factory = SharkViewModel.Factory(app.repository, app.soundManager, app.cloudRepository)
                 )
+                activeVm = vm
                 SharkOnlineApp(vm)
             }
         }
@@ -57,11 +61,13 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         (application as? SharkApplication)?.soundManager?.resumeMusic()
+        activeVm?.setCloudPresence("ONLINE")
     }
 
     override fun onPause() {
         super.onPause()
         (application as? SharkApplication)?.soundManager?.pauseMusic()
+        activeVm?.setCloudPresence("OFFLINE")
     }
 }
 
@@ -151,7 +157,20 @@ private fun SharkOnlineApp(vm: SharkViewModel) {
                 timestamp = cm.createdAt?.toDate()?.time ?: System.currentTimeMillis()
             )
         }
-        (globalChat + cloudAsEntities).sortedBy { it.timestamp }
+        // Deduplicate local Room echoes that already exist as synced cloud messages
+        val dedupedLocal = globalChat.filter { localMsg ->
+            val localSender = localMsg.senderName.replace(" ☁", "").trim().lowercase()
+            val localText = localMsg.text.trim().lowercase()
+            val hasCloudDuplicate = cloudAsEntities.any { cloudMsg ->
+                val cloudSender = cloudMsg.senderName.replace(" ☁", "").trim().lowercase()
+                val cloudText = cloudMsg.text.trim().lowercase()
+                localSender == cloudSender &&
+                    localText == cloudText &&
+                    kotlin.math.abs(localMsg.timestamp - cloudMsg.timestamp) < 120_000L
+            }
+            !hasCloudDuplicate
+        }
+        (dedupedLocal + cloudAsEntities).sortedBy { it.timestamp }
     }
 
     val activeAccount = account
@@ -178,6 +197,7 @@ private fun SharkOnlineApp(vm: SharkViewModel) {
                 onOpenSettings = { vm.navigate(AppScreen.SETTINGS) },
                 onOpenCreatorPanel = { vm.navigate(AppScreen.CREATOR) },
                 onOpenAuth = { vm.navigate(AppScreen.AUTH) },
+                onOpenLab = { vm.navigate(AppScreen.LAB) },
                 onUpdateDisplayName = vm::updateDisplayName,
                 onUpdateCountry = vm::updateCountry,
                 onSaveBanner = vm::saveCustomBanner,
@@ -222,8 +242,13 @@ private fun SharkOnlineApp(vm: SharkViewModel) {
                 selfUid = firebaseUid,
                 onSyncPresence = vm::syncRoomPresence,
                 onLeavePresence = vm::leaveOnlineRoomPresence,
-                onMatchFinished = { coins, gems, xp, kills, bossKills, mmrDelta, won, consumed ->
-                    vm.finishMatch(coins, gems, xp, kills, bossKills, mmrDelta, won, consumed)
+                onMatchFinished = { coins, gems, xp, kills, bossKills, mmrDelta, won, consumed, barrelsBroken, cavesLooted, newDiscoveries ->
+                    vm.finishMatch(
+                        coins, gems, xp, kills, bossKills, mmrDelta, won, consumed,
+                        barrelsBroken = barrelsBroken,
+                        cavesLooted = cavesLooted,
+                        newDiscoveries = newDiscoveries
+                    )
                 },
                 onExit = { vm.navigate(AppScreen.MENU) }
             )
@@ -235,6 +260,15 @@ private fun SharkOnlineApp(vm: SharkViewModel) {
                 onEquipShark = vm::equipShark,
                 onUpgradeShark = vm::upgradeShark,
                 onBuyCosmetic = vm::buyCosmetic,
+                onOpenLab = { vm.navigate(AppScreen.LAB) },
+                onBack = { vm.navigate(AppScreen.MENU) }
+            )
+            AppScreen.LAB -> MarineLabScreen(
+                account = activeAccount,
+                settings = settings,
+                statusMessage = statusMsg,
+                onUnlockOrEquipMutation = vm::unlockOrSelectMutation,
+                onClaimAncientMegalodon = vm::claimAncientMegalodon,
                 onBack = { vm.navigate(AppScreen.MENU) }
             )
             AppScreen.CODES -> RedeemCodeScreen(
@@ -422,23 +456,43 @@ private fun SharkOnlineApp(vm: SharkViewModel) {
     // Global read-only profile modal when inspecting another player (from Ranked, Chat, Friends, or Creator Panel)
     val viewed = viewedProfile
     if (viewed != null) {
-        val friendSet = activeAccount.friendsCsv.split(",").map { it.trim() }.filter { it.isNotBlank() }.toSet()
+        val rawFriendTokens = activeAccount.friendsCsv.split(",").map { it.trim() }.filter { it.isNotBlank() }
+        val pendingSet = rawFriendTokens
+            .filter { it.startsWith("pending:", ignoreCase = true) }
+            .map { it.removePrefix("pending:").lowercase() }
+            .toSet()
+        val friendSet = rawFriendTokens
+            .filterNot { it.startsWith("pending:", ignoreCase = true) }
+            .map { it.lowercase() }
+            .toSet()
+        val keyLower = viewed.friendKey.lowercase()
         val matchingReq = cloudFriendRequests.firstOrNull {
             it.status != "REJECTED" && (it.fromUid == viewed.friendKey || it.toUid == viewed.friendKey)
         }
         val friendStatus = when {
-            matchingReq?.status == "ACCEPTED" || viewed.friendKey in friendSet -> com.example.ui.components.FriendRelationStatus.ACCEPTED
+            matchingReq?.status == "ACCEPTED" -> com.example.ui.components.FriendRelationStatus.ACCEPTED
             matchingReq?.status == "PENDING" && !firebaseUid.isNullOrBlank() && matchingReq.fromUid == firebaseUid -> com.example.ui.components.FriendRelationStatus.PENDING_OUT
             matchingReq?.status == "PENDING" && !firebaseUid.isNullOrBlank() && matchingReq.toUid == firebaseUid -> com.example.ui.components.FriendRelationStatus.PENDING_IN
+            keyLower in pendingSet -> com.example.ui.components.FriendRelationStatus.PENDING_OUT
+            keyLower == "sharkdev" && keyLower in friendSet -> com.example.ui.components.FriendRelationStatus.PENDING_OUT
+            keyLower in friendSet -> com.example.ui.components.FriendRelationStatus.ACCEPTED
             else -> com.example.ui.components.FriendRelationStatus.NONE
         }
         val isFriend = friendStatus == com.example.ui.components.FriendRelationStatus.ACCEPTED
         val isSelf = viewed.account.username.equals(activeAccount.username, ignoreCase = true) ||
             (!firebaseUid.isNullOrBlank() && viewed.friendKey == firebaseUid)
+        val offlineNotice = if (firebaseUid.isNullOrBlank() && !isSelf) {
+            if (settings.language == "EN") {
+                "Local view (not signed in with Google) • Sign in with Google to see real level, banner & online status."
+            } else {
+                "Vista local (sin Google) • Inicia sesión con Google para ver nivel, banner y estado real."
+            }
+        } else null
         com.example.ui.components.ProfileModal(
             account = viewed.account,
             lang = settings.language,
             feedbackMessage = statusMsg,
+            offlineNotice = offlineNotice,
             isReadOnly = true,
             isFriend = isFriend,
             friendStatus = friendStatus,

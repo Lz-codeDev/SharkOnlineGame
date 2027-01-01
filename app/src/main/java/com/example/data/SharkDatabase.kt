@@ -15,7 +15,7 @@ import androidx.room.RoomDatabase
         ModLogEntity::class,
         GameRoomEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = false
 )
 abstract class SharkDatabase : RoomDatabase() {
@@ -132,6 +132,22 @@ abstract class SharkDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_8_9 = object : androidx.room.migration.Migration(8, 9) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                addColumnIfMissing(db, "accounts", "selectedMutationId", "TEXT NOT NULL DEFAULT 'none'")
+                addColumnIfMissing(db, "accounts", "unlockedMutationsCsv", "TEXT NOT NULL DEFAULT 'none'")
+                addColumnIfMissing(db, "accounts", "oceanDiscoveriesCsv", "TEXT NOT NULL DEFAULT ''")
+                addColumnIfMissing(db, "accounts", "barrelsBroken", "INTEGER NOT NULL DEFAULT 0")
+                addColumnIfMissing(db, "accounts", "cavesLooted", "INTEGER NOT NULL DEFAULT 0")
+                addColumnIfMissing(db, "accounts", "ancientMegalodonBadge", "INTEGER NOT NULL DEFAULT 0")
+                addColumnIfMissing(db, "settings", "enableWeatherEffects", "INTEGER NOT NULL DEFAULT 1")
+                addColumnIfMissing(db, "settings", "enableVolumetricRays", "INTEGER NOT NULL DEFAULT 1")
+                addColumnIfMissing(db, "settings", "enableEnvParticles", "INTEGER NOT NULL DEFAULT 1")
+                addColumnIfMissing(db, "settings", "enableEnvEvents", "INTEGER NOT NULL DEFAULT 1")
+                addColumnIfMissing(db, "settings", "enableDayNightCycle", "INTEGER NOT NULL DEFAULT 1")
+            }
+        }
+
         fun getInstance(context: Context): SharkDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -139,7 +155,10 @@ abstract class SharkDatabase : RoomDatabase() {
                     SharkDatabase::class.java,
                     "shark_online.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+                    .addMigrations(
+                        MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5,
+                        MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9
+                    )
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
                     .build()

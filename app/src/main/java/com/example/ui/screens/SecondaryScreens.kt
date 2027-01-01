@@ -726,7 +726,7 @@ fun ServersScreen(
                         onClick = {
                             onCreateRoom(
                                 roomName, selectedRegion, selectedBiome, selectedMode,
-                                maxPlayers.toInt(), isPrivate, roomCode, selectedMatchType
+                                maxPlayers.toInt(), isPrivate, if (isPrivate) roomCode else "", selectedMatchType
                             )
                         }
                     )
@@ -883,6 +883,23 @@ fun ServersScreen(
                                                 contentDescription = "Online Synced",
                                                 tint = Color(0xFFE0F7FF),
                                                 modifier = Modifier.size(14.dp)
+                                            )
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(5.dp))
+                                                .background(if (room.isPrivate) SharkRuby.copy(alpha = 0.85f) else SharkEmerald.copy(alpha = 0.85f))
+                                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                                        ) {
+                                            Text(
+                                                text = if (room.isPrivate) {
+                                                    if (lang == "EN") "PRIVATE" else "PRIVADA"
+                                                } else {
+                                                    if (lang == "EN") "PUBLIC" else "PÚBLICA"
+                                                },
+                                                color = if (room.isPrivate) Color.White else Color(0xFF011B0C),
+                                                fontSize = 7.5.sp,
+                                                fontWeight = FontWeight.ExtraBold
                                             )
                                         }
                                     }
@@ -1550,6 +1567,48 @@ fun SettingsScreen(
                                     .background(if (act) SharkCyan else Color(0xFF06253E)).clickable { onSaveSettings(settings.copy(graphicsQuality = q)) },
                                 contentAlignment = Alignment.Center
                             ) { Text(q, color = if (act) Color(0xFF021426) else Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                        }
+                    }
+                    Text(if (lang == "EN") "Ocean Evolution Effects" else "Efectos Ocean Evolution", color = SharkGold, fontFamily = SharkHeadingFont, fontSize = 12.sp)
+                    val toggleItems = listOf(
+                        Triple(if (lang == "EN") "Weather" else "Clima", settings.enableWeatherEffects) { v: Boolean -> onSaveSettings(settings.copy(enableWeatherEffects = v)) },
+                        Triple(if (lang == "EN") "God Rays" else "Rayos/Refr.", settings.enableVolumetricRays) { v: Boolean -> onSaveSettings(settings.copy(enableVolumetricRays = v)) },
+                        Triple(if (lang == "EN") "Particles" else "Partículas", settings.enableEnvParticles) { v: Boolean -> onSaveSettings(settings.copy(enableEnvParticles = v)) },
+                        Triple(if (lang == "EN") "Events" else "Eventos", settings.enableEnvEvents) { v: Boolean -> onSaveSettings(settings.copy(enableEnvEvents = v)) },
+                        Triple(if (lang == "EN") "Day/Night" else "Día/Noche", settings.enableDayNightCycle) { v: Boolean -> onSaveSettings(settings.copy(enableDayNightCycle = v)) }
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        toggleItems.take(3).forEach { (label, enabled, onToggle) ->
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (enabled) SharkEmerald.copy(alpha = 0.25f) else Color(0xFF06253E))
+                                    .border(1.dp, if (enabled) SharkEmerald else GlassPanelBorder, RoundedCornerShape(10.dp))
+                                    .clickable { onToggle(!enabled) }
+                                    .testTag("toggle_ocean_${label.lowercase().replace("/", "_")}"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("${if (enabled) "✓ " else ""}$label", color = if (enabled) Color.White else Color(0xFF90A4AE), fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        toggleItems.drop(3).forEach { (label, enabled, onToggle) ->
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (enabled) SharkEmerald.copy(alpha = 0.25f) else Color(0xFF06253E))
+                                    .border(1.dp, if (enabled) SharkEmerald else GlassPanelBorder, RoundedCornerShape(10.dp))
+                                    .clickable { onToggle(!enabled) }
+                                    .testTag("toggle_ocean_${label.lowercase().replace("/", "_")}"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("${if (enabled) "✓ " else ""}$label", color = if (enabled) Color.White else Color(0xFF90A4AE), fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                     Text(if (lang == "EN") "Controls" else "Controles", color = SharkCyan, fontFamily = SharkHeadingFont, fontSize = 13.sp)

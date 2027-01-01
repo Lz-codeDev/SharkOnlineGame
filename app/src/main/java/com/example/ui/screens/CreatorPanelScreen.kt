@@ -209,17 +209,23 @@ fun CreatorPanelScreen(
             )
         }
 
-        // Merge real Cloud Firestore users + Leaderboard entries (and local accounts ONLY in OFFLINE mode!)
-        val unifiedPlayers = remember(accounts, cloudUsers, cloudLeaderboard, playerListOnlineOnly) {
+        // Merge real Cloud Firestore users + Leaderboard entries with live heartbeat presence
+        val unifiedPlayers = remember(accounts, cloudUsers, cloudLeaderboard, currentAccount, playerListOnlineOnly) {
             data class Merged(val key: String, val cloudUid: String?, val acc: AccountEntity, val hasCloud: Boolean)
             val list = mutableListOf<Merged>()
             val seenNames = mutableSetOf<String>()
+            val selfNameLower = currentAccount.displayName.ifBlank { currentAccount.username }.lowercase()
+            val selfIsCreator = currentAccount.role.equals("CREADOR", ignoreCase = true)
 
             cloudUsers.forEach { cu ->
                 val uid = cu.userId.ifBlank { cu.id }
                 if (uid.isBlank()) return@forEach
                 val disp = cu.displayName.ifBlank { "Jugador" }
                 if (disp.lowercase() in knownNpcBots) return@forEach
+                val isSelf = disp.lowercase() == selfNameLower ||
+                    (selfIsCreator && cu.role.equals("CREADOR", ignoreCase = true))
+                val realOnline = isSelf || com.example.firebase.isCloudPresenceOnline(cu.status, cu.updatedAt)
+                val realStatus = if (realOnline) "ONLINE" else "OFFLINE"
                 seenNames.add(disp.lowercase())
                 list.add(
                     Merged(
@@ -227,34 +233,35 @@ fun CreatorPanelScreen(
                         cloudUid = uid,
                         hasCloud = true,
                         acc = AccountEntity(
-                            id = -(uid.hashCode().and(0x3FFFF) + 100),
+                            id = if (isSelf) currentAccount.id else -(uid.hashCode().and(0x3FFFF) + 100),
                             username = uid.take(12),
                             displayName = disp,
                             passwordSalt = "",
                             passwordHash = "",
-                            role = cu.role.ifBlank { "JUGADOR" },
-                            customTag = cu.customTag,
-                            coins = cu.coins.toInt(),
-                            gems = cu.gems.toInt(),
-                            level = cu.level.toInt().coerceAtLeast(1),
-                            xp = cu.xp.toInt(),
-                            rankedMmr = cu.rankedMmr.toInt(),
-                            wins = cu.wins.toInt(),
-                            kills = cu.kills.toInt(),
-                            bossKills = cu.bossKills.toInt(),
-                            selectedSharkId = cu.selectedSharkId.ifBlank { "normal" },
-                            selectedSkinId = cu.selectedSkinId.ifBlank { "default" },
-                            selectedTrailId = cu.selectedTrailId.ifBlank { "bubbles" },
-                            selectedDecorId = cu.selectedDecorId.ifBlank { "none" },
-                            selectedRankTitleId = cu.selectedRankTitleId,
-                            bannerUnlocked = cu.bannerUnlocked,
-                            bannerBase64 = cu.bannerBase64,
-                            maskedEmail = cu.maskedEmail,
-                            country = cu.country,
+                            role = if (isSelf) currentAccount.role.ifBlank { cu.role.ifBlank { "JUGADOR" } } else cu.role.ifBlank { "JUGADOR" },
+                            customTag = cu.customTag.ifBlank { if (isSelf) currentAccount.customTag else "" },
+                            coins = if (isSelf) currentAccount.coins else cu.coins.toInt(),
+                            gems = if (isSelf) currentAccount.gems else cu.gems.toInt(),
+                            level = maxOf(cu.level.toInt().coerceAtLeast(1), if (isSelf) currentAccount.level else 1),
+                            xp = maxOf(cu.xp.toInt(), if (isSelf) currentAccount.xp else 0),
+                            rankedMmr = maxOf(cu.rankedMmr.toInt(), if (isSelf) currentAccount.rankedMmr else 0),
+                            wins = maxOf(cu.wins.toInt(), if (isSelf) currentAccount.wins else 0),
+                            kills = maxOf(cu.kills.toInt(), if (isSelf) currentAccount.kills else 0),
+                            bossKills = maxOf(cu.bossKills.toInt(), if (isSelf) currentAccount.bossKills else 0),
+                            selectedSharkId = (if (isSelf) currentAccount.selectedSharkId else cu.selectedSharkId).ifBlank { "normal" },
+                            selectedSkinId = (if (isSelf) currentAccount.selectedSkinId else cu.selectedSkinId).ifBlank { "default" },
+                            selectedTrailId = (if (isSelf) currentAccount.selectedTrailId else cu.selectedTrailId).ifBlank { "bubbles" },
+                            selectedDecorId = (if (isSelf) currentAccount.selectedDecorId else cu.selectedDecorId).ifBlank { "none" },
+                            selectedRankTitleId = if (isSelf) currentAccount.selectedRankTitleId.ifBlank { cu.selectedRankTitleId } else cu.selectedRankTitleId,
+                            bannerUnlocked = cu.bannerUnlocked || (isSelf && currentAccount.bannerUnlocked),
+                            bannerUri = if (isSelf) currentAccount.bannerUri else "",
+                            bannerBase64 = if (isSelf) currentAccount.bannerBase64.ifBlank { cu.bannerBase64 } else cu.bannerBase64,
+                            maskedEmail = if (isSelf) currentAccount.maskedEmail.ifBlank { cu.maskedEmail } else cu.maskedEmail,
+                            country = if (isSelf) currentAccount.country.ifBlank { cu.country } else cu.country,
                             isBanned = cu.isBanned,
                             banReason = cu.banReason,
                             isKicked = cu.isKicked,
-                            status = cu.status.ifBlank { "ONLINE" }
+                            status = realStatus
                         )
                     )
                 )
@@ -264,6 +271,10 @@ fun CreatorPanelScreen(
                 if (uid.isBlank() || list.any { it.cloudUid == uid }) return@forEach
                 val disp = lb.displayName.ifBlank { "Jugador" }
                 if (disp.lowercase() in knownNpcBots) return@forEach
+                val isSelf = disp.lowercase() == selfNameLower ||
+                    (selfIsCreator && lb.role.equals("CREADOR", ignoreCase = true))
+                val realOnline = isSelf || com.example.firebase.isCloudPresenceOnline(lb.status, lb.updatedAt)
+                val realStatus = if (realOnline) "ONLINE" else "OFFLINE"
                 seenNames.add(disp.lowercase())
                 list.add(
                     Merged(
@@ -271,50 +282,61 @@ fun CreatorPanelScreen(
                         cloudUid = uid,
                         hasCloud = true,
                         acc = AccountEntity(
-                            id = -(uid.hashCode().and(0x3FFFF) + 100),
+                            id = if (isSelf) currentAccount.id else -(uid.hashCode().and(0x3FFFF) + 100),
                             username = uid.take(12),
                             displayName = disp,
                             passwordSalt = "",
                             passwordHash = "",
-                            role = lb.role.ifBlank { "JUGADOR" },
-                            customTag = lb.customTag,
-                            coins = 0,
-                            gems = 0,
-                            level = lb.level.toInt().coerceAtLeast(1),
-                            rankedMmr = lb.rankedMmr.toInt(),
-                            wins = lb.wins.toInt(),
-                            kills = lb.kills.toInt(),
-                            bossKills = lb.bossKills.toInt(),
-                            selectedSharkId = lb.selectedSharkId.ifBlank { "normal" },
-                            selectedSkinId = lb.selectedSkinId.ifBlank { "default" },
-                            selectedTrailId = lb.selectedTrailId.ifBlank { "bubbles" },
-                            selectedDecorId = lb.selectedDecorId.ifBlank { "none" },
-                            selectedRankTitleId = lb.selectedRankTitleId,
-                            bannerUnlocked = lb.bannerUnlocked,
-                            bannerBase64 = lb.bannerBase64,
-                            maskedEmail = lb.maskedEmail,
-                            country = lb.country,
+                            role = if (isSelf) currentAccount.role.ifBlank { lb.role.ifBlank { "JUGADOR" } } else lb.role.ifBlank { "JUGADOR" },
+                            customTag = lb.customTag.ifBlank { if (isSelf) currentAccount.customTag else "" },
+                            coins = if (isSelf) currentAccount.coins else 0,
+                            gems = if (isSelf) currentAccount.gems else 0,
+                            level = maxOf(lb.level.toInt().coerceAtLeast(1), if (isSelf) currentAccount.level else 1),
+                            xp = if (isSelf) currentAccount.xp else 0,
+                            rankedMmr = maxOf(lb.rankedMmr.toInt(), if (isSelf) currentAccount.rankedMmr else 0),
+                            wins = maxOf(lb.wins.toInt(), if (isSelf) currentAccount.wins else 0),
+                            kills = maxOf(lb.kills.toInt(), if (isSelf) currentAccount.kills else 0),
+                            bossKills = maxOf(lb.bossKills.toInt(), if (isSelf) currentAccount.bossKills else 0),
+                            selectedSharkId = (if (isSelf) currentAccount.selectedSharkId else lb.selectedSharkId).ifBlank { "normal" },
+                            selectedSkinId = (if (isSelf) currentAccount.selectedSkinId else lb.selectedSkinId).ifBlank { "default" },
+                            selectedTrailId = (if (isSelf) currentAccount.selectedTrailId else lb.selectedTrailId).ifBlank { "bubbles" },
+                            selectedDecorId = (if (isSelf) currentAccount.selectedDecorId else lb.selectedDecorId).ifBlank { "none" },
+                            selectedRankTitleId = if (isSelf) currentAccount.selectedRankTitleId.ifBlank { lb.selectedRankTitleId } else lb.selectedRankTitleId,
+                            bannerUnlocked = lb.bannerUnlocked || (isSelf && currentAccount.bannerUnlocked),
+                            bannerUri = if (isSelf) currentAccount.bannerUri else "",
+                            bannerBase64 = if (isSelf) currentAccount.bannerBase64.ifBlank { lb.bannerBase64 } else lb.bannerBase64,
+                            maskedEmail = if (isSelf) currentAccount.maskedEmail.ifBlank { lb.maskedEmail } else lb.maskedEmail,
+                            country = if (isSelf) currentAccount.country.ifBlank { lb.country } else lb.country,
                             isBanned = lb.isBanned,
                             banReason = lb.banReason,
-                            status = lb.status.ifBlank { "ONLINE" }
+                            status = realStatus
                         )
                     )
                 )
             }
+            if (selfNameLower !in seenNames) {
+                list.add(
+                    Merged(
+                        key = "local:${currentAccount.id}",
+                        cloudUid = null,
+                        acc = currentAccount.copy(status = "ONLINE"),
+                        hasCloud = false
+                    )
+                )
+                seenNames.add(selfNameLower)
+            }
             if (!playerListOnlineOnly) {
                 accounts.forEach { a ->
                     val keyName = a.displayName.ifBlank { a.username }.lowercase()
-                    if (keyName in seenNames && a.username.startsWith("g_")) return@forEach
-                    list.add(Merged(key = "local:${a.id}", cloudUid = null, acc = a, hasCloud = false))
-                }
-            } else {
-                // Always ensure the signed-in Creator account itself is searchable in ONLINE mode
-                val selfDisp = currentAccount.displayName.ifBlank { currentAccount.username }.lowercase()
-                if (selfDisp !in seenNames) {
-                    list.add(Merged(key = "local:${currentAccount.id}", cloudUid = null, acc = currentAccount, hasCloud = false))
+                    if (keyName in seenNames) return@forEach
+                    list.add(Merged(key = "local:${a.id}", cloudUid = null, acc = a.copy(status = if (a.id == currentAccount.id) "ONLINE" else "OFFLINE"), hasCloud = false))
                 }
             }
-            list
+            if (playerListOnlineOnly) {
+                list.filter { it.acc.status == "ONLINE" && !it.acc.isBanned }
+            } else {
+                list
+            }
         }
 
         var selectedPlayerKey by remember(unifiedPlayers) {
@@ -394,7 +416,7 @@ fun CreatorPanelScreen(
                         Box(Modifier.size(7.dp).clip(CircleShape).background(SharkEmerald))
                         Spacer(Modifier.width(4.dp))
                         Text(
-                            "${server.name} | ${unifiedPlayers.size} ${if (playerListOnlineOnly) "ONLINE" else "OFFLINE"}",
+                            "${server.name} | ${unifiedPlayers.count { it.acc.status == "ONLINE" }} ONLINE",
                             color = Color.White,
                             fontSize = 9.5.sp,
                             maxLines = 1

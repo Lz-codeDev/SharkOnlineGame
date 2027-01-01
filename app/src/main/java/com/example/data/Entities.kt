@@ -49,7 +49,13 @@ data class AccountEntity(
     val banReason: String = "",
     val isKicked: Boolean = false,
     val status: String = "ONLINE", // ONLINE, AFK, OFFLINE
-    val lastSeenAt: Long = System.currentTimeMillis()
+    val lastSeenAt: Long = System.currentTimeMillis(),
+    val selectedMutationId: String = "none",
+    val unlockedMutationsCsv: String = "none",
+    val oceanDiscoveriesCsv: String = "",
+    val barrelsBroken: Int = 0,
+    val cavesLooted: Int = 0,
+    val ancientMegalodonBadge: Boolean = false
 )
 
 @Entity(tableName = "promo_codes")
@@ -100,7 +106,12 @@ data class SettingsEntity(
     val language: String = "ES", // ES, EN
     val activeServerId: String = "eu_west",
     val colorSaturation: Float = 1.28f,
-    val colorVibrance: Float = 1.08f
+    val colorVibrance: Float = 1.08f,
+    val enableWeatherEffects: Boolean = true,
+    val enableVolumetricRays: Boolean = true,
+    val enableEnvParticles: Boolean = true,
+    val enableEnvEvents: Boolean = true,
+    val enableDayNightCycle: Boolean = true
 )
 
 @Entity(tableName = "mod_logs")

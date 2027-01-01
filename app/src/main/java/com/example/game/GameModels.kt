@@ -169,5 +169,12 @@ data class HudSnapshot(
     val isOnlineMode: Boolean = false,
     val realPlayerCount: Int = 1,
     val gemFishTimerSec: Float = 300f,
-    val gemFishActive: Boolean = false
+    val gemFishActive: Boolean = false,
+    val weatherIcon: String = "☀️",
+    val weatherLabel: String = "Despejado",
+    val timeIcon: String = "☀️",
+    val timeLabel: String = "Día",
+    val activeEventBanner: String? = null,
+    val barrelsBroken: Int = 0,
+    val cavesLooted: Int = 0
 )
