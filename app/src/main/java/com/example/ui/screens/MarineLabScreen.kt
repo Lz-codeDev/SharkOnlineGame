@@ -98,6 +98,7 @@ fun MarineLabScreen(
     account: AccountEntity,
     settings: SettingsEntity,
     statusMessage: String?,
+    statusIsError: Boolean = false,
     onUnlockOrEquipMutation: (String, Boolean) -> Unit,
     onClaimAncientMegalodon: () -> Unit,
     onBack: () -> Unit
@@ -107,6 +108,7 @@ fun MarineLabScreen(
     val sprites = rememberSharkSprites()
     var activeTab by remember { mutableStateOf(LabTab.OBSERVE) }
     var previewMutationId by remember(account.selectedMutationId) { mutableStateOf(account.selectedMutationId) }
+    var localFeedback by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     var compareSharkId by remember { mutableStateOf("megalodon") }
     var nightPreview by remember { mutableStateOf(false) }
 
@@ -184,15 +186,25 @@ fun MarineLabScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (!statusMessage.isNullOrBlank()) {
+                    val activeBannerText = statusMessage?.takeIf { it.isNotBlank() } ?: localFeedback?.first
+                    val activeBannerErr = if (!statusMessage.isNullOrBlank()) statusIsError else (localFeedback?.second == true)
+                    if (!activeBannerText.isNullOrBlank()) {
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(Color(0xCC062842))
-                                .border(1.dp, SharkGold, RoundedCornerShape(10.dp))
-                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                                .background(if (activeBannerErr) Color(0xDD440B14) else Color(0xDD062E22))
+                                .border(1.2.dp, if (activeBannerErr) SharkRuby else SharkEmerald, RoundedCornerShape(10.dp))
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                                .testTag("lab_status_banner")
                         ) {
-                            Text(statusMessage, color = SharkGold, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                activeBannerText,
+                                color = if (activeBannerErr) Color(0xFFFFB4BC) else Color(0xFFB9F6CA),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                     Row(
@@ -441,10 +453,37 @@ fun MarineLabScreen(
                             unlockedIds = unlockedMutations,
                             equippedId = account.selectedMutationId,
                             previewId = previewMutationId,
+                            coins = account.coins,
+                            gems = account.gems,
                             hasAncientMegalodon = megState.isUnlocked,
                             lang = lang,
                             onPreview = { previewMutationId = it },
-                            onBuyOrEquip = onUnlockOrEquipMutation
+                            onGoToMegalodonChallenge = {
+                                activeTab = LabTab.MEGALODON
+                                localFeedback = (if (lang == "EN") "Complete the Ancient Megalodon challenges to unlock!" else "Completa los desafíos del Megalodón Antiguo para desbloquearlo.") to false
+                            },
+                            onBuyOrEquip = { id, useGems ->
+                                previewMutationId = id
+                                val spec = OceanEvolutionCatalog.mutationById(id)
+                                val alreadyUnlocked = id == "none" || unlockedMutations.contains(id) || (id == "mut_ancient_rune" && megState.isUnlocked)
+                                if (!alreadyUnlocked && id != "mut_ancient_rune") {
+                                    val canBuy = if (useGems && spec.priceGems > 0) account.gems >= spec.priceGems else account.coins >= spec.priceCoins
+                                    localFeedback = if (canBuy) {
+                                        (if (lang == "EN") "Unlocking ${spec.nameEn}..." else "Desbloqueando ${spec.nameEs}...") to false
+                                    } else {
+                                        (if (useGems) {
+                                            if (lang == "EN") "Not enough gems: need ${spec.priceGems} (have ${account.gems})"
+                                            else "Gemas insuficientes: necesitas ${spec.priceGems} (tienes ${account.gems})"
+                                        } else {
+                                            if (lang == "EN") "Not enough coins: need ${spec.priceCoins} (have ${account.coins})"
+                                            else "Monedas insuficientes: necesitas ${spec.priceCoins} (tienes ${account.coins})"
+                                        }) to true
+                                    }
+                                } else {
+                                    localFeedback = null
+                                }
+                                onUnlockOrEquipMutation(id, useGems)
+                            }
                         )
                         LabTab.COMPARE -> ComparePanel(equippedShark, previewMutation, compareShark, comparePool, lang) { compareSharkId = it }
                         LabTab.MEGALODON -> MegalodonPanel(megState, lang, onClaimAncientMegalodon)
@@ -525,9 +564,12 @@ private fun MutationsPanel(
     unlockedIds: Set<String>,
     equippedId: String,
     previewId: String,
+    coins: Int,
+    gems: Int,
     hasAncientMegalodon: Boolean,
     lang: String,
     onPreview: (String) -> Unit,
+    onGoToMegalodonChallenge: () -> Unit,
     onBuyOrEquip: (String, Boolean) -> Unit
 ) {
     LazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -535,6 +577,8 @@ private fun MutationsPanel(
             val unlocked = m.id == "none" || unlockedIds.contains(m.id) || (m.id == "mut_ancient_rune" && hasAncientMegalodon)
             val equipped = equippedId == m.id
             val previewing = previewId == m.id
+            val canAffordCoins = coins >= m.priceCoins
+            val canAffordGems = m.priceGems > 0 && gems >= m.priceGems
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -555,37 +599,69 @@ private fun MutationsPanel(
                 }
                 Spacer(Modifier.width(6.dp))
                 when {
-                    equipped -> Icon(Icons.Rounded.CheckCircle, contentDescription = "Equipped", tint = SharkEmerald, modifier = Modifier.size(22.dp))
+                    equipped -> Icon(Icons.Rounded.CheckCircle, contentDescription = "Equipped", tint = SharkEmerald, modifier = Modifier.size(24.dp))
                     unlocked -> Box(
                         modifier = Modifier
                             .height(48.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(SharkEmerald)
+                            .border(1.dp, Color.White.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+                            .testTag("lab_equip_${m.id}")
                             .clickable { onBuyOrEquip(m.id, false) }
                             .padding(horizontal = 12.dp),
                         contentAlignment = Alignment.Center
                     ) { Text(if (lang == "EN") "EQUIP" else "USAR", color = Color(0xFF021426), fontFamily = SharkDisplayFont, fontSize = 10.sp) }
-                    m.id == "mut_ancient_rune" -> Text(if (lang == "EN") "CHALLENGE" else "DESAFÍO", color = SharkGold, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                    m.id == "mut_ancient_rune" -> Box(
+                        modifier = Modifier
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xCC3B2500))
+                            .border(1.2.dp, SharkGold, RoundedCornerShape(10.dp))
+                            .testTag("lab_challenge_ancient")
+                            .clickable { onGoToMegalodonChallenge() }
+                            .padding(horizontal = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(if (lang == "EN") "CHALLENGE" else "DESAFÍO", color = SharkGold, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                    }
                     else -> Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         Box(
                             modifier = Modifier
                                 .height(48.dp)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(SharkGold)
+                                .background(if (canAffordCoins) SharkGold else Color(0xFF3E3520))
+                                .border(1.dp, if (canAffordCoins) Color(0xFFFFF59D) else Color(0xFF6B5D38), RoundedCornerShape(10.dp))
+                                .testTag("lab_buy_coins_${m.id}")
                                 .clickable { onBuyOrEquip(m.id, false) }
                                 .padding(horizontal = 8.dp),
                             contentAlignment = Alignment.Center
-                        ) { Text("🪙${m.priceCoins}", color = Color(0xFF021426), fontWeight = FontWeight.Bold, fontSize = 9.5.sp) }
+                        ) {
+                            Text(
+                                "🪙${com.example.ui.components.formatNumber(m.priceCoins)}",
+                                color = if (canAffordCoins) Color(0xFF021426) else Color(0xFFD6C8A0),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 9.5.sp
+                            )
+                        }
                         if (m.priceGems > 0) {
                             Box(
                                 modifier = Modifier
                                     .height(48.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(SharkCyan)
+                                    .background(if (canAffordGems) SharkCyan else Color(0xFF173645))
+                                    .border(1.dp, if (canAffordGems) Color(0xFFB2EBF2) else Color(0xFF386073), RoundedCornerShape(10.dp))
+                                    .testTag("lab_buy_gems_${m.id}")
                                     .clickable { onBuyOrEquip(m.id, true) }
                                     .padding(horizontal = 8.dp),
                                 contentAlignment = Alignment.Center
-                            ) { Text("💎${m.priceGems}", color = Color(0xFF021426), fontWeight = FontWeight.Bold, fontSize = 9.5.sp) }
+                            ) {
+                                Text(
+                                    "💎${m.priceGems}",
+                                    color = if (canAffordGems) Color(0xFF021426) else Color(0xFF9AC6D9),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 9.5.sp
+                                )
+                            }
                         }
                     }
                 }

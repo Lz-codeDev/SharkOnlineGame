@@ -82,6 +82,7 @@ import com.example.R
 import com.example.data.AccountEntity
 import com.example.data.GameCatalog
 import com.example.game.sharkDrawableRes
+import com.example.game.sharkOrMutationDrawableRes
 import com.example.ui.theme.GlassPanelBorder
 import com.example.ui.theme.SharkCyan
 import com.example.ui.theme.SharkCyanDark
@@ -260,6 +261,15 @@ fun ProfileModal(
     var isEditing by remember { mutableStateOf(false) }
     var showCountryPicker by remember { mutableStateOf(false) }
     var showRankPicker by remember { mutableStateOf(false) }
+    var bannerGateError by remember { mutableStateOf<String?>(null) }
+    val isBotAccount = remember(account.username, account.displayName) {
+        val knownBots = setOf(
+            "xx_destructor_xx", "shadowjaws", "lareinadelmar",
+            "marina_22", "elpaco", "alexshark", "tiburonking",
+            "sharkonline", "abismal_99", "neptuno_pro"
+        )
+        account.username.lowercase() in knownBots || account.displayName.lowercase() in knownBots
+    }
     var draftName by remember(account.displayName, account.username) {
         mutableStateOf(displayTitle)
     }
@@ -465,9 +475,18 @@ fun ProfileModal(
                                     RoundedCornerShape(14.dp)
                                 )
                                 .clickable {
-                                    bannerPicker.launch(
-                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                    )
+                                    if (!account.bannerUnlocked && account.gems < GameCatalog.BANNER_PRICE_GEMS) {
+                                        bannerGateError = if (lang == "EN") {
+                                            "You need ${numFmt.format(GameCatalog.BANNER_PRICE_GEMS)} gems to unlock custom banners (you have ${numFmt.format(account.gems)})."
+                                        } else {
+                                            "Necesitas ${numFmt.format(GameCatalog.BANNER_PRICE_GEMS)} gemas para desbloquear el banner (tienes ${numFmt.format(account.gems)})."
+                                        }
+                                    } else {
+                                        bannerGateError = null
+                                        bannerPicker.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                        )
+                                    }
                                 }
                                 .padding(horizontal = 10.dp, vertical = 5.dp)
                                 .testTag("btn_profile_banner_pick")
@@ -482,7 +501,7 @@ fun ProfileModal(
                                 text = if (account.bannerUnlocked) {
                                     if (lang == "EN") "CHANGE BANNER (IMG/GIF)" else "CAMBIAR BANNER (IMG/GIF)"
                                 } else {
-                                    "BANNER IMG/GIF • 1,000"
+                                    "BANNER IMG/GIF • ${numFmt.format(GameCatalog.BANNER_PRICE_GEMS)}"
                                 },
                                 color = Color.White,
                                 fontFamily = SharkHeadingFont,
@@ -520,6 +539,25 @@ fun ProfileModal(
                         )
                     }
                 }
+                if (!bannerGateError.isNullOrBlank()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xDD440B14))
+                            .border(1.2.dp, Color(0xFFFF5252), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                            .testTag("profile_banner_gate_error")
+                    ) {
+                        Text(
+                            text = bannerGateError.orEmpty(),
+                            color = Color(0xFFFFCDD2),
+                            fontFamily = SharkHeadingFont,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
                 if (!feedbackMessage.isNullOrBlank()) {
                     Text(
                         text = feedbackMessage,
@@ -540,23 +578,24 @@ fun ProfileModal(
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        // Golden Double-Ring Circular Shark Avatar with SMOOTH REALISTIC FLAMES & CROWN
+                        // Golden Double-Ring Circular Shark Avatar with tier-matched animated aura (kept compact so it never covers the banner!)
                         Box(
                             contentAlignment = Alignment.Center,
-                            modifier = Modifier.size(if (hasFlames) 110.dp else 86.dp)
+                            modifier = Modifier.size(if (hasFlames) 94.dp else 82.dp)
                         ) {
                             ProfileFlameAvatarRing(
                                 isCreator = isCreator,
                                 hasFlames = hasFlames,
+                                level = account.level,
                                 modifier = Modifier.fillMaxSize()
                             )
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .padding(top = if (isCreator) 8.dp else 0.dp)
-                                    .size(if (hasFlames) 76.dp else 78.dp)
+                                    .padding(top = if (isCreator) 6.dp else 0.dp)
+                                    .size(if (hasFlames) 68.dp else 72.dp)
                                     .shadow(
-                                        elevation = 16.dp,
+                                        elevation = 14.dp,
                                         shape = CircleShape,
                                         ambientColor = if (isCreator) Color(0xFFFF2BD6) else SharkGold,
                                         spotColor = if (isCreator) Color(0xFFFF6D00) else SharkGold
@@ -589,22 +628,14 @@ fun ProfileModal(
                                         .border(2.dp, Color(0xFFFFF1A8), CircleShape)
                                 ) {
                                     Image(
-                                        painter = painterResource(id = sharkDrawableRes(activeShark.id)),
+                                        painter = painterResource(id = sharkOrMutationDrawableRes(activeShark.id, account.selectedMutationId)),
                                         contentDescription = sharkName,
                                         contentScale = ContentScale.Fit,
                                         modifier = Modifier
                                             .fillMaxSize()
-                                            .padding(6.dp)
+                                            .padding(5.dp)
                                     )
                                 }
-                            }
-                            if (hasFlames) {
-                                FlameLevelPill(
-                                    level = account.level,
-                                    lang = lang,
-                                    isCreator = isCreator,
-                                    modifier = Modifier.align(Alignment.BottomCenter)
-                                )
                             }
                         }
 
@@ -663,7 +694,7 @@ fun ProfileModal(
                             }
                             Spacer(Modifier.height(2.dp))
                             Text(
-                                text = "$sharkName  •  $rankTitleName",
+                                text = if (isBotAccount) sharkName else "$sharkName  •  $rankTitleName",
                                 color = TextSecondary,
                                 fontFamily = SharkHeadingFont,
                                 fontSize = 11.5.sp,
@@ -800,34 +831,34 @@ fun ProfileModal(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            // Level Pill (avoid duplicate if already shown overlapping the flaming avatar ring)
-                            if (!hasFlames) {
-                                FlameLevelPill(level = account.level, lang = lang, isCreator = isCreator)
-                            }
+                            // Level Pill placed cleanly in the lower row so it never floats over the banner!
+                            FlameLevelPill(level = account.level, lang = lang, isCreator = isCreator)
 
-                            // Gold Rank Pill
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(Color(0xCC2A1B00))
-                                    .border(1.3.dp, SharkGold.copy(alpha = 0.9f), RoundedCornerShape(14.dp))
-                                    .padding(horizontal = 10.dp, vertical = 4.dp)
-                            ) {
-                                Icon(
-                                    Icons.Rounded.Shield,
-                                    contentDescription = null,
-                                    tint = SharkGold,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Text(
-                                    text = "${if (lang == "EN") "Rank" else "Rango"}: ${rankTitleName.uppercase()}",
-                                    color = rankSpec.accentColor,
-                                    fontFamily = SharkHeadingFont,
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
+                            // Gold Rank Pill (omitted for NPC bots!)
+                            if (!isBotAccount) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(Color(0xCC2A1B00))
+                                        .border(1.3.dp, SharkGold.copy(alpha = 0.9f), RoundedCornerShape(14.dp))
+                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Shield,
+                                        contentDescription = null,
+                                        tint = SharkGold,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = "${if (lang == "EN") "Rank" else "Rango"}: ${rankTitleName.uppercase()}",
+                                        color = rankSpec.accentColor,
+                                        fontFamily = SharkHeadingFont,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                             }
                             if (account.ancientMegalodonBadge) {
                                 Row(

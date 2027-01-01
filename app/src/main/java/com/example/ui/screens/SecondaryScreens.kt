@@ -1189,7 +1189,16 @@ fun RankedScreen(
                         color = SharkCyan, fontFamily = SharkHeadingFont, fontSize = 11.5.sp, fontWeight = FontWeight.Bold
                     )
                     Spacer(Modifier.height(6.dp))
+                    val knownBots = remember {
+                        setOf(
+                            "xx_destructor_xx", "shadowjaws", "lareinadelmar",
+                            "marina_22", "elpaco", "alexshark", "tiburonking",
+                            "sharkonline", "abismal_99", "neptuno_pro"
+                        )
+                    }
                     top.forEachIndexed { idx, (p, fKey, mEmail) ->
+                        val isBot = p.username.lowercase() in knownBots || p.displayName.lowercase() in knownBots
+                        val rankSpec = if (!isBot) GameCatalog.resolvedRankTitle(p) else null
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1205,6 +1214,27 @@ fun RankedScreen(
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.weight(1f)) {
                                 Text("#${idx + 1}", color = if (idx < 3) SharkGold else TextSecondary, fontFamily = SharkDisplayFont, fontSize = 11.5.sp)
                                 Text(p.displayName.ifBlank { p.username }, color = Color.White, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (isBot) {
+                                    Text(
+                                        "BOT",
+                                        color = Color(0xFFB0BEC5),
+                                        fontSize = 8.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(5.dp))
+                                            .background(Color(0x88263238))
+                                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                                    )
+                                } else if (rankSpec != null) {
+                                    Text(
+                                        if (lang == "EN") rankSpec.nameEn else rankSpec.nameEs,
+                                        color = rankSpec.accentColor,
+                                        fontSize = 8.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                             Text("${p.rankedMmr} MMR", color = SharkGold, fontFamily = SharkHeadingFont, fontSize = 11.5.sp)
                         }

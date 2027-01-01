@@ -148,10 +148,10 @@ fun CreatorPanelScreen(
     var localActionFeedback by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        Image(
-            painter = painterResource(id = R.drawable.bg_creator_shark),
+        PanelBackgroundImage(
+            bgImagePath = themeConfig.bgImagePath,
+            defaultResId = R.drawable.bg_creator_shark,
             contentDescription = "Creator Panel Background",
-            contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize()
         )
         Box(

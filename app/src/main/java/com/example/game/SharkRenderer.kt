@@ -52,6 +52,21 @@ fun sharkDrawableRes(sharkId: String): Int = when (sharkId) {
     else -> R.drawable.spr_shark_white
 }
 
+fun mutationDrawableRes(mutationId: String): Int? = when (mutationId) {
+    "mut_toxic_spore" -> R.drawable.spr_mut_toxic
+    "mut_reef_glow", "mut_storm_volt" -> R.drawable.spr_mut_speed
+    "mut_coral_bloom" -> R.drawable.spr_mut_brutal
+    "mut_cryo_frost" -> R.drawable.spr_mut_arctic
+    "mut_magma_vein", "mut_solar_gold" -> R.drawable.spr_mut_magma
+    "mut_void_abyss" -> R.drawable.spr_mut_void
+    "mut_prism_tide" -> R.drawable.spr_mut_prism
+    "mut_ancient_rune" -> R.drawable.spr_mut_ancient
+    else -> null
+}
+
+fun sharkOrMutationDrawableRes(sharkId: String, mutationId: String): Int =
+    mutationDrawableRes(mutationId) ?: sharkDrawableRes(sharkId)
+
 object SharkSpriteCache {
     private val cache = mutableMapOf<Int, ImageBitmap>()
 
@@ -629,8 +644,14 @@ object SharkRenderer {
 
                 val customArt = spec.id in setOf("hammer_purple_venom", "leviathan_crystal", "kraken_abyss_king", "demon_hell_shark", "creator_boss_sovereign")
                 val effectiveMutId = if (needsTintVariant) mutationId else "none"
-                val effectiveFilter = if (customArt && !frozen && !venomized && skinId == "default" && effectiveMutId == "none") null
-                else nativeSkinFilter(skinId, spec.stripeStyle, frozen, venomized, effectiveMutId)
+                val hasNativeMutSprite = mutSpriteKey != null && bitmap == sprites[mutSpriteKey]
+                val effectiveFilter = when {
+                    frozen || venomized -> nativeSkinFilter(skinId, spec.stripeStyle, frozen, venomized, effectiveMutId)
+                    hasNativeMutSprite && needsTintVariant -> nativeSkinFilter("default", "none", false, false, mutationId)
+                    hasNativeMutSprite -> null
+                    customArt && skinId == "default" && effectiveMutId == "none" -> null
+                    else -> nativeSkinFilter(skinId, spec.stripeStyle, frozen, venomized, effectiveMutId)
+                }
                 rigPaint.alpha = (baseAlpha * 255f).toInt().coerceIn(0, 255)
                 rigPaint.colorFilter = effectiveFilter
                 drawContext.canvas.nativeCanvas.drawBitmapMesh(
@@ -815,15 +836,6 @@ object SharkRenderer {
                 )
             }
 
-            // Ancient Megalodon Carved Scars & Crown Crest (when not using full-body mutated sprite)
-            if (spec.isAncientMegalodon && mutSpriteKey == null) {
-                val scarColor = Color(0xFF84FFFF).copy(alpha = 0.88f * baseAlpha)
-                drawLine(scarColor, Offset(18f, -14f), Offset(42f, 8f), strokeWidth = 2.8f, cap = StrokeCap.Round)
-                drawLine(scarColor, Offset(-14f, -18f), Offset(4f, 12f), strokeWidth = 2.4f, cap = StrokeCap.Round)
-                drawLine(Color(0xFFFFD54F).copy(alpha = 0.90f * baseAlpha), Offset(-48f, -8f), Offset(-30f, 10f), strokeWidth = 2.4f, cap = StrokeCap.Round)
-                drawLine(Color(0xFFFFCA28).copy(alpha = 0.92f * baseAlpha), Offset(-8f, -40f), Offset(-28f, -18f), strokeWidth = 3.0f, cap = StrokeCap.Round)
-            }
-
             // Shield Overlay
             if (shieldActive) {
                 drawCircle(
@@ -936,8 +948,6 @@ object SharkRenderer {
                     drawShark(
                         spec = megaSpec,
                         sprites = sprites,
-                        skinId = "crimson_war",
-                        decorId = "horns",
                         center = Offset.Zero,
                         scale = 1.78f,
                         swimPhase = phase * 3.0f,

@@ -1,6 +1,13 @@
 package com.example.ui.screens
 
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -75,10 +82,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.material.icons.rounded.Image
+import java.io.File
+import java.io.FileOutputStream
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -229,6 +241,64 @@ private fun buildModPlayerList(
 //  SHARED PANEL CUSTOMIZER (used by GM, STAFF, and OWNER panels)
 // ═══════════════════════════════════════════════════════════════════════════
 
+private fun copyPanelBgToInternalStorage(context: Context, uri: Uri, roleTag: String): String? {
+    return runCatching {
+        val dir = File(context.filesDir, "panel_bgs").apply { mkdirs() }
+        val safeRole = roleTag.lowercase().replace(Regex("[^a-z0-9_]"), "_")
+        val dest = File(dir, "bg_${safeRole}_${System.currentTimeMillis()}.jpg")
+        val decoded = context.contentResolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream)
+        } ?: return null
+        val maxDim = 1280
+        val scaled = if (decoded.width > maxDim || decoded.height > maxDim) {
+            val ratio = minOf(maxDim.toFloat() / decoded.width, maxDim.toFloat() / decoded.height)
+            Bitmap.createScaledBitmap(
+                decoded,
+                (decoded.width * ratio).toInt().coerceAtLeast(1),
+                (decoded.height * ratio).toInt().coerceAtLeast(1),
+                true
+            )
+        } else decoded
+        FileOutputStream(dest).use { out ->
+            scaled.compress(Bitmap.CompressFormat.JPEG, 86, out)
+        }
+        if (scaled !== decoded) decoded.recycle()
+        dest.absolutePath
+    }.getOrNull()
+}
+
+@Composable
+fun PanelBackgroundImage(
+    bgImagePath: String,
+    defaultResId: Int,
+    contentDescription: String? = null,
+    modifier: Modifier = Modifier
+) {
+    val customBitmap = remember(bgImagePath) {
+        if (bgImagePath.isBlank()) null
+        else runCatching {
+            val file = File(bgImagePath)
+            if (file.exists() && file.length() > 0L) BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap()
+            else null
+        }.getOrNull()
+    }
+    if (customBitmap != null) {
+        Image(
+            bitmap = customBitmap,
+            contentDescription = contentDescription,
+            contentScale = ContentScale.Crop,
+            modifier = modifier
+        )
+    } else {
+        Image(
+            painter = painterResource(id = defaultResId),
+            contentDescription = contentDescription,
+            contentScale = ContentScale.Crop,
+            modifier = modifier
+        )
+    }
+}
+
 @Composable
 fun PanelCustomizerCard(
     current: PanelThemeConfig,
@@ -237,14 +307,32 @@ fun PanelCustomizerCard(
     onReset: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     var title by remember(current) { mutableStateOf(current.titleText) }
     var bgHex by remember(current) { mutableLongStateOf(current.bgHex) }
     var accentHex by remember(current) { mutableLongStateOf(current.accentHex) }
     var buttonHex by remember(current) { mutableLongStateOf(current.buttonHex) }
     var animated by remember(current) { mutableStateOf(current.animatedBg) }
     var alpha by remember(current) { mutableFloatStateOf(current.opacity) }
+    var bgImagePath by remember(current) { mutableStateOf(current.bgImagePath) }
+    var bgPickError by remember { mutableStateOf<String?>(null) }
 
-    val preview = PanelThemeConfig(title, bgHex, accentHex, buttonHex, animated, alpha)
+    val imagePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            val saved = copyPanelBgToInternalStorage(context, uri, roleLabel)
+            if (saved != null) {
+                bgImagePath = saved
+                bgPickError = null
+                onApply(PanelThemeConfig(title, bgHex, accentHex, buttonHex, animated, alpha, saved))
+            } else {
+                bgPickError = "No se pudo cargar la imagen seleccionada."
+            }
+        }
+    }
+
+    val preview = PanelThemeConfig(title, bgHex, accentHex, buttonHex, animated, alpha, bgImagePath)
 
     Column(
         modifier = modifier
@@ -259,39 +347,92 @@ fun PanelCustomizerCard(
             fontSize = 14.sp
         )
 
-        // Live preview header
+        // Live preview header (shows custom phone background image if set!)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(48.dp)
+                .height(54.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .background(preview.bgColor.copy(alpha = preview.opacity))
                 .border(2.dp, preview.accentColor, RoundedCornerShape(12.dp))
-                .padding(horizontal = 12.dp),
-            contentAlignment = Alignment.CenterStart
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    preview.titleText.ifBlank { roleLabel },
-                    color = preview.accentColor,
-                    fontFamily = SharkDisplayFont,
-                    fontSize = 14.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+            if (preview.bgImagePath.isNotBlank()) {
+                PanelBackgroundImage(
+                    bgImagePath = preview.bgImagePath,
+                    defaultResId = R.drawable.bg_creator_shark,
+                    modifier = Modifier.fillMaxSize()
                 )
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(preview.buttonColor)
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(preview.bgColor.copy(alpha = if (preview.bgImagePath.isNotBlank()) (preview.opacity * 0.65f) else preview.opacity))
+                    .padding(horizontal = 12.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("BOTÓN", color = Color(0xFF04111E), fontSize = 9.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(
+                        preview.titleText.ifBlank { roleLabel },
+                        color = preview.accentColor,
+                        fontFamily = SharkDisplayFont,
+                        fontSize = 14.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(preview.buttonColor)
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text("BOTÓN", color = Color(0xFF04111E), fontSize = 9.sp, fontWeight = FontWeight.ExtraBold)
+                    }
                 }
             }
+        }
+
+        // Custom Background Image Picker from phone gallery
+        Text("Imagen de fondo (desde tu celular)", color = TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            GlossyMenuButton(
+                text = if (bgImagePath.isBlank()) "ELEGIR IMAGEN" else "CAMBIAR IMAGEN",
+                icon = Icons.Rounded.Image,
+                topColor = preview.accentColor.copy(alpha = 0.85f),
+                bottomColor = preview.accentColor.copy(alpha = 0.45f),
+                borderColor = Color.White.copy(alpha = 0.7f),
+                height = 48.dp,
+                fontSize = 10.5.sp,
+                modifier = Modifier.weight(1f),
+                testTag = "panel_theme_pick_bg_image",
+                onClick = {
+                    imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }
+            )
+            if (bgImagePath.isNotBlank()) {
+                GlossyMenuButton(
+                    text = "QUITAR",
+                    icon = Icons.Rounded.Close,
+                    topColor = SharkRuby,
+                    bottomColor = Color(0xFF5D0F18),
+                    height = 48.dp,
+                    fontSize = 10.sp,
+                    testTag = "panel_theme_clear_bg_image",
+                    onClick = {
+                        bgImagePath = ""
+                        onApply(PanelThemeConfig(title, bgHex, accentHex, buttonHex, animated, alpha, ""))
+                    }
+                )
+            }
+        }
+        if (!bgPickError.isNullOrBlank()) {
+            Text(bgPickError.orEmpty(), color = Color(0xFFFF8A80), fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
         }
 
         Text("Título del panel", color = TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
@@ -466,10 +607,9 @@ fun GmPanelScreen(
     val borderCol = if (themeConfig.animatedBg) themeConfig.accentColor.copy(alpha = pulse) else themeConfig.accentColor
 
     Box(modifier = Modifier.fillMaxSize()) {
-        Image(
-            painter = painterResource(id = R.drawable.bg_creator_shark),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
+        PanelBackgroundImage(
+            bgImagePath = themeConfig.bgImagePath,
+            defaultResId = R.drawable.bg_creator_shark,
             modifier = Modifier.fillMaxSize()
         )
         Box(
@@ -835,10 +975,9 @@ fun StaffPanelScreen(
     val borderCol = if (themeConfig.animatedBg) themeConfig.accentColor.copy(alpha = pulse) else themeConfig.accentColor
 
     Box(modifier = Modifier.fillMaxSize()) {
-        Image(
-            painter = painterResource(id = R.drawable.bg_creator_shark),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
+        PanelBackgroundImage(
+            bgImagePath = themeConfig.bgImagePath,
+            defaultResId = R.drawable.bg_creator_shark,
             modifier = Modifier.fillMaxSize()
         )
         Box(

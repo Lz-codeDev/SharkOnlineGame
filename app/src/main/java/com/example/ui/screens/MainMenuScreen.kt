@@ -261,7 +261,8 @@ fun MainMenuScreen(
                     angleRad = lobbyAngle,
                     scale = lobbyScale,
                     swimPhase = animTime * 3.8f,
-                    biteAmount = 0.12f + (sin(animTime * 2.2f) * 0.08f).coerceAtLeast(0f)
+                    biteAmount = 0.12f + (sin(animTime * 2.2f) * 0.08f).coerceAtLeast(0f),
+                    mutationId = account.selectedMutationId
                 )
             }
         }

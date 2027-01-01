@@ -290,6 +290,7 @@ private fun SharkOnlineApp(vm: SharkViewModel) {
                 account = activeAccount,
                 settings = settings,
                 statusMessage = statusMsg,
+                statusIsError = statusIsError,
                 onUnlockOrEquipMutation = vm::unlockOrSelectMutation,
                 onClaimAncientMegalodon = vm::claimAncientMegalodon,
                 onBack = { vm.navigate(AppScreen.MENU) }

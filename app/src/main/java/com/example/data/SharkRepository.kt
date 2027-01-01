@@ -1027,7 +1027,10 @@ class SharkRepository(private val db: SharkDatabase) {
         }
         val canAfford = if (useGems && spec.priceGems > 0) acc.gems >= spec.priceGems else acc.coins >= spec.priceCoins
         if (!canAfford) {
-            return ActionResult.Error(if (useGems) "Gemas insuficientes para esta mutación." else "Monedas insuficientes para esta mutación.")
+            return ActionResult.Error(
+                if (useGems) "Gemas insuficientes: necesitas ${spec.priceGems} (tienes ${acc.gems})."
+                else "Monedas insuficientes: necesitas ${spec.priceCoins} (tienes ${acc.coins})."
+            )
         }
         val newCoins = if (useGems && spec.priceGems > 0) acc.coins else acc.coins - spec.priceCoins
         val newGems = if (useGems && spec.priceGems > 0) acc.gems - spec.priceGems else acc.gems

@@ -133,7 +133,8 @@ data class PanelThemeConfig(
     val accentHex: Long,
     val buttonHex: Long,
     val animatedBg: Boolean = true,
-    val opacity: Float = 0.88f
+    val opacity: Float = 0.88f,
+    val bgImagePath: String = ""
 ) {
     val bgColor: Color get() = Color(bgHex)
     val accentColor: Color get() = Color(accentHex)
@@ -333,7 +334,8 @@ class GovernancePrefs(context: Context) {
                 accentHex = o.optLong("accent", def.accentHex),
                 buttonHex = o.optLong("btn", def.buttonHex),
                 animatedBg = o.optBoolean("anim", def.animatedBg),
-                opacity = o.optDouble("alpha", def.opacity.toDouble()).toFloat().coerceIn(0.45f, 1f)
+                opacity = o.optDouble("alpha", def.opacity.toDouble()).toFloat().coerceIn(0.45f, 1f),
+                bgImagePath = o.optString("bgImg", "")
             )
         }.getOrDefault(def)
     }
@@ -346,6 +348,7 @@ class GovernancePrefs(context: Context) {
             put("btn", theme.buttonHex)
             put("anim", theme.animatedBg)
             put("alpha", theme.opacity.toDouble())
+            put("bgImg", theme.bgImagePath)
         }
         prefs.edit().putString("theme_${roleKey.uppercase()}", o.toString()).apply()
     }
