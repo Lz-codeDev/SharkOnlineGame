@@ -141,6 +141,7 @@ private fun SharkOnlineApp(vm: SharkViewModel) {
     val modHistory by vm.modHistory.collectAsStateWithLifecycle()
     val activeSanction by vm.activeSanction.collectAsStateWithLifecycle()
     val myClan by vm.myClan.collectAsStateWithLifecycle()
+    val searchableClans by vm.searchableClans.collectAsStateWithLifecycle()
     val clanRequests by vm.clanRequests.collectAsStateWithLifecycle()
     val clanRooms by vm.clanRooms.collectAsStateWithLifecycle()
     val activeClanWar by vm.activeClanWar.collectAsStateWithLifecycle()
@@ -307,10 +308,12 @@ private fun SharkOnlineApp(vm: SharkViewModel) {
                 lang = settings.language,
                 playerName = activeAccount.displayName.ifBlank { activeAccount.username },
                 myClan = myClan,
+                availableClans = searchableClans,
                 joinRequests = clanRequests,
                 clanRooms = clanRooms,
                 statusMessage = statusMsg,
                 onCreateClan = vm::createClan,
+                onJoinClan = vm::joinClan,
                 onUpdateClan = vm::updateClan,
                 onUpdateClanMedia = vm::updateClanMedia,
                 onInviteMember = vm::inviteClanMember,

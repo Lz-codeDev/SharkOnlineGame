@@ -379,5 +379,53 @@ service cloud.firestore {
       allow delete: if isSignedIn() && isValidId(reqId) &&
                        (request.auth.uid in existing().memberUids || isCreatorEmail());
     }
+
+    // --- /clans/{clanId} (public searchable clans created by real players) ---
+    function isValidClanDoc(data) {
+      return data.clanId is string && data.clanId.size() >= 1 && data.clanId.size() <= 128 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 40 &&
+             (!('tag' in data) || (data.tag is string && data.tag.size() <= 12)) &&
+             (!('description' in data) || (data.description is string && data.description.size() <= 200)) &&
+             (!('emblem' in data) || (data.emblem is string && data.emblem.size() <= 30)) &&
+             (!('themeId' in data) || (data.themeId is string && data.themeId.size() <= 40)) &&
+             data.leaderUid is string && data.leaderUid.size() >= 1 && data.leaderUid.size() <= 128 &&
+             data.leaderName is string && data.leaderName.size() >= 1 && data.leaderName.size() <= 40 &&
+             data.level is int && data.level >= 1 && data.level <= 999 &&
+             (!('rankingPoints' in data) || (data.rankingPoints is int && data.rankingPoints >= 0 && data.rankingPoints <= 999999)) &&
+             (!('warsWon' in data) || (data.warsWon is int && data.warsWon >= 0 && data.warsWon <= 999999)) &&
+             (!('warsLost' in data) || (data.warsLost is int && data.warsLost >= 0 && data.warsLost <= 999999)) &&
+             data.maxMembers is int && data.maxMembers >= 2 && data.maxMembers <= 50 &&
+             data.memberCount is int && data.memberCount >= 1 && data.memberCount <= 50 &&
+             (!('createdDate' in data) || (data.createdDate is string && data.createdDate.size() <= 30)) &&
+             (!('bannerBase64' in data) || (data.bannerBase64 is string && data.bannerBase64.size() <= 500000)) &&
+             (!('photoBase64' in data) || (data.photoBase64 is string && data.photoBase64.size() <= 180000)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    match /clans/{clanId} {
+      allow get, list: if isSignedIn();
+
+      allow create: if isSignedIn() && isValidId(clanId) &&
+                       incoming().leaderUid == request.auth.uid &&
+                       incoming().clanId == clanId &&
+                       isValidClanDoc(incoming());
+
+      allow update: if isSignedIn() && isValidId(clanId) &&
+                       incoming().clanId == existing().clanId &&
+                       incoming().leaderUid == existing().leaderUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidClanDoc(incoming()) &&
+                       (
+                         request.auth.uid == existing().leaderUid ||
+                         isCreatorEmail() ||
+                         (incoming().diff(existing()).affectedKeys().hasOnly(['memberCount', 'updatedAt']) &&
+                          incoming().memberCount == existing().memberCount + 1 &&
+                          incoming().memberCount <= existing().maxMembers)
+                       );
+
+      allow delete: if isSignedIn() && isValidId(clanId) &&
+                       (request.auth.uid == existing().leaderUid || isCreatorEmail());
+    }
   }
 }

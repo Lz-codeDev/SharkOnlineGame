@@ -107,7 +107,9 @@ data class ClanInfo(
     val warsLost: Int = 0,
     val members: List<ClanMember> = emptyList(),
     val bannerUri: String = "",
-    val photoUri: String = ""
+    val photoUri: String = "",
+    val bannerBase64: String = "",
+    val photoBase64: String = ""
 )
 
 data class ClanRoomConfig(
@@ -253,6 +255,7 @@ class ClanStore(context: Context) {
         private const val KEY_REQUESTS = "join_requests_json"
         private const val KEY_ROOMS = "clan_rooms_json"
         private const val KEY_WAR_SETTINGS = "war_settings_json"
+        private const val KEY_CLAN_DIRECTORY = "clan_directory_json"
         private const val KEY_PROFILE_PHOTO_PREFIX = "profile_photo_uri_"
         private const val KEY_PROFILE_BIO_PREFIX = "profile_bio_"
         private const val KEY_PROFILE_ALPHA_PREFIX = "profile_card_alpha_"
@@ -297,7 +300,30 @@ class ClanStore(context: Context) {
             prefs.edit().remove(KEY_MY_CLAN).apply()
         } else {
             prefs.edit().putString(KEY_MY_CLAN, encodeClan(clan).toString()).apply()
+            saveClanToDirectory(clan)
         }
+    }
+
+    fun loadClanDirectory(): List<ClanInfo> {
+        val raw = prefs.getString(KEY_CLAN_DIRECTORY, null)
+        val parsed = if (!raw.isNullOrBlank()) {
+            runCatching {
+                val arr = JSONArray(raw)
+                (0 until arr.length()).map { i -> decodeClan(arr.getJSONObject(i)) }
+            }.getOrElse { emptyList() }
+        } else emptyList()
+        val mine = loadMyClan()
+        return if (mine != null && parsed.none { it.id == mine.id }) {
+            listOf(mine) + parsed
+        } else parsed
+    }
+
+    fun saveClanToDirectory(clan: ClanInfo) {
+        val existing = loadClanDirectory().filterNot { it.id == clan.id }
+        val updated = (listOf(clan) + existing).take(100)
+        val arr = JSONArray()
+        updated.forEach { arr.put(encodeClan(it)) }
+        prefs.edit().putString(KEY_CLAN_DIRECTORY, arr.toString()).apply()
     }
 
     fun loadRequests(): List<ClanJoinRequest> {

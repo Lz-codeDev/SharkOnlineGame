@@ -957,6 +957,106 @@ class CloudRepository(private val db: FirebaseFirestore) {
         }
     }
 
+    fun observePublicClans(): Flow<List<CloudClan>> = flow {
+        val uid = auth.currentUser?.uid
+        if (uid.isNullOrBlank()) {
+            emit(emptyList())
+            return@flow
+        }
+        val path = "clans"
+        emitAll(
+            db.collection(path)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(
+                        CloudClan::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedByDescending { it.rankingPoints }
+                }
+                .catch { error ->
+                    handleFlowError(error, OperationType.GET, path, uid)
+                    emit(emptyList())
+                }
+        )
+    }
+
+    suspend fun upsertCloudClan(
+        clan: com.example.data.ClanInfo,
+        bannerBase64: String = clan.bannerBase64,
+        photoBase64: String = clan.photoBase64
+    ): Result<Unit> {
+        val safeId = sanitizeId(clan.id)
+        val docPath = "clans/$safeId"
+        return try {
+            val uid = requireUserId()
+            val ref = db.document(docPath)
+            val existing = ref.get().await()
+            val safeBanner = bannerBase64.takeIf { it.length <= 490000 }.orEmpty()
+                .ifBlank { existing.getString("bannerBase64").orEmpty().takeIf { it.length <= 490000 }.orEmpty() }
+            val safePhoto = photoBase64.takeIf { it.length <= 170000 }.orEmpty()
+                .ifBlank { existing.getString("photoBase64").orEmpty().takeIf { it.length <= 170000 }.orEmpty() }
+            val data = mutableMapOf<String, Any>(
+                "clanId" to safeId,
+                "name" to clan.name.trim().ifBlank { "Clan" }.take(40),
+                "tag" to clan.tag.trim().take(12),
+                "description" to clan.description.trim().take(200),
+                "emblem" to clan.emblem.id,
+                "themeId" to clan.themeId,
+                "leaderUid" to (existing.getString("leaderUid")?.takeIf { it.isNotBlank() } ?: uid),
+                "leaderName" to clan.leaderName.trim().ifBlank { "Líder" }.take(40),
+                "level" to clan.level.coerceIn(1, 999).toLong(),
+                "rankingPoints" to clan.rankingPoints.coerceIn(0, 999999).toLong(),
+                "warsWon" to clan.warsWon.coerceIn(0, 999999).toLong(),
+                "warsLost" to clan.warsLost.coerceIn(0, 999999).toLong(),
+                "maxMembers" to clan.maxMembers.coerceIn(2, 50).toLong(),
+                "memberCount" to clan.members.size.coerceIn(1, clan.maxMembers.coerceIn(2, 50)).toLong(),
+                "createdDate" to clan.createdDate.take(30),
+                "bannerBase64" to safeBanner,
+                "photoBase64" to safePhoto,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (existing.exists()) {
+                data["createdAt"] = existing.getTimestamp("createdAt") ?: FieldValue.serverTimestamp()
+                ref.update(data).await()
+            } else {
+                data["createdAt"] = FieldValue.serverTimestamp()
+                ref.set(data).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun joinCloudClan(clanId: String): Result<Unit> {
+        val safeId = sanitizeId(clanId)
+        val docPath = "clans/$safeId"
+        return try {
+            requireUserId()
+            val ref = db.document(docPath)
+            val snap = ref.get().await()
+            if (!snap.exists()) return Result.success(Unit)
+            val cur = snap.getLong("memberCount") ?: 1L
+            val max = snap.getLong("maxMembers") ?: 20L
+            if (cur >= max) return Result.failure(IllegalStateException("Este clan está lleno ($cur/$max)."))
+            ref.update(
+                mapOf(
+                    "memberCount" to (cur + 1L),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
     private fun handleFlowError(error: Throwable, op: OperationType, path: String, uid: String) {
         val firestoreError = generateSequence(error) { it.cause }
             .filterIsInstance<FirebaseFirestoreException>()

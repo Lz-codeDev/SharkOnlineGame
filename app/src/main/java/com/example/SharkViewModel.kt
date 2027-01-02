@@ -1655,6 +1655,103 @@ class SharkViewModel(
     private val _myClan = MutableStateFlow(clanStore?.loadMyClan())
     val myClan: StateFlow<com.example.data.ClanInfo?> = _myClan.asStateFlow()
 
+    private val _localClanDirectory = MutableStateFlow(clanStore?.loadClanDirectory() ?: emptyList())
+
+    val cloudClans: StateFlow<List<com.example.firebase.CloudClan>> = _firebaseUid
+        .flatMapLatest { uid ->
+            val repo = cloudRepository
+            if (uid.isNullOrBlank() || repo == null) flowOf(emptyList())
+            else repo.observePublicClans()
+                .catch { error ->
+                    val fsError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsError == null && error is CancellationException) throw error
+                    emit(emptyList())
+                }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val searchableClans: StateFlow<List<com.example.data.ClanInfo>> = combine(
+        _localClanDirectory,
+        cloudClans
+    ) { localList, cloudList ->
+        val localById = localList.associateBy { it.id }
+        val mergedCloud = cloudList.map { cc ->
+            val local = localById[cc.clanId.ifBlank { cc.id }]
+            com.example.data.ClanInfo(
+                id = cc.clanId.ifBlank { cc.id },
+                name = cc.name.ifBlank { local?.name ?: "Clan" },
+                tag = cc.tag.ifBlank { local?.tag ?: "CLN" },
+                description = cc.description.ifBlank { local?.description ?: "Unidos por el mar." },
+                emblem = com.example.data.ClanEmblem.fromId(cc.emblem),
+                themeId = cc.themeId.ifBlank { local?.themeId ?: "electric_blue" },
+                level = cc.level.toInt().coerceAtLeast(1),
+                maxMembers = cc.maxMembers.toInt().coerceIn(2, 50),
+                leaderName = cc.leaderName.ifBlank { local?.leaderName ?: "Líder" },
+                createdDate = cc.createdDate.ifBlank { local?.createdDate ?: com.example.data.todayClanDate() },
+                rankingPoints = cc.rankingPoints.toInt(),
+                warsWon = cc.warsWon.toInt(),
+                warsLost = cc.warsLost.toInt(),
+                members = local?.members?.takeIf { it.isNotEmpty() } ?: List(cc.memberCount.toInt().coerceAtLeast(1)) { idx ->
+                    com.example.data.ClanMember(
+                        id = if (idx == 0) "leader_${cc.id}" else "member_${cc.id}_$idx",
+                        name = if (idx == 0) cc.leaderName.ifBlank { "Líder" } else "Miembro ${idx + 1}",
+                        role = if (idx == 0) com.example.data.ClanRole.LEADER else com.example.data.ClanRole.MEMBER,
+                        isOnline = idx == 0
+                    )
+                },
+                bannerUri = local?.bannerUri.orEmpty(),
+                photoUri = local?.photoUri.orEmpty(),
+                bannerBase64 = cc.bannerBase64.ifBlank { local?.bannerBase64.orEmpty() },
+                photoBase64 = cc.photoBase64.ifBlank { local?.photoBase64.orEmpty() }
+            )
+        }
+        val cloudIds = mergedCloud.map { it.id }.toSet()
+        mergedCloud + localList.filterNot { it.id in cloudIds }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), _localClanDirectory.value)
+
+    private fun encodeClanImageBase64(localPath: String, maxW: Int, maxH: Int, maxRawBytes: Int): String {
+        if (localPath.isBlank()) return ""
+        return runCatching {
+            val file = java.io.File(localPath)
+            if (!file.exists()) return ""
+            val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeFile(file.absolutePath, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return ""
+            var sample = 1
+            while (bounds.outWidth / sample > maxW * 2 || bounds.outHeight / sample > maxH * 2) sample *= 2
+            val raw = android.graphics.BitmapFactory.decodeFile(
+                file.absolutePath,
+                android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+            ) ?: return ""
+            val ratio = minOf(maxW.toFloat() / raw.width, maxH.toFloat() / raw.height, 1f)
+            val scaled = if (ratio < 1f) {
+                android.graphics.Bitmap.createScaledBitmap(
+                    raw,
+                    (raw.width * ratio).toInt().coerceAtLeast(1),
+                    (raw.height * ratio).toInt().coerceAtLeast(1),
+                    true
+                )
+            } else raw
+            var quality = 86
+            var result: ByteArray? = null
+            while (quality >= 52) {
+                val out = java.io.ByteArrayOutputStream()
+                scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, quality, out)
+                val bytes = out.toByteArray()
+                if (bytes.size <= maxRawBytes) {
+                    result = bytes
+                    break
+                }
+                quality -= 8
+            }
+            if (scaled !== raw) scaled.recycle()
+            raw.recycle()
+            result?.let { android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP) }.orEmpty()
+        }.getOrDefault("")
+    }
+
     private val _clanRequests = MutableStateFlow(
         clanStore?.loadRequests() ?: com.example.data.buildDefaultJoinRequests()
     )
@@ -1855,8 +1952,54 @@ class SharkViewModel(
         )
         _myClan.value = clan
         clanStore?.saveMyClan(clan)
+        _localClanDirectory.value = clanStore?.loadClanDirectory() ?: listOf(clan)
+        cloudRepository?.let { repo ->
+            if (!_firebaseUid.value.isNullOrBlank()) {
+                viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                    val b64Banner = encodeClanImageBase64(bannerUri, 960, 420, 340_000)
+                    val b64Photo = encodeClanImageBase64(photoUri, 320, 320, 120_000)
+                    repo.upsertCloudClan(clan, b64Banner, b64Photo)
+                }
+            }
+        }
         _statusIsError.value = false
         _statusMsg.value = "¡Clan \"$cleanName\" creado con éxito!"
+        soundManager.playLevelUp()
+    }
+
+    fun joinClan(clan: com.example.data.ClanInfo) {
+        val acc = currentAccount.value
+        val playerName = acc?.displayName?.ifBlank { acc.username } ?: "Jugador"
+        val existingMember = clan.members.any { it.name.equals(playerName, ignoreCase = true) }
+        if (clan.members.size >= clan.maxMembers && !existingMember) {
+            _statusIsError.value = true
+            _statusMsg.value = "Este clan está lleno (${clan.members.size}/${clan.maxMembers})."
+            soundManager.playHit()
+            return
+        }
+        val newMember = com.example.data.ClanMember(
+            id = "m_${_firebaseUid.value ?: System.currentTimeMillis()}",
+            name = playerName,
+            role = com.example.data.ClanRole.MEMBER,
+            isOnline = true,
+            level = acc?.level ?: 1,
+            trophies = acc?.rankedMmr ?: 0,
+            killsTotal = acc?.kills ?: 0
+        )
+        val updatedMembers = if (existingMember) clan.members else (clan.members + newMember)
+        val joined = clan.copy(members = updatedMembers)
+        _myClan.value = joined
+        clanStore?.saveMyClan(joined)
+        _localClanDirectory.value = clanStore?.loadClanDirectory() ?: listOf(joined)
+        cloudRepository?.let { repo ->
+            if (!_firebaseUid.value.isNullOrBlank()) {
+                viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                    repo.joinCloudClan(clan.id)
+                }
+            }
+        }
+        _statusIsError.value = false
+        _statusMsg.value = "¡Te uniste al clan \"${clan.name}\"!"
         soundManager.playLevelUp()
     }
 
@@ -1882,7 +2025,17 @@ class SharkViewModel(
         )
         _myClan.value = updated
         clanStore?.saveMyClan(updated)
+        _localClanDirectory.value = clanStore?.loadClanDirectory() ?: listOf(updated)
         _activeClanWar.value = _activeClanWar.value?.copy(clanA = updated)
+        cloudRepository?.let { repo ->
+            if (!_firebaseUid.value.isNullOrBlank()) {
+                viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                    val b64Banner = encodeClanImageBase64(bannerUri, 960, 420, 340_000)
+                    val b64Photo = encodeClanImageBase64(photoUri, 320, 320, 120_000)
+                    repo.upsertCloudClan(updated, b64Banner, b64Photo)
+                }
+            }
+        }
         _statusIsError.value = false
         _statusMsg.value = "Ajustes del clan guardados."
         soundManager.playClick()
@@ -1890,13 +2043,25 @@ class SharkViewModel(
 
     fun updateClanMedia(bannerUri: String? = null, photoUri: String? = null) {
         val current = _myClan.value ?: return
+        val nextBanner = bannerUri ?: current.bannerUri
+        val nextPhoto = photoUri ?: current.photoUri
         val updated = current.copy(
-            bannerUri = bannerUri ?: current.bannerUri,
-            photoUri = photoUri ?: current.photoUri
+            bannerUri = nextBanner,
+            photoUri = nextPhoto
         )
         _myClan.value = updated
         clanStore?.saveMyClan(updated)
+        _localClanDirectory.value = clanStore?.loadClanDirectory() ?: listOf(updated)
         _activeClanWar.value = _activeClanWar.value?.copy(clanA = updated)
+        cloudRepository?.let { repo ->
+            if (!_firebaseUid.value.isNullOrBlank()) {
+                viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                    val b64Banner = if (bannerUri != null) encodeClanImageBase64(nextBanner, 960, 420, 340_000) else ""
+                    val b64Photo = if (photoUri != null) encodeClanImageBase64(nextPhoto, 320, 320, 120_000) else ""
+                    repo.upsertCloudClan(updated, b64Banner, b64Photo)
+                }
+            }
+        }
         _statusIsError.value = false
         _statusMsg.value = "¡Imagen del clan actualizada gratis!"
         soundManager.playCoin()

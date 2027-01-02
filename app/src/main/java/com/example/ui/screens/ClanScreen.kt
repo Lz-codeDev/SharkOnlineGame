@@ -110,10 +110,12 @@ fun ClanScreen(
     lang: String,
     playerName: String,
     myClan: ClanInfo?,
+    availableClans: List<ClanInfo> = emptyList(),
     joinRequests: List<ClanJoinRequest>,
     clanRooms: List<ClanRoomConfig>,
     statusMessage: String?,
     onCreateClan: (name: String, desc: String, emblem: ClanEmblem, themeId: String, bannerUri: String, photoUri: String) -> Unit,
+    onJoinClan: (ClanInfo) -> Unit = {},
     onUpdateClan: (name: String, desc: String, emblem: ClanEmblem, themeId: String, bannerUri: String, photoUri: String) -> Unit,
     onUpdateClanMedia: (bannerUri: String?, photoUri: String?) -> Unit = { _, _ -> },
     onInviteMember: (name: String) -> Unit,
@@ -129,6 +131,7 @@ fun ClanScreen(
     onRejectChallenge: (String) -> Unit = {},
     onBack: () -> Unit
 ) {
+    var noClanMode by remember { mutableStateOf("CREATE") } // CREATE | SEARCH
     var showMembersModal by remember { mutableStateOf(false) }
     var showRequestsModal by remember { mutableStateOf(false) }
     var showInviteModal by remember { mutableStateOf(false) }
@@ -196,7 +199,11 @@ fun ClanScreen(
                         Column {
                             Text(
                                 text = if (myClan == null) {
-                                    if (lang == "EN") "CREATE CLAN" else "CREAR CLAN"
+                                    if (noClanMode == "SEARCH") {
+                                        if (lang == "EN") "SEARCH CLAN" else "BUSCAR CLAN"
+                                    } else {
+                                        if (lang == "EN") "CREATE CLAN" else "CREAR CLAN"
+                                    }
                                 } else {
                                     if (lang == "EN") "MY CLAN" else "MI CLAN"
                                 },
@@ -206,7 +213,11 @@ fun ClanScreen(
                             )
                             Text(
                                 text = if (myClan == null) {
-                                    if (lang == "EN") "FOUND YOUR ALLIANCE IN SHARK ONLINE" else "FUNDA TU PROPIA ALIANZA EN SHARK ONLINE"
+                                    if (noClanMode == "SEARCH") {
+                                        if (lang == "EN") "FIND A CLAN BY NAME & JOIN" else "ENCUENTRA UN CLAN POR NOMBRE Y ÚNETE"
+                                    } else {
+                                        if (lang == "EN") "FOUND YOUR ALLIANCE IN SHARK ONLINE" else "FUNDA TU PROPIA ALIANZA EN SHARK ONLINE"
+                                    }
                                 } else {
                                     if (lang == "EN") "COMMAND CENTER • REAL PLAYERS" else "CENTRO DE MANDO • JUGADORES REALES"
                                 },
@@ -218,7 +229,33 @@ fun ClanScreen(
                         }
                     }
                 }
-                if (myClan != null) {
+                if (myClan == null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        val isCreate = noClanMode == "CREATE"
+                        ClanNeonButton(
+                            text = if (lang == "EN") "CREATE CLAN" else "CREAR CLAN",
+                            icon = Icons.Rounded.Add,
+                            topColor = if (isCreate) Color(0xFF00E676) else Color(0xFF103A5C),
+                            bottomColor = if (isCreate) Color(0xFF008F44) else Color(0xFF071E33),
+                            borderColor = if (isCreate) Color(0xFFB3FFD8) else Color(0x557BE8FF),
+                            height = 40.dp,
+                            fontSize = 10.5.sp,
+                            testTag = "clan_tab_create",
+                            onClick = { noClanMode = "CREATE" }
+                        )
+                        ClanNeonButton(
+                            text = if (lang == "EN") "SEARCH CLAN" else "BUSCAR CLAN",
+                            icon = Icons.Rounded.Search,
+                            topColor = if (!isCreate) Color(0xFF00D4FF) else Color(0xFF103A5C),
+                            bottomColor = if (!isCreate) Color(0xFF0057A8) else Color(0xFF071E33),
+                            borderColor = if (!isCreate) Color(0xFFC2F5FF) else Color(0x557BE8FF),
+                            height = 40.dp,
+                            fontSize = 10.5.sp,
+                            testTag = "clan_tab_search",
+                            onClick = { noClanMode = "SEARCH" }
+                        )
+                    }
+                } else {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         ClanNeonButton(
                             text = if (lang == "EN") "REQUESTS (${joinRequests.size})" else "SOLICITUDES (${joinRequests.size})",
@@ -321,10 +358,19 @@ fun ClanScreen(
             Spacer(Modifier.height(8.dp))
 
             if (myClan == null) {
-                CreateClanPanel(
-                    lang = lang,
-                    onCreate = onCreateClan
-                )
+                if (noClanMode == "SEARCH") {
+                    SearchClanPanel(
+                        lang = lang,
+                        clans = availableClans,
+                        onJoinClan = onJoinClan,
+                        onSwitchToCreate = { noClanMode = "CREATE" }
+                    )
+                } else {
+                    CreateClanPanel(
+                        lang = lang,
+                        onCreate = onCreateClan
+                    )
+                }
             } else {
                 MyClanHub(
                     lang = lang,

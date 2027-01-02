@@ -199,3 +199,29 @@ data class CloudFriendRequest(
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
+
+@Keep
+@IgnoreExtraProperties
+data class CloudClan(
+    @DocumentId val id: String = "",
+    val clanId: String = "",
+    val name: String = "",
+    val tag: String = "",
+    val description: String = "",
+    val emblem: String = "crown",
+    val themeId: String = "electric_blue",
+    val leaderUid: String = "",
+    val leaderName: String = "",
+    val level: Long = 1L,
+    val rankingPoints: Long = 1200L,
+    val warsWon: Long = 0L,
+    val warsLost: Long = 0L,
+    val maxMembers: Long = 20L,
+    val memberCount: Long = 1L,
+    val createdDate: String = "",
+    val bannerBase64: String = "",
+    val photoBase64: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
