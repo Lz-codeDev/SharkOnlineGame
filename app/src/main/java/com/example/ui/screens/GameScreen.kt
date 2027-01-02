@@ -140,8 +140,10 @@ fun GameScreen(
     onClanWarRematch: () -> Unit = {},
     onClanWarResultClose: () -> Unit = {}
 ) {
-    val effectiveStartBiomeId = activeRoom?.biomeId?.takeIf { it.isNotBlank() } ?: startBiomeId
-    val world = remember(account.id, gameMode, effectiveStartBiomeId, activeRoom?.id, activeRoom?.matchType) {
+    val effectiveStartBiomeId = activeClanWar?.settings?.mapBiomeId?.takeIf { it.isNotBlank() }
+        ?: activeRoom?.biomeId?.takeIf { it.isNotBlank() }
+        ?: startBiomeId
+    val world = remember(account.id, gameMode, effectiveStartBiomeId, activeRoom?.id, activeRoom?.matchType, activeClanWar?.roundNumber, activeClanWar?.settings?.matchTimeSec) {
         GameWorldState(
             account = account,
             gameMode = gameMode,
@@ -149,8 +151,10 @@ fun GameScreen(
             graphicsQuality = settings.graphicsQuality,
             sensitivity = settings.sensitivity,
             sound = soundManager,
-            roomMaxPlayers = activeRoom?.maxPlayers ?: 8,
-            matchType = activeRoom?.matchType ?: "DEATHMATCH"
+            roomMaxPlayers = activeClanWar?.settings?.maxPerClan?.times(2) ?: activeRoom?.maxPlayers ?: 8,
+            matchType = activeRoom?.matchType ?: "DEATHMATCH",
+            isClanWar = activeClanWar != null,
+            clanWarDurationSec = activeClanWar?.settings?.matchTimeSec ?: 120
         )
     }
     val isStaff = isPrivilegedRole(account.role)
@@ -228,8 +232,8 @@ fun GameScreen(
                     hudAccum = 0f
                     hud = world.toHudSnapshot()
                     if (activeClanWar != null && !world.isGameOver) {
-                        val rivalKills = ((world.worldTime / 14f).toInt() + (world.kills / 3)).coerceAtLeast(0)
-                        onUpdateClanWarLiveKills(world.kills, rivalKills)
+                        // Real player combat only — zero fake bot rival kills!
+                        onUpdateClanWarLiveKills(world.kills, world.respawnsCount)
                     }
                 }
                 syncAccum += dt
@@ -257,7 +261,7 @@ fun GameScreen(
                 world.oceanEnv.barrelsBrokenCount, world.oceanEnv.cavesLootedCount, world.oceanEnv.discoveredIds.toSet()
             )
             if (activeClanWar != null) {
-                val rivalKills = ((world.worldTime / 14f).toInt() + (world.kills / 3)).coerceAtLeast(0)
+                val rivalKills = world.respawnsCount
                 val wonRound = hud.isVictory || world.kills >= rivalKills
                 onClanWarRoundFinished(wonRound, world.kills, rivalKills)
             }
@@ -336,6 +340,37 @@ fun GameScreen(
                 surfaceScreenY = surfaceScreenY,
                 graphicsQuality = settings.graphicsQuality
             )
+            // Glowing Neon Arena Boundary Walls for Clan War matches
+            if (world.isClanWar) {
+                val leftWallX = world.arenaMinX - camX
+                val rightWallX = world.arenaMaxX - camX
+                listOf(leftWallX to Color(0xFF00E5FF), rightWallX to Color(0xFFD500F9)).forEach { (wx, wallColor) ->
+                    if (wx >= -140f && wx <= size.width + 140f) {
+                        drawRect(
+                            brush = Brush.horizontalGradient(
+                                listOf(Color.Transparent, wallColor.copy(alpha = 0.28f), wallColor.copy(alpha = 0.72f), wallColor.copy(alpha = 0.28f), Color.Transparent),
+                                startX = wx - 42f,
+                                endX = wx + 42f
+                            ),
+                            topLeft = Offset(wx - 42f, 0f),
+                            size = Size(84f, size.height)
+                        )
+                        drawLine(
+                            color = Color.White,
+                            start = Offset(wx, 0f),
+                            end = Offset(wx, size.height),
+                            strokeWidth = 3.2f
+                        )
+                        drawLine(
+                            color = wallColor,
+                            start = Offset(wx, 0f),
+                            end = Offset(wx, size.height),
+                            strokeWidth = 9f,
+                            alpha = 0.55f
+                        )
+                    }
+                }
+            }
 
             // Ocean Evolution: dynamic sky, clouds, day/night tint, volumetric rays, refraction, waves & swaying kelp
             drawAtmosphereBack(

@@ -1,6 +1,9 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -39,6 +42,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MeetingRoom
 import androidx.compose.material.icons.rounded.MoreVert
@@ -70,6 +74,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -88,6 +93,8 @@ import com.example.data.clanThemeById
 import com.example.ui.components.AmbientBubblesOverlay
 import com.example.ui.components.ClanEmblemShield
 import com.example.ui.components.ClanNeonButton
+import com.example.ui.components.LocalCustomImageView
+import com.example.ui.components.copyCustomMediaToInternalStorage
 import com.example.ui.theme.SharkCyan
 import com.example.ui.theme.SharkDisplayFont
 import com.example.ui.theme.SharkEmerald
@@ -106,8 +113,9 @@ fun ClanScreen(
     joinRequests: List<ClanJoinRequest>,
     clanRooms: List<ClanRoomConfig>,
     statusMessage: String?,
-    onCreateClan: (name: String, desc: String, emblem: ClanEmblem, themeId: String) -> Unit,
-    onUpdateClan: (name: String, desc: String, emblem: ClanEmblem, themeId: String) -> Unit,
+    onCreateClan: (name: String, desc: String, emblem: ClanEmblem, themeId: String, bannerUri: String, photoUri: String) -> Unit,
+    onUpdateClan: (name: String, desc: String, emblem: ClanEmblem, themeId: String, bannerUri: String, photoUri: String) -> Unit,
+    onUpdateClanMedia: (bannerUri: String?, photoUri: String?) -> Unit = { _, _ -> },
     onInviteMember: (name: String) -> Unit,
     onChangeRole: (memberId: String, newRole: ClanRole) -> Unit,
     onKickMember: (memberId: String) -> Unit,
@@ -115,6 +123,10 @@ fun ClanScreen(
     onRespondAllRequests: (accept: Boolean) -> Unit,
     onCreateClanRoom: (ClanRoomConfig) -> Unit,
     onOpenClanWarLobby: () -> Unit,
+    onSendWarChallenge: () -> Unit = onOpenClanWarLobby,
+    incomingChallenges: List<com.example.data.ClanWarChallenge> = emptyList(),
+    onAcceptChallenge: (com.example.data.ClanWarChallenge) -> Unit = {},
+    onRejectChallenge: (String) -> Unit = {},
     onBack: () -> Unit
 ) {
     var showMembersModal by remember { mutableStateOf(false) }
@@ -136,21 +148,14 @@ fun ClanScreen(
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color(0xFF04142E), Color(0xFF030B1D), Color(0xFF10072B))
-                )
-            )
-    ) {
+    Box(modifier = Modifier.fillMaxSize()) {
         val bubbleTime by rememberInfiniteTransition(label = "clan_bubbles").animateFloat(
             initialValue = 0f,
             targetValue = 60f,
             animationSpec = infiniteRepeatable(tween(60_000, easing = LinearEasing), RepeatMode.Restart),
             label = "clan_bubble_t"
         )
+        com.example.ui.components.OceanClanBackdrop(isArena = false, timeSec = bubbleTime)
         AmbientBubblesOverlay(timeSec = bubbleTime)
 
         Column(
@@ -177,18 +182,40 @@ fun ClanScreen(
                     ) {
                         Icon(Icons.Rounded.ArrowBack, contentDescription = "Back", tint = Color.White)
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(Icons.Rounded.Shield, contentDescription = null, tint = SharkCyan, modifier = Modifier.size(24.dp))
-                        Text(
-                            text = if (myClan == null) {
-                                if (lang == "EN") "CREATE CLAN" else "CREAR CLAN"
-                            } else {
-                                if (lang == "EN") "MY CLAN" else "MI CLAN"
-                            },
-                            color = Color.White,
-                            fontFamily = SharkDisplayFont,
-                            fontSize = 20.sp
-                        )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Brush.verticalGradient(listOf(Color(0xFF00D4FF), Color(0xFF0057A8))))
+                                .border(1.5.dp, Color(0xFFB3F2FF), RoundedCornerShape(10.dp))
+                        ) {
+                            Icon(Icons.Rounded.Shield, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                        }
+                        Column {
+                            Text(
+                                text = if (myClan == null) {
+                                    if (lang == "EN") "CREATE CLAN" else "CREAR CLAN"
+                                } else {
+                                    if (lang == "EN") "MY CLAN" else "MI CLAN"
+                                },
+                                color = Color.White,
+                                fontFamily = SharkDisplayFont,
+                                fontSize = 20.sp
+                            )
+                            Text(
+                                text = if (myClan == null) {
+                                    if (lang == "EN") "FOUND YOUR ALLIANCE IN SHARK ONLINE" else "FUNDA TU PROPIA ALIANZA EN SHARK ONLINE"
+                                } else {
+                                    if (lang == "EN") "COMMAND CENTER • REAL PLAYERS" else "CENTRO DE MANDO • JUGADORES REALES"
+                                },
+                                color = Color(0xFF8BEFFF),
+                                fontFamily = SharkHeadingFont,
+                                fontSize = 8.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
                 if (myClan != null) {
@@ -196,20 +223,22 @@ fun ClanScreen(
                         ClanNeonButton(
                             text = if (lang == "EN") "REQUESTS (${joinRequests.size})" else "SOLICITUDES (${joinRequests.size})",
                             icon = Icons.Rounded.PersonAdd,
-                            topColor = if (joinRequests.isNotEmpty()) Color(0xFF00B8D4) else Color(0xFF284266),
-                            bottomColor = if (joinRequests.isNotEmpty()) Color(0xFF005B8F) else Color(0xFF15253D),
-                            borderColor = if (joinRequests.isNotEmpty()) SharkCyan else Color(0xFF547296),
-                            fontSize = 11.sp,
+                            topColor = if (joinRequests.isNotEmpty()) Color(0xFF00D4FF) else Color(0xFF155E88),
+                            bottomColor = if (joinRequests.isNotEmpty()) Color(0xFF006BA8) else Color(0xFF0B2F4D),
+                            borderColor = Color(0xFF7BE8FF),
+                            height = 40.dp,
+                            fontSize = 10.5.sp,
                             testTag = "clan_requests_btn",
                             onClick = { showRequestsModal = true }
                         )
                         ClanNeonButton(
                             text = if (lang == "EN") "CLAN WAR" else "GUERRA DE CLANES",
-                            icon = Icons.Rounded.SportsMma,
-                            topColor = Color(0xFFD500F9),
-                            bottomColor = Color(0xFF5B00B8),
-                            borderColor = Color(0xFFF3B5FF),
-                            fontSize = 11.sp,
+                            icon = Icons.Rounded.Shield,
+                            topColor = Color(0xFFD53BFF),
+                            bottomColor = Color(0xFF6A00C2),
+                            borderColor = Color(0xFFF5B8FF),
+                            height = 40.dp,
+                            fontSize = 10.5.sp,
                             testTag = "clan_war_entry_btn",
                             onClick = onOpenClanWarLobby
                         )
@@ -229,6 +258,66 @@ fun ClanScreen(
                 )
             }
 
+            // LIVE INCOMING CLAN WAR CHALLENGE BANNER ("@clan Quiere luchar contigo. Acepta / rechaza")
+            incomingChallenges.firstOrNull()?.let { chal ->
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Brush.horizontalGradient(listOf(Color(0xEE082E63), Color(0xEE380E6B), Color(0xEE59086B))))
+                        .border(2.dp, Brush.horizontalGradient(listOf(SharkCyan, SharkGold, Color(0xFFFF40FF))), RoundedCornerShape(14.dp))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    ClanEmblemShield(
+                        emblem = ClanEmblem.fromId(chal.fromEmblemId),
+                        primary = clanThemeById(chal.fromThemeId).primary,
+                        secondary = clanThemeById(chal.fromThemeId).secondary,
+                        size = 38.dp
+                    )
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "⚔ @${chal.fromClanName} Quiere luchar contigo",
+                            color = Color.White,
+                            fontFamily = SharkDisplayFont,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            "Meta: ${chal.targetWins} vic. • Tiempo: ${chal.matchTimeSec / 60}:%02d • Líder: ${chal.fromLeaderName}".format(chal.matchTimeSec % 60),
+                            color = Color(0xFFD6F6FF),
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    ClanNeonButton(
+                        text = if (lang == "EN") "ACCEPT" else "ACEPTAR",
+                        icon = Icons.Rounded.Check,
+                        topColor = Color(0xFF00F07A),
+                        bottomColor = Color(0xFF008F44),
+                        borderColor = Color(0xFFC2FFE0),
+                        height = 38.dp,
+                        fontSize = 10.5.sp,
+                        testTag = "clan_challenge_accept",
+                        onClick = { onAcceptChallenge(chal) }
+                    )
+                    ClanNeonButton(
+                        text = if (lang == "EN") "DECLINE" else "RECHAZAR",
+                        icon = Icons.Rounded.Close,
+                        topColor = Color(0xFFFF3B6B),
+                        bottomColor = Color(0xFF9E0028),
+                        borderColor = Color(0xFFFFB8C9),
+                        height = 38.dp,
+                        fontSize = 10.5.sp,
+                        testTag = "clan_challenge_reject",
+                        onClick = { onRejectChallenge(chal.id) }
+                    )
+                }
+            }
+
             Spacer(Modifier.height(8.dp))
 
             if (myClan == null) {
@@ -242,10 +331,11 @@ fun ClanScreen(
                     clan = myClan,
                     clanRooms = clanRooms,
                     onEdit = { showEditModal = true },
+                    onUpdateClanMedia = onUpdateClanMedia,
                     onInvite = { showInviteModal = true },
                     onManageMembers = { showMembersModal = true },
                     onOpenRoomCreator = { showRoomCreatorModal = true },
-                    onOpenClanWar = onOpenClanWarLobby
+                    onOpenClanWar = onSendWarChallenge
                 )
             }
         }
@@ -292,8 +382,8 @@ fun ClanScreen(
             EditClanModal(
                 lang = lang,
                 clan = myClan,
-                onSave = { name, desc, emblem, themeId ->
-                    onUpdateClan(name, desc, emblem, themeId)
+                onSave = { name, desc, emblem, themeId, bannerUri, photoUri ->
+                    onUpdateClan(name, desc, emblem, themeId, bannerUri, photoUri)
                     showEditModal = false
                 },
                 onDismiss = { showEditModal = false }
@@ -329,58 +419,120 @@ fun ClanScreen(
 @Composable
 private fun CreateClanPanel(
     lang: String,
-    onCreate: (String, String, ClanEmblem, String) -> Unit
+    onCreate: (String, String, ClanEmblem, String, String, String) -> Unit
 ) {
+    val context = LocalContext.current
     var name by remember { mutableStateOf("") }
     var desc by remember { mutableStateOf("") }
     var emblem by remember { mutableStateOf(ClanEmblem.CROWN) }
     var themeId by remember { mutableStateOf("electric_blue") }
+    var bannerUri by remember { mutableStateOf("") }
+    var photoUri by remember { mutableStateOf("") }
     val theme = clanThemeById(themeId)
+
+    val bannerPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            copyCustomMediaToInternalStorage(context, uri, "clan_media", "clan_banner")?.let { bannerUri = it }
+        }
+    }
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            copyCustomMediaToInternalStorage(context, uri, "clan_media", "clan_photo")?.let { photoUri = it }
+        }
+    }
 
     Row(
         modifier = Modifier
             .fillMaxSize()
-            .clip(RoundedCornerShape(18.dp))
-            .background(Color(0xCC04142E))
-            .border(2.dp, Brush.horizontalGradient(listOf(SharkCyan, SharkPurple)), RoundedCornerShape(18.dp))
-            .padding(16.dp),
-        horizontalArrangement = Arrangement.spacedBy(18.dp),
+            .clip(RoundedCornerShape(20.dp))
+            .background(Brush.verticalGradient(listOf(Color(0xC206244F), Color(0xCC04142E), Color(0xD8150838))))
+            .border(
+                2.5.dp,
+                Brush.horizontalGradient(listOf(Color(0xFF00F0FF), Color(0xFF536DFE), Color(0xFFAA4DFF), Color(0xFF00F0FF))),
+                RoundedCornerShape(20.dp)
+            )
+            .padding(14.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Live Banner Pennant Preview
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
+        // Live Banner Pennant Preview (with custom banner background + custom photo, FREE!)
+        Box(
             modifier = Modifier
-                .width(190.dp)
+                .width(196.dp)
                 .fillMaxHeight()
                 .clip(RoundedCornerShape(14.dp))
                 .background(Brush.verticalGradient(listOf(Color(0xFF0A244A), Color(0xFF041026))))
                 .border(1.5.dp, theme.primary.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
-                .padding(12.dp)
         ) {
-            ClanEmblemShield(
-                emblem = emblem,
-                primary = theme.primary,
-                secondary = theme.secondary,
-                size = 112.dp,
-                isBannerPennant = true
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                name.ifBlank { "LosShark" },
-                color = Color.White,
-                fontFamily = SharkDisplayFont,
-                fontSize = 15.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                theme.labelEs,
-                color = theme.primary,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold
-            )
+            if (bannerUri.isNotBlank()) {
+                LocalCustomImageView(path = bannerUri, modifier = Modifier.fillMaxSize(), alpha = 0.85f)
+                Box(Modifier.fillMaxSize().background(Color(0x55041026)))
+            }
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+                modifier = Modifier.fillMaxSize().padding(10.dp)
+            ) {
+                ClanEmblemShield(
+                    emblem = emblem,
+                    primary = theme.primary,
+                    secondary = theme.secondary,
+                    size = 92.dp,
+                    isBannerPennant = true,
+                    photoUri = photoUri
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    name.ifBlank { "LosShark" },
+                    color = Color.White,
+                    fontFamily = SharkDisplayFont,
+                    fontSize = 14.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .height(34.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xCC06284A))
+                            .border(1.dp, SharkCyan, RoundedCornerShape(8.dp))
+                            .clickable { bannerPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                            .padding(horizontal = 7.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(if (lang == "EN") "Banner" else "Banner", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .height(34.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xCC2C1154))
+                            .border(1.dp, SharkPurple, RoundedCornerShape(8.dp))
+                            .clickable { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                            .padding(horizontal = 7.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(if (lang == "EN") "Photo" else "Foto", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Brush.horizontalGradient(listOf(Color(0xFF006B3C), Color(0xFF00A859))))
+                        .border(1.2.dp, Color(0xFF7CFFB8), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 10.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        if (lang == "EN") "★ 100% FREE!" else "★ ¡100% GRATIS!",
+                        color = Color.White,
+                        fontSize = 8.5.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+            }
         }
 
         // Form Fields
@@ -468,10 +620,15 @@ private fun CreateClanPanel(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(28.dp)
+                                .size(32.dp)
                                 .clip(CircleShape)
-                                .background(Brush.verticalGradient(listOf(t.primary, t.secondary)))
-                                .border(if (selected) 2.5.dp else 1.dp, if (selected) Color.White else Color.Transparent, CircleShape)
+                                .background(
+                                    Brush.radialGradient(
+                                        listOf(Color.White.copy(alpha = 0.85f), t.primary, t.secondary),
+                                        center = androidx.compose.ui.geometry.Offset(11f, 10f)
+                                    )
+                                )
+                                .border(if (selected) 3.dp else 1.5.dp, if (selected) Color.White else t.primary.copy(alpha = 0.6f), CircleShape)
                         )
                     }
                 }
@@ -501,7 +658,7 @@ private fun CreateClanPanel(
                     onClick = {
                         val finalName = name.trim().ifBlank { "LosShark" }
                         val finalDesc = desc.trim().ifBlank { "Unidos por el mar, fuertes en la batalla." }
-                        onCreate(finalName, finalDesc, emblem, themeId)
+                        onCreate(finalName, finalDesc, emblem, themeId, bannerUri, photoUri)
                     }
                 )
             }
@@ -515,61 +672,158 @@ private fun MyClanHub(
     clan: ClanInfo,
     clanRooms: List<ClanRoomConfig>,
     onEdit: () -> Unit,
+    onUpdateClanMedia: (String?, String?) -> Unit,
     onInvite: () -> Unit,
     onManageMembers: () -> Unit,
     onOpenRoomCreator: () -> Unit,
     onOpenClanWar: () -> Unit
 ) {
+    val context = LocalContext.current
     val theme = clanThemeById(clan.themeId)
     val xpProgress = (clan.xp.toFloat() / clan.xpToNext.coerceAtLeast(1)).coerceIn(0f, 1f)
     val onlineCount = clan.members.count { it.isOnline }
 
-    Column(
+    val hubBannerPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            copyCustomMediaToInternalStorage(context, uri, "clan_media", "clan_banner")?.let {
+                onUpdateClanMedia(it, null)
+            }
+        }
+    }
+    val hubPhotoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            copyCustomMediaToInternalStorage(context, uri, "clan_media", "clan_photo")?.let {
+                onUpdateClanMedia(null, it)
+            }
+        }
+    }
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .clip(RoundedCornerShape(18.dp))
-            .background(Brush.verticalGradient(listOf(Color(0xD9061C3B), Color(0xE6041024))))
-            .border(2.dp, Brush.horizontalGradient(listOf(theme.primary, SharkPurple, theme.primary)), RoundedCornerShape(18.dp))
-            .padding(16.dp),
-        verticalArrangement = Arrangement.SpaceBetween
-    ) {
-        // Upper clan identity card
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            ClanEmblemShield(
-                emblem = clan.emblem,
-                primary = theme.primary,
-                secondary = theme.secondary,
-                size = 110.dp,
-                showTopCrown = true
+            .clip(RoundedCornerShape(20.dp))
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0xA8052A5C), Color(0xBB041636), Color(0xCE17093B))
+                )
             )
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            .border(
+                2.5.dp,
+                Brush.horizontalGradient(listOf(Color(0xFF00F0FF), Color(0xFF536DFE), Color(0xFFD54DFF), Color(0xFF00F0FF))),
+                RoundedCornerShape(20.dp)
+            )
+    ) {
+        if (clan.bannerUri.isNotBlank()) {
+            LocalCustomImageView(path = clan.bannerUri, modifier = Modifier.fillMaxSize(), alpha = 0.85f)
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0f to Color(0x45041024),
+                            0.65f to Color(0x88041024),
+                            1f to Color(0xCC020918)
+                        )
+                    )
+            )
+        }
+        Column(
+            modifier = Modifier.fillMaxSize().padding(16.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            // Free custom Banner & Photo quick bar
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier
+                        .height(34.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xCC281054))
+                        .border(1.2.dp, Color(0xFFD57BFF), RoundedCornerShape(10.dp))
+                        .clickable { hubPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                        .padding(horizontal = 10.dp)
+                        .testTag("clan_photo_free_btn")
+                ) {
+                    Icon(Icons.Rounded.Image, contentDescription = null, tint = Color(0xFFE0AAFF), modifier = Modifier.size(14.dp))
                     Text(
-                        clan.name.uppercase(),
+                        if (lang == "EN") "PHOTO • FREE" else "FOTO • GRATIS",
                         color = Color.White,
-                        fontFamily = SharkDisplayFont,
-                        fontSize = 24.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
                     )
-                    Text(
-                        "[${clan.tag}]",
-                        color = theme.primary,
-                        fontFamily = SharkDisplayFont,
-                        fontSize = 14.sp
-                    )
-                    IconButton(onClick = onEdit, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.Rounded.Edit, contentDescription = "Edit clan", tint = SharkCyan, modifier = Modifier.size(18.dp))
-                    }
                 }
-                Text(
-                    if (lang == "EN") "Level ${clan.level}  •  MMR ${clan.rankingPoints}  •  ${clan.warsWon}W / ${clan.warsLost}L"
-                    else "Nivel ${clan.level}  •  MMR ${clan.rankingPoints}  •  ${clan.warsWon}V / ${clan.warsLost}D",
-                    color = SharkGold,
+                Spacer(Modifier.width(8.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier
+                        .height(34.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xCC06284A))
+                        .border(1.2.dp, SharkCyan, RoundedCornerShape(10.dp))
+                        .clickable { hubBannerPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                        .padding(horizontal = 10.dp)
+                        .testTag("clan_banner_free_btn")
+                ) {
+                    Icon(Icons.Rounded.Image, contentDescription = null, tint = SharkCyan, modifier = Modifier.size(14.dp))
+                    Text(
+                        if (lang == "EN") "BANNER • FREE" else "BANNER • GRATIS",
+                        color = Color.White,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            // Upper clan identity card
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Box(
+                    modifier = Modifier.clickable {
+                        hubPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    }
+                ) {
+                    ClanEmblemShield(
+                        emblem = clan.emblem,
+                        primary = theme.primary,
+                        secondary = theme.secondary,
+                        size = 106.dp,
+                        showTopCrown = true,
+                        photoUri = clan.photoUri
+                    )
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            clan.name.uppercase(),
+                            color = Color.White,
+                            fontFamily = SharkDisplayFont,
+                            fontSize = 24.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            "[${clan.tag}]",
+                            color = theme.primary,
+                            fontFamily = SharkDisplayFont,
+                            fontSize = 14.sp
+                        )
+                        IconButton(onClick = onEdit, modifier = Modifier.size(48.dp)) {
+                            Icon(Icons.Rounded.Edit, contentDescription = "Edit clan", tint = SharkCyan, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                    Text(
+                        if (lang == "EN") "Level ${clan.level}  •  MMR ${clan.rankingPoints}  •  ${clan.warsWon}W / ${clan.warsLost}L"
+                        else "Nivel ${clan.level}  •  MMR ${clan.rankingPoints}  •  ${clan.warsWon}V / ${clan.warsLost}D",
+                        color = SharkGold,
                     fontFamily = SharkHeadingFont,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold
@@ -611,27 +865,34 @@ private fun MyClanHub(
                 )
             }
 
-            // Right stats box
+            // Right stats box with bright cyan neon bevel
             Column(
                 modifier = Modifier
-                    .width(195.dp)
+                    .width(200.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0x99021024))
-                    .border(1.2.dp, SharkCyan.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                    .background(Brush.verticalGradient(listOf(Color(0xCC062854), Color(0xDD03142E))))
+                    .border(
+                        1.8.dp,
+                        Brush.verticalGradient(listOf(Color(0xFF00F0FF), Color(0xFF7C4DFF))),
+                        RoundedCornerShape(14.dp)
+                    )
                     .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Text("👥 ${if (lang == "EN") "Members" else "Miembros"}: ${clan.members.size}/${clan.maxMembers}", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0x3300E5FF)))
                 Text("🟢 ${if (lang == "EN") "Online" else "En línea"}: $onlineCount", color = SharkEmerald, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0x3300E5FF)))
                 Text("👑 ${if (lang == "EN") "Leader" else "Líder"}: ${clan.leaderName}", color = SharkGold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("📅 ${if (lang == "EN") "Created" else "Creado"}: ${clan.createdDate}", color = TextSecondary, fontSize = 11.sp)
+                Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0x3300E5FF)))
+                Text("📅 ${if (lang == "EN") "Created" else "Creado"}: ${clan.createdDate}", color = Color(0xFFB3E5FC), fontSize = 11.sp)
                 if (clanRooms.isNotEmpty()) {
                     Text("🚪 Salas activas: ${clanRooms.size}", color = SharkCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
 
-        // Bottom 5 action buttons row matching mockup 1 + Clan Room & Clan War
+        // Bottom 5 action buttons row matching Panel_Clan mockup exactly
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -642,7 +903,8 @@ private fun MyClanHub(
                 topColor = Color(0xFF9D4EDD),
                 bottomColor = Color(0xFF5A189A),
                 borderColor = Color(0xFFE0AAFF),
-                fontSize = 11.sp,
+                height = 44.dp,
+                fontSize = 10.sp,
                 modifier = Modifier.weight(1f),
                 testTag = "clan_invite_btn",
                 onClick = onInvite
@@ -650,21 +912,23 @@ private fun MyClanHub(
             ClanNeonButton(
                 text = if (lang == "EN") "Members" else "Gestionar Miembros",
                 icon = Icons.Rounded.Group,
-                topColor = Color(0xFF00B4D8),
-                bottomColor = Color(0xFF005C99),
-                borderColor = Color(0xFF90E0EF),
-                fontSize = 11.sp,
-                modifier = Modifier.weight(1.1f),
+                topColor = Color(0xFF00C2E8),
+                bottomColor = Color(0xFF00609E),
+                borderColor = Color(0xFF9BF0FF),
+                height = 44.dp,
+                fontSize = 10.sp,
+                modifier = Modifier.weight(1.12f),
                 testTag = "clan_members_btn",
                 onClick = onManageMembers
             )
             ClanNeonButton(
                 text = if (lang == "EN") "Settings" else "Ajustes del Clan",
                 icon = Icons.Rounded.Settings,
-                topColor = Color(0xFF00C853),
-                bottomColor = Color(0xFF007B34),
-                borderColor = Color(0xFFA7F5C1),
-                fontSize = 11.sp,
+                topColor = Color(0xFF15E86A),
+                bottomColor = Color(0xFF00873E),
+                borderColor = Color(0xFFB5FFCF),
+                height = 44.dp,
+                fontSize = 10.sp,
                 modifier = Modifier.weight(1f),
                 testTag = "clan_settings_btn",
                 onClick = onEdit
@@ -672,25 +936,28 @@ private fun MyClanHub(
             ClanNeonButton(
                 text = if (lang == "EN") "Clan Room" else "Sala de Clan",
                 icon = Icons.Rounded.MeetingRoom,
-                topColor = Color(0xFF0091EA),
-                bottomColor = Color(0xFF00458A),
-                borderColor = SharkCyan,
-                fontSize = 11.sp,
+                topColor = Color(0xFF2196F3),
+                bottomColor = Color(0xFF0D47A1),
+                borderColor = Color(0xFF90D8FF),
+                height = 44.dp,
+                fontSize = 10.sp,
                 modifier = Modifier.weight(1f),
                 testTag = "clan_room_btn",
                 onClick = onOpenRoomCreator
             )
             ClanNeonButton(
                 text = if (lang == "EN") "CLAN WAR" else "GUERRA VS",
-                icon = Icons.Rounded.SportsMma,
-                topColor = Color(0xFFD500F9),
+                icon = Icons.Rounded.Star,
+                topColor = Color(0xFFE91EFF),
                 bottomColor = Color(0xFF6A00F4),
-                borderColor = Color(0xFFF3B5FF),
-                fontSize = 11.sp,
+                borderColor = Color(0xFFFFC4FF),
+                height = 44.dp,
+                fontSize = 10.5.sp,
                 modifier = Modifier.weight(1f),
                 testTag = "clan_war_hub_btn",
                 onClick = onOpenClanWar
             )
+        }
         }
     }
 }
@@ -1161,14 +1428,28 @@ private fun InviteFriendModal(
 private fun EditClanModal(
     lang: String,
     clan: ClanInfo,
-    onSave: (String, String, ClanEmblem, String) -> Unit,
+    onSave: (String, String, ClanEmblem, String, String, String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
     var name by remember { mutableStateOf(clan.name) }
     var desc by remember { mutableStateOf(clan.description) }
     var emblem by remember { mutableStateOf(clan.emblem) }
     var themeId by remember { mutableStateOf(clan.themeId) }
+    var bannerUri by remember { mutableStateOf(clan.bannerUri) }
+    var photoUri by remember { mutableStateOf(clan.photoUri) }
     val theme = clanThemeById(themeId)
+
+    val bannerPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            copyCustomMediaToInternalStorage(context, uri, "clan_media", "clan_banner")?.let { bannerUri = it }
+        }
+    }
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            copyCustomMediaToInternalStorage(context, uri, "clan_media", "clan_photo")?.let { photoUri = it }
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -1244,6 +1525,49 @@ private fun EditClanModal(
                     }
                 }
             }
+            // FREE Banner & Photo Customization Row
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ClanNeonButton(
+                    text = if (lang == "EN") "Banner (FREE)" else "Banner (GRATIS)",
+                    icon = Icons.Rounded.Image,
+                    topColor = Color(0xFF0091EA),
+                    bottomColor = Color(0xFF004B8D),
+                    fontSize = 10.sp,
+                    modifier = Modifier.weight(1f),
+                    onClick = { bannerPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                )
+                ClanNeonButton(
+                    text = if (lang == "EN") "Photo (FREE)" else "Foto (GRATIS)",
+                    icon = Icons.Rounded.Image,
+                    topColor = SharkPurple,
+                    bottomColor = Color(0xFF4A009E),
+                    fontSize = 10.sp,
+                    modifier = Modifier.weight(1f),
+                    onClick = { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                )
+            }
+            if (bannerUri.isNotBlank() || photoUri.isNotBlank()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (bannerUri.isNotBlank()) {
+                        Text(
+                            if (lang == "EN") "Reset banner" else "Quitar banner",
+                            color = SharkRuby,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.clickable { bannerUri = "" }.padding(vertical = 4.dp)
+                        )
+                    }
+                    if (photoUri.isNotBlank()) {
+                        Text(
+                            if (lang == "EN") "Reset photo" else "Quitar foto",
+                            color = SharkRuby,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.clickable { photoUri = "" }.padding(vertical = 4.dp)
+                        )
+                    }
+                }
+            }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ClanNeonButton(text = if (lang == "EN") "Cancel" else "Cancelar", topColor = Color(0xFF3A4A5E), bottomColor = Color(0xFF1F2B38), modifier = Modifier.weight(1f), onClick = onDismiss)
                 ClanNeonButton(
@@ -1251,7 +1575,7 @@ private fun EditClanModal(
                     topColor = SharkEmerald,
                     bottomColor = Color(0xFF007B34),
                     modifier = Modifier.weight(1f),
-                    onClick = { onSave(name.trim().ifBlank { clan.name }, desc.trim(), emblem, themeId) }
+                    onClick = { onSave(name.trim().ifBlank { clan.name }, desc.trim(), emblem, themeId, bannerUri, photoUri) }
                 )
             }
         }

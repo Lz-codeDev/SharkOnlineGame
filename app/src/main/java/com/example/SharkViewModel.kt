@@ -1598,10 +1598,16 @@ class SharkViewModel(
     private val _clanWarResult = MutableStateFlow<com.example.data.ClanWarResult?>(null)
     val clanWarResult: StateFlow<com.example.data.ClanWarResult?> = _clanWarResult.asStateFlow()
 
+    private val _incomingWarChallenges = MutableStateFlow<List<com.example.data.ClanWarChallenge>>(emptyList())
+    val incomingWarChallenges: StateFlow<List<com.example.data.ClanWarChallenge>> = _incomingWarChallenges.asStateFlow()
+
+    private val _challengeSentNotice = MutableStateFlow<String?>(null)
+    val challengeSentNotice: StateFlow<String?> = _challengeSentNotice.asStateFlow()
+
     private fun ensureClan(): com.example.data.ClanInfo {
         val existing = _myClan.value
         if (existing != null) return existing
-        val leader = currentAccount.value?.displayName?.ifBlank { currentAccount.value?.username } ?: "HardStyLe"
+        val leader = currentAccount.value?.displayName?.ifBlank { currentAccount.value?.username } ?: "Jugador"
         val created = com.example.data.ClanInfo(
             id = "clan_${System.currentTimeMillis()}",
             name = "LosShark",
@@ -1623,7 +1629,138 @@ class SharkViewModel(
         return created
     }
 
-    fun createClan(name: String, desc: String, emblem: com.example.data.ClanEmblem, themeId: String) {
+    /**
+     * Broadcasts a Clan War challenge to ALL clans ("@clan Quiere luchar contigo. Acepta / rechaza").
+     * Uses real global chat + Firestore sync when online so real rival clans receive it instantly.
+     */
+    fun sendClanWarChallenge() {
+        val my = ensureClan()
+        val warSettings = clanStore?.loadWarSettings() ?: com.example.data.ClanWarSettings()
+        val payloadText = "@${my.name} Quiere luchar contigo. Acepta / rechaza"
+        val encoded = "⚔CLANWAR|${my.id}|${my.name}|${my.tag}|${my.emblem.id}|${my.themeId}|${my.leaderName}|${warSettings.targetWins}|${warSettings.matchTimeSec}|${warSettings.mapBiomeId}"
+
+        // Post readable + structured challenge to Global Chat (syncs via Firestore across devices!)
+        sendChat("GLOBAL", "$payloadText\n[$encoded]", isBroadcast = true)
+
+        // Add local challenge preview so sender sees confirmation & rival clans see it immediately
+        _challengeSentNotice.value = "Solicitud enviada a todos los clanes: @${my.name} quiere luchar"
+        _statusIsError.value = false
+        _statusMsg.value = "Solicitud de GUERRA VS enviada a todos los clanes."
+
+        // Open Clan War Waiting Room (zero bots — waiting for real rival clan to accept!)
+        openClanWarLobby(overrideSettings = warSettings)
+        soundManager.playLevelUp()
+    }
+
+    fun ingestIncomingWarChallengeFromChat(text: String) {
+        val marker = "[⚔CLANWAR|"
+        val idx = text.indexOf(marker)
+        if (idx < 0) return
+        val endIdx = text.indexOf("]", idx)
+        if (endIdx < 0) return
+        val parts = text.substring(idx + marker.length, endIdx).split("|")
+        if (parts.size < 9) return
+        val fromClanId = parts[0]
+        if (_myClan.value?.id == fromClanId) return // ignore own challenge
+        val challenge = com.example.data.ClanWarChallenge(
+            id = "chal_$fromClanId",
+            fromClanId = fromClanId,
+            fromClanName = parts[1],
+            fromClanTag = parts[2],
+            fromEmblemId = parts[3],
+            fromThemeId = parts[4],
+            fromLeaderName = parts[5],
+            targetWins = parts[6].toIntOrNull() ?: 6,
+            matchTimeSec = parts[7].toIntOrNull() ?: 120,
+            mapBiomeId = parts[8]
+        )
+        val cur = _incomingWarChallenges.value
+        if (cur.none { it.id == challenge.id }) {
+            _incomingWarChallenges.value = listOf(challenge) + cur.take(9)
+        }
+    }
+
+    fun acceptClanWarChallenge(challenge: com.example.data.ClanWarChallenge) {
+        _incomingWarChallenges.value = _incomingWarChallenges.value.filterNot { it.id == challenge.id }
+        val rivalClan = com.example.data.buildWaitingRivalClan(
+            name = challenge.fromClanName,
+            tag = challenge.fromClanTag,
+            emblem = com.example.data.ClanEmblem.fromId(challenge.fromEmblemId),
+            themeId = challenge.fromThemeId,
+            leaderName = challenge.fromLeaderName
+        ).copy(
+            members = listOf(
+                com.example.data.ClanMember(
+                    id = "rival_leader_${challenge.fromClanId}",
+                    name = challenge.fromLeaderName,
+                    role = com.example.data.ClanRole.LEADER,
+                    isOnline = true,
+                    level = 1,
+                    trophies = 1200
+                )
+            )
+        )
+        val settings = (clanStore?.loadWarSettings() ?: com.example.data.ClanWarSettings()).copy(
+            targetWins = challenge.targetWins,
+            matchTimeSec = challenge.matchTimeSec,
+            mapBiomeId = challenge.mapBiomeId
+        )
+        clanStore?.saveWarSettings(settings)
+        openClanWarLobby(overrideSettings = settings, overrideRival = rivalClan)
+        _statusIsError.value = false
+        _statusMsg.value = "¡Aceptaste el reto de @${challenge.fromClanName}! Esperando miembros en la sala..."
+        soundManager.playLevelUp()
+    }
+
+    fun rejectClanWarChallenge(challengeId: String) {
+        _incomingWarChallenges.value = _incomingWarChallenges.value.filterNot { it.id == challengeId }
+        _statusIsError.value = false
+        _statusMsg.value = "Solicitud de batalla rechazada."
+        soundManager.playClick()
+    }
+
+    fun clearChallengeNotice() {
+        _challengeSentNotice.value = null
+    }
+
+    val profilePhotoUri: StateFlow<String> = _activeAccountId
+        .map { accId -> if (accId != null) clanStore?.loadProfilePhotoUri(accId).orEmpty() else "" }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
+
+    private val _profilePhotoOverride = MutableStateFlow<String?>(null)
+    val effectiveProfilePhotoUri: StateFlow<String> = combine(profilePhotoUri, _profilePhotoOverride) { stored, override ->
+        override ?: stored
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
+
+    fun saveCustomProfilePhoto(localPath: String) {
+        val accId = _activeAccountId.value ?: return
+        viewModelScope.launch {
+            if (localPath.isBlank()) {
+                clanStore?.saveProfilePhotoUri(accId, "")
+                _profilePhotoOverride.value = ""
+                _statusIsError.value = false
+                _statusMsg.value = "Foto de perfil restablecida."
+                soundManager.playClick()
+                return@launch
+            }
+            val res = repository.unlockProfileMediaForPhoto(accId)
+            applyResult(res, playSuccessSfx = res is ActionResult.Success)
+            if (res is ActionResult.Success) {
+                clanStore?.saveProfilePhotoUri(accId, localPath)
+                _profilePhotoOverride.value = localPath
+                syncCurrentProfileToCloud()
+            }
+        }
+    }
+
+    fun createClan(
+        name: String,
+        desc: String,
+        emblem: com.example.data.ClanEmblem,
+        themeId: String,
+        bannerUri: String = "",
+        photoUri: String = ""
+    ) {
         val leader = currentAccount.value?.displayName?.ifBlank { currentAccount.value?.username } ?: "HardStyLe"
         val cleanName = name.trim().ifBlank { "LosShark" }.take(20)
         val tag = cleanName.uppercase().filter { it.isLetterOrDigit() }.take(4).ifBlank { "SHRK" }
@@ -1641,7 +1778,9 @@ class SharkViewModel(
             leaderName = leader,
             createdDate = com.example.data.todayClanDate(),
             rankingPoints = 1200,
-            members = com.example.data.buildSeededClanMembers(leader)
+            members = com.example.data.buildSeededClanMembers(leader),
+            bannerUri = bannerUri,
+            photoUri = photoUri
         )
         _myClan.value = clan
         clanStore?.saveMyClan(clan)
@@ -1650,7 +1789,14 @@ class SharkViewModel(
         soundManager.playLevelUp()
     }
 
-    fun updateClan(name: String, desc: String, emblem: com.example.data.ClanEmblem, themeId: String) {
+    fun updateClan(
+        name: String,
+        desc: String,
+        emblem: com.example.data.ClanEmblem,
+        themeId: String,
+        bannerUri: String = _myClan.value?.bannerUri.orEmpty(),
+        photoUri: String = _myClan.value?.photoUri.orEmpty()
+    ) {
         val current = _myClan.value ?: return
         val cleanName = name.trim().ifBlank { current.name }.take(20)
         val tag = cleanName.uppercase().filter { it.isLetterOrDigit() }.take(4).ifBlank { current.tag }
@@ -1659,7 +1805,9 @@ class SharkViewModel(
             tag = tag,
             description = desc.trim().ifBlank { current.description }.take(80),
             emblem = emblem,
-            themeId = themeId
+            themeId = themeId,
+            bannerUri = bannerUri,
+            photoUri = photoUri
         )
         _myClan.value = updated
         clanStore?.saveMyClan(updated)
@@ -1667,6 +1815,20 @@ class SharkViewModel(
         _statusIsError.value = false
         _statusMsg.value = "Ajustes del clan guardados."
         soundManager.playClick()
+    }
+
+    fun updateClanMedia(bannerUri: String? = null, photoUri: String? = null) {
+        val current = _myClan.value ?: return
+        val updated = current.copy(
+            bannerUri = bannerUri ?: current.bannerUri,
+            photoUri = photoUri ?: current.photoUri
+        )
+        _myClan.value = updated
+        clanStore?.saveMyClan(updated)
+        _activeClanWar.value = _activeClanWar.value?.copy(clanA = updated)
+        _statusIsError.value = false
+        _statusMsg.value = "¡Imagen del clan actualizada gratis!"
+        soundManager.playCoin()
     }
 
     fun inviteClanMember(playerName: String) {
@@ -1811,11 +1973,14 @@ class SharkViewModel(
         openClanWarLobby(overrideSettings = settings)
     }
 
-    fun openClanWarLobby(overrideSettings: com.example.data.ClanWarSettings? = null) {
+    fun openClanWarLobby(
+        overrideSettings: com.example.data.ClanWarSettings? = null,
+        overrideRival: com.example.data.ClanInfo? = null
+    ) {
         val clanA = ensureClan()
-        val clanB = com.example.data.buildRivalSharkDevClan()
-        val settings = overrideSettings ?: clanStore?.loadWarSettings() ?: com.example.data.ClanWarSettings()
         val existing = _activeClanWar.value
+        val clanB = overrideRival ?: existing?.clanB ?: com.example.data.buildWaitingRivalClan()
+        val settings = overrideSettings ?: clanStore?.loadWarSettings() ?: com.example.data.ClanWarSettings()
         _activeClanWar.value = com.example.data.ClanWarState(
             clanA = clanA,
             clanB = clanB,
@@ -1825,14 +1990,7 @@ class SharkViewModel(
             settings = settings,
             liveMatchKillsA = 0,
             liveMatchKillsB = 0,
-            chatMessages = existing?.chatMessages ?: listOf(
-                com.example.data.ClanWarChatMessage(
-                    id = "cwc_1",
-                    sender = clanA.members.getOrNull(1)?.name ?: "SharkPro",
-                    role = com.example.data.ClanRole.SUBLEADER,
-                    text = "¡Listos para la Guerra contra SharkDev!"
-                )
-            ),
+            chatMessages = existing?.chatMessages ?: emptyList(),
             isActiveMatch = false
         )
         _clanWarResult.value = null
@@ -1903,11 +2061,11 @@ class SharkViewModel(
         if (seriesDone) {
             val winnerIsA = nextA >= target
             val leaderName = currentAccount.value?.displayName?.ifBlank { currentAccount.value?.username } ?: war.clanA.leaderName
-            val topStats = listOf(
-                com.example.data.ClanWarPlayerStat(leaderName, war.clanA.name, true, playerKills.coerceAtLeast(1), if (wonRound) 0 else 1, (playerKills.coerceAtLeast(1)) * 180, playerKills * 120 + nextA * 50),
-                com.example.data.ClanWarPlayerStat(war.clanB.leaderName, war.clanB.name, false, rivalKills.coerceAtLeast(1), if (wonRound) 1 else 0, (rivalKills.coerceAtLeast(1)) * 150, rivalKills * 110 + nextB * 40),
-                com.example.data.ClanWarPlayerStat(war.clanA.members.getOrNull(1)?.name ?: "SharkPro", war.clanA.name, true, (playerKills / 2 + 2), 1, 520, (playerKills / 2 + 2) * 100),
-                com.example.data.ClanWarPlayerStat(war.clanB.members.getOrNull(1)?.name ?: "SharkGame", war.clanB.name, false, (rivalKills / 2 + 1), 2, 410, (rivalKills / 2 + 1) * 95)
+            val topStats = listOfNotNull(
+                com.example.data.ClanWarPlayerStat(leaderName, war.clanA.name, true, playerKills, if (wonRound) 0 else 1, playerKills * 180, playerKills * 120 + nextA * 50),
+                if (war.clanB.leaderName != "—") {
+                    com.example.data.ClanWarPlayerStat(war.clanB.leaderName, war.clanB.name, false, rivalKills, if (wonRound) 1 else 0, rivalKills * 150, rivalKills * 110 + nextB * 40)
+                } else null
             ).sortedByDescending { it.score }
 
             val rewardCoins = if (winnerIsA) 1500 else 400

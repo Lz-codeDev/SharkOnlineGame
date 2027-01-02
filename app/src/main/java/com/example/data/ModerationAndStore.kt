@@ -526,4 +526,125 @@ class GovernancePrefs(context: Context) {
     fun clearModHistory() {
         prefs.edit().putString("mod_history_json", "[]").apply()
     }
+
+    fun loadCodeClaims(): List<CodeClaimRecord> {
+        val raw = prefs.getString("code_claims_json", null)
+        if (raw.isNullOrBlank()) return defaultCodeClaims()
+        return runCatching {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                CodeClaimRecord(
+                    id = o.optString("id"),
+                    code = o.optString("code"),
+                    playerName = o.optString("player"),
+                    coins = o.optInt("coins", 0),
+                    gems = o.optInt("gems", 0),
+                    vipLabel = o.optString("vip", "Sin VIP"),
+                    timestamp = o.optLong("ts", System.currentTimeMillis()),
+                    verified = o.optBoolean("verified", true)
+                )
+            }.sortedByDescending { it.timestamp }
+        }.getOrDefault(defaultCodeClaims())
+    }
+
+    fun appendCodeClaim(entry: CodeClaimRecord) {
+        val current = loadCodeClaims().toMutableList()
+        current.add(0, entry)
+        val arr = JSONArray()
+        current.take(200).forEach { c ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", c.id)
+                    put("code", c.code)
+                    put("player", c.playerName)
+                    put("coins", c.coins)
+                    put("gems", c.gems)
+                    put("vip", c.vipLabel)
+                    put("ts", c.timestamp)
+                    put("verified", c.verified)
+                }
+            )
+        }
+        prefs.edit().putString("code_claims_json", arr.toString()).apply()
+    }
+
+    fun loadCreatorEvents(): List<CreatorEventRecord> {
+        val raw = prefs.getString("creator_events_json", null)
+        if (raw.isNullOrBlank()) return defaultCreatorEvents()
+        return runCatching {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                CreatorEventRecord(
+                    id = o.optString("id"),
+                    title = o.optString("title"),
+                    category = o.optString("category", "PVP"),
+                    description = o.optString("desc"),
+                    rewardLabel = o.optString("reward"),
+                    timerLabel = o.optString("timer"),
+                    maxPlayersLabel = o.optString("players", "Ilimitados"),
+                    isActive = o.optBoolean("active", true)
+                )
+            }
+        }.getOrDefault(defaultCreatorEvents())
+    }
+
+    fun saveCreatorEvents(list: List<CreatorEventRecord>) {
+        val arr = JSONArray()
+        list.take(50).forEach { ev ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", ev.id)
+                    put("title", ev.title)
+                    put("category", ev.category)
+                    put("desc", ev.description)
+                    put("reward", ev.rewardLabel)
+                    put("timer", ev.timerLabel)
+                    put("players", ev.maxPlayersLabel)
+                    put("active", ev.isActive)
+                }
+            )
+        }
+        prefs.edit().putString("creator_events_json", arr.toString()).apply()
+    }
 }
+
+data class CodeClaimRecord(
+    val id: String,
+    val code: String,
+    val playerName: String,
+    val coins: Int,
+    val gems: Int,
+    val vipLabel: String,
+    val timestamp: Long = System.currentTimeMillis(),
+    val verified: Boolean = true
+)
+
+data class CreatorEventRecord(
+    val id: String,
+    val title: String,
+    val category: String, // PVP, Especiales, Recompensas, Temporales, Globales
+    val description: String,
+    val rewardLabel: String,
+    val timerLabel: String,
+    val maxPlayersLabel: String = "Ilimitados",
+    val isActive: Boolean = true
+)
+
+private fun defaultCodeClaims(): List<CodeClaimRecord> {
+    val now = System.currentTimeMillis()
+    return listOf(
+        CodeClaimRecord("clm_1", "SHARKVOL-2354", "SharkDev23", 100_000, 0, "VIP", now - 2 * 60_000L, true),
+        CodeClaimRecord("clm_2", "SHARKNEW-9981", "MarLuna", 50_000, 100, "Sin VIP", now - 15 * 60_000L, true),
+        CodeClaimRecord("clm_3", "ABYSS-2027", "DarkShark", 25_000, 50, "Sin VIP", now - 48 * 60_000L, true)
+    )
+}
+
+private fun defaultCreatorEvents(): List<CreatorEventRecord> = listOf(
+    CreatorEventRecord("ev_realeza", "Evento de Realeza", "PVP", "Demuestra tu poder y consigue la corona para ser el rey del océano.", "10,000 monedas + VIP", "Termina en: 1d 5h 32m", "Ilimitados", true),
+    CreatorEventRecord("ev_zombi", "Evento Zombi", "Especiales", "Sobrevive a la horda infectada en el océano profundo.", "25,000 monedas + 120 gemas", "Inicia en: 2d 3h 10m", "32 jugadores", false),
+    CreatorEventRecord("ev_regalos", "Evento de Regalos", "Recompensas", "Inicia sesión cada día y obtén cofres y premios especiales.", "5,000 monedas + 50 gemas", "Termina en: 3h 20m", "Ilimitados", true),
+    CreatorEventRecord("ev_captura", "Evento de Captura", "Temporales", "Atrapa la mayor presa en la zona de coral para liderar el ranking.", "15,000 monedas + Estela", "Inicia en: 1d 22h 15m", "20 jugadores", false),
+    CreatorEventRecord("ev_tsunami", "Tsunami Global", "Globales", "Corrientes extremas multiplicadas ×2 en todos los servidores.", "×2 XP + 8,000 monedas", "Termina en: 5h 12m", "Ilimitados", true)
+)

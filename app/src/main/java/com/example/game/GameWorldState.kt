@@ -24,8 +24,15 @@ class GameWorldState(
     val sensitivity: Float,
     private val sound: SoundManager,
     val roomMaxPlayers: Int = 8,
-    val matchType: String = "DEATHMATCH"
+    val matchType: String = "DEATHMATCH",
+    val isClanWar: Boolean = false,
+    val clanWarDurationSec: Int = 120
 ) {
+    // Arena bounds for Clan War matches (keeps both clans inside a focused battle zone)
+    val arenaCenterX: Float = (GameCatalog.biomes.find { it.id == startBiomeId }?.startX ?: 1600f) + 600f
+    val arenaHalfWidth: Float = 1650f
+    val arenaMinX: Float = arenaCenterX - arenaHalfWidth
+    val arenaMaxX: Float = arenaCenterX + arenaHalfWidth
     val sharkSpec: SharkSpec = GameCatalog.sharkById(account.selectedSharkId)
     val mutationSpec: MutationSpec = OceanEvolutionCatalog.mutationById(account.selectedMutationId)
     val isEndlessOcean: Boolean = startBiomeId == "endless_sea"
@@ -68,7 +75,11 @@ class GameWorldState(
     var xpEarned: Int = 0
     var kills: Int = 0
     var bossKills: Int = 0
-    var timeLeft: Float = if (gameMode == GameMode.SINGLE_PLAYER) 999f else 90f
+    var timeLeft: Float = when {
+        isClanWar -> clanWarDurationSec.coerceIn(60, 900).toFloat()
+        gameMode == GameMode.SINGLE_PLAYER -> 999f
+        else -> 90f
+    }
     var worldTime: Float = 0f
     var respawnsCount: Int = 0
     var isGameOver: Boolean = false
@@ -940,7 +951,20 @@ class GameWorldState(
         val rawTurn = (dAng / dt.coerceAtLeast(0.008f)).coerceIn(-4f, 4f) / 3f
         playerTurnRate += (rawTurn - playerTurnRate) * min(1f, dt * 10f)
 
-        playerX = wrapX(playerX + vx * dt)
+        if (isClanWar) {
+            val nextX = playerX + vx * dt
+            if (nextX < arenaMinX) {
+                playerX = arenaMinX
+                vx = kotlin.math.abs(vx) * 0.45f
+            } else if (nextX > arenaMaxX) {
+                playerX = arenaMaxX
+                vx = -kotlin.math.abs(vx) * 0.45f
+            } else {
+                playerX = nextX
+            }
+        } else {
+            playerX = wrapX(playerX + vx * dt)
+        }
         playerY = (playerY + vy * dt).coerceIn(GameCatalog.SKY_MIN_Y, GameCatalog.WORLD_HEIGHT - 70f)
 
         // Dynamic Ocean Evolution environment step (weather, day/night, currents, whirlpools, volcanoes, caves, barrels, jellyfish)

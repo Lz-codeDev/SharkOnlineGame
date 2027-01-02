@@ -587,7 +587,7 @@ class SharkRepository(private val db: SharkDatabase) {
         val safeB64 = bannerBase64.takeIf { it.length <= 138000 }.orEmpty()
         return if (!acc.bannerUnlocked) {
             if (acc.gems < GameCatalog.BANNER_PRICE_GEMS) {
-                ActionResult.Error("Necesitas ${GameCatalog.BANNER_PRICE_GEMS} gemas para desbloquear el banner.")
+                ActionResult.Error("Necesitas ${GameCatalog.BANNER_PRICE_GEMS} gemas para desbloquear el banner y la foto de perfil.")
             } else {
                 accountDao.update(
                     acc.copy(
@@ -597,7 +597,7 @@ class SharkRepository(private val db: SharkDatabase) {
                         bannerBase64 = safeB64.ifBlank { acc.bannerBase64 }
                     )
                 )
-                ActionResult.Success("¡Banner desbloqueado y visible para todos! (-${GameCatalog.BANNER_PRICE_GEMS} gemas)")
+                ActionResult.Success("¡Banner y foto de perfil desbloqueados! (-${GameCatalog.BANNER_PRICE_GEMS} gemas)")
             }
         } else {
             accountDao.update(acc.copy(bannerUri = localPath, bannerBase64 = safeB64.ifBlank { acc.bannerBase64 }))
@@ -605,6 +605,20 @@ class SharkRepository(private val db: SharkDatabase) {
                 if (safeB64.isNotBlank()) "¡Banner actualizado y sincronizado!"
                 else "Banner guardado localmente (usa una imagen más liviana para nube)."
             )
+        }
+    }
+
+    suspend fun unlockProfileMediaForPhoto(accountId: Int): ActionResult {
+        val acc = accountDao.findById(accountId) ?: return ActionResult.Error("Cuenta no encontrada.")
+        return if (!acc.bannerUnlocked) {
+            if (acc.gems < GameCatalog.BANNER_PRICE_GEMS) {
+                ActionResult.Error("Necesitas ${GameCatalog.BANNER_PRICE_GEMS} gemas para personalizar foto y banner de perfil.")
+            } else {
+                accountDao.update(acc.copy(gems = acc.gems - GameCatalog.BANNER_PRICE_GEMS, bannerUnlocked = true))
+                ActionResult.Success("¡Foto y banner de perfil desbloqueados! (-${GameCatalog.BANNER_PRICE_GEMS} gemas)")
+            }
+        } else {
+            ActionResult.Success("¡Foto de perfil actualizada!")
         }
     }
 

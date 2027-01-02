@@ -64,6 +64,8 @@ fun sharkDrawableRes(sharkId: String): Int = when (sharkId) {
     "mission_atlantis_guardian" -> R.drawable.spr_shark_atlantis_guardian
     "mission_void_executioner" -> R.drawable.spr_shark_void_executioner
     "mission_abyssal_sovereign" -> R.drawable.spr_mut_ancient
+    "mosasaurus_king" -> R.drawable.spr_shark_mosasaurus
+    "megagod_abyss_serpent" -> R.drawable.spr_shark_abyss_serpent
     else -> R.drawable.spr_shark_white
 }
 
@@ -116,7 +118,8 @@ object SharkSpriteCache {
             "mako_azure", "thresher_scythe", "goblin_phantom", "saw_titan",
             "infected_alpha", "infected_spore_lord", "demon_archfiend", "demon_blood_reaper",
             "prism_colossus_op", "void_behemoth_op", "god_astraeus", "god_omega_eternal",
-            "mission_atlantis_guardian", "mission_void_executioner", "mission_abyssal_sovereign"
+            "mission_atlantis_guardian", "mission_void_executioner", "mission_abyssal_sovereign",
+            "mosasaurus_king", "megagod_abyss_serpent"
         )
         val map = ids.mapNotNull { id -> get(context, id)?.let { id to it } }.toMap().toMutableMap()
         val mutRes = listOf(
@@ -369,7 +372,7 @@ object SharkRenderer {
         "megagod_venom_hammer", "megagod_crystal_leviathan", "megagod_abyss_kraken", "megagod_hell_demon" -> null
         "infected_alpha", "infected_plague", "demon_archfiend", "demon_blood",
         "op_prism", "op_void", "god_astraeus", "megagod_omega_eternal",
-        "mission_atlantis", "mission_void" -> null
+        "mission_atlantis", "mission_void", "prehistoric_mosasaurus", "megagod_abyss_serpent" -> null
         "mission_sentinel" -> ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(0.86f,0.18f,0f,0f,10f, 0.08f,1.28f,0.08f,0f,22f, 0f,0.08f,0.86f,0f,6f, 0f,0f,0f,1f,0f)))
         "mako_azure" -> ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(0.58f,0f,0.12f,0f,0f, 0f,1.15f,0.2f,0f,18f, 0.1f,0.2f,1.65f,0f,52f, 0f,0f,0f,1f,0f)))
         "thresher_indigo" -> ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(0.76f,0f,0.2f,0f,10f, 0f,0.9f,0.18f,0f,10f, 0.22f,0.12f,1.55f,0f,42f, 0f,0f,0f,1f,0f)))
@@ -551,7 +554,7 @@ object SharkRenderer {
             )
         }) {
             // Celestial God / Mega God / Sovereign Boss Aura + Rotating Rays + Animated Wings!
-            if (spec.isGod) {
+            if (spec.isGod && spec.id != "megagod_abyss_serpent") {
                 val pulse = 0.88f + sin(swimPhase * 1.6f) * 0.14f
                 val auraRadius = when {
                     spec.isCreatorBoss -> 196f * pulse
@@ -600,7 +603,8 @@ object SharkRenderer {
                     "hammer_purple_venom", "leviathan_crystal", "kraken_abyss_king", "demon_hell_shark", "creator_boss_sovereign",
                     "infected_alpha", "infected_spore_lord", "demon_archfiend", "demon_blood_reaper",
                     "prism_colossus_op", "void_behemoth_op", "god_astraeus", "god_omega_eternal",
-                    "mission_atlantis_guardian", "mission_void_executioner", "mission_abyssal_sovereign"
+                    "mission_atlantis_guardian", "mission_void_executioner", "mission_abyssal_sovereign",
+                    "mosasaurus_king", "megagod_abyss_serpent"
                 )
                 if (!isCustomArt) {
                     val wingFlap = sin(swimPhase * 2.1f) * 14f
@@ -698,7 +702,8 @@ object SharkRenderer {
                     "hammer_purple_venom", "leviathan_crystal", "kraken_abyss_king", "demon_hell_shark", "creator_boss_sovereign",
                     "infected_alpha", "infected_spore_lord", "demon_archfiend", "demon_blood_reaper",
                     "prism_colossus_op", "void_behemoth_op", "god_astraeus", "god_omega_eternal",
-                    "mission_atlantis_guardian", "mission_void_executioner", "mission_abyssal_sovereign"
+                    "mission_atlantis_guardian", "mission_void_executioner", "mission_abyssal_sovereign",
+                    "mosasaurus_king", "megagod_abyss_serpent"
                 )
                 val effectiveMutId = if (needsTintVariant) mutationId else "none"
                 val hasNativeMutSprite = mutSpriteKey != null && bitmap == sprites[mutSpriteKey]
@@ -796,7 +801,7 @@ object SharkRenderer {
             }
 
             // Unique Mythological God Modifications (crowns, trident crests, solar disks, runes, lightning & glowing eyes!)
-            if (spec.isGod) {
+            if (spec.isGod && spec.id != "megagod_abyss_serpent") {
                 // Glowing divine eye flare
                 drawCircle(
                     brush = Brush.radialGradient(

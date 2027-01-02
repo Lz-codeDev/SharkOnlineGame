@@ -123,6 +123,8 @@ fun MainMenuScreen(
     onUpdateDisplayName: (String) -> Unit,
     onUpdateCountry: (String) -> Unit = {},
     onSaveBanner: (String, String) -> Unit = { _, _ -> },
+    profilePhotoUri: String = "",
+    onSaveProfilePhoto: (String) -> Unit = {},
     onSelectOrBuyRankTitle: (String) -> Unit = {},
     onClaimStreak: () -> Unit = {},
     statusMessage: String? = null,
@@ -142,7 +144,8 @@ fun MainMenuScreen(
     onRespondFriendRequest: (reqId: String, accept: Boolean) -> Unit = { _, _ -> },
     onCancelOrRemoveFriend: (reqId: String, friendKey: String, friendName: String) -> Unit = { _, _, _ -> },
     onSendChat: (String) -> Unit = {},
-    onViewProfile: (account: AccountEntity, friendKey: String, maskedEmail: String?) -> Unit = { _, _, _ -> }
+    onViewProfile: (account: AccountEntity, friendKey: String, maskedEmail: String?) -> Unit = { _, _, _ -> },
+    myClan: com.example.data.ClanInfo? = null
 ) {
     val lang = settings.language
     val context = LocalContext.current
@@ -326,6 +329,24 @@ fun MainMenuScreen(
                                 )
                             }
                         }
+                    }
+                    // Compact neon CLAN button (matching Settings & Friends circular icon style)
+                    IconButton(
+                        onClick = onOpenClan,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(Brush.verticalGradient(listOf(Color(0xCC1B2259), Color(0xCC071636))))
+                            .border(
+                                1.6.dp,
+                                Brush.linearGradient(listOf(Color(0xFF00E5FF), Color(0xFFB44CFF))),
+                                CircleShape
+                            )
+                            .testTag("menu_clan")
+                    ) {
+                        com.example.ui.components.ClanLogoButtonIcon(
+                            modifier = Modifier.size(28.dp)
+                        )
                     }
                     // Discord Community Button
                     Row(
@@ -765,51 +786,27 @@ fun MainMenuScreen(
                             }
                         }
                         GlossyMenuButton(
-                            text = "CLAN",
-                            icon = Icons.Rounded.Shield,
-                            topColor = Color(0xFF8E24FF),
-                            bottomColor = Color(0xFF1A237E),
-                            borderColor = Color(0xFF40E0FF),
-                            height = 48.dp,
-                            fontSize = 10.5.sp,
-                            modifier = Modifier.weight(0.75f),
-                            testTag = "menu_clan",
-                            onClick = onOpenClan
-                        )
-                        GlossyMenuButton(
                             text = if (lang == "EN") "REDEEM" else "CANJEAR",
                             icon = Icons.Rounded.CardGiftcard,
                             topColor = Color(0xFF21C8FF),
                             bottomColor = Color(0xFF0085C7),
                             borderColor = Color(0xFFA8F1FF),
-                            height = 48.dp,
-                            fontSize = 10.5.sp,
-                            modifier = Modifier.weight(0.80f),
+                            height = 46.dp,
+                            fontSize = 11.sp,
+                            modifier = Modifier.weight(0.85f),
                             testTag = "menu_codes",
                             onClick = onOpenCodes
                         )
                     } else {
                         GlossyMenuButton(
-                            text = "CLAN",
-                            icon = Icons.Rounded.Shield,
-                            topColor = Color(0xFF8E24FF),
-                            bottomColor = Color(0xFF1A237E),
-                            borderColor = Color(0xFF40E0FF),
-                            height = 48.dp,
-                            fontSize = 13.5.sp,
-                            modifier = Modifier.weight(0.95f),
-                            testTag = "menu_clan",
-                            onClick = onOpenClan
-                        )
-                        GlossyMenuButton(
                             text = if (lang == "EN") "REDEEM" else "CANJEAR",
                             icon = Icons.Rounded.CardGiftcard,
                             topColor = Color(0xFF21C8FF),
                             bottomColor = Color(0xFF0085C7),
                             borderColor = Color(0xFFA8F1FF),
-                            height = 48.dp,
-                            fontSize = 13.5.sp,
-                            modifier = Modifier.weight(1.05f),
+                            height = 46.dp,
+                            fontSize = 14.sp,
+                            modifier = Modifier.weight(1f),
                             testTag = "menu_codes",
                             onClick = onOpenCodes
                         )
@@ -880,10 +877,13 @@ fun MainMenuScreen(
                 onSaveDisplayName = onUpdateDisplayName,
                 onSaveCountry = onUpdateCountry,
                 onSaveBanner = onSaveBanner,
+                profilePhotoUri = profilePhotoUri,
+                onSaveProfilePhoto = onSaveProfilePhoto,
                 onSelectOrBuyRankTitle = onSelectOrBuyRankTitle,
                 onSwitchId = onOpenAuth,
                 onSignOut = onSignOut,
                 onOpenSharks = onOpenSharks,
+                clan = myClan,
                 onDismiss = { showProfileDialog = false }
             )
         }

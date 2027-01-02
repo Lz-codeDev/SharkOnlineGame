@@ -1,5 +1,13 @@
 package com.example.ui.components
 
+import android.content.Context
+import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
+import android.graphics.drawable.AnimatedImageDrawable
+import android.net.Uri
+import android.os.Build
+import android.webkit.MimeTypeMap
+import android.widget.ImageView
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -31,6 +39,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,6 +58,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import com.example.data.ClanEmblem
 import com.example.data.ClanWarResult
 import com.example.data.ClanWarState
@@ -62,12 +72,129 @@ import com.example.ui.theme.SharkPurple
 import com.example.ui.theme.SharkRuby
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import java.io.File
+import java.io.FileOutputStream
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
+fun copyCustomMediaToInternalStorage(context: Context, uri: Uri, folder: String, prefix: String): String? {
+    return runCatching {
+        val mime = context.contentResolver.getType(uri)
+        val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)?.lowercase()
+            ?.takeIf { it in setOf("gif", "jpg", "jpeg", "png", "webp") } ?: "jpg"
+        val dir = File(context.filesDir, folder).apply { mkdirs() }
+        val outFile = File(dir, "${prefix}_${System.currentTimeMillis()}.$ext")
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            FileOutputStream(outFile).use { output -> input.copyTo(output) }
+        } ?: return null
+        outFile.absolutePath
+    }.getOrNull()
+}
+
 /**
- * Glowing futuristic shield/banner emblem drawn with Compose Canvas (no emoji stand-ins).
+ * Renders a local image or animated GIF from internal storage cleanly with CENTER_CROP.
+ */
+@Composable
+fun LocalCustomImageView(
+    path: String,
+    modifier: Modifier = Modifier,
+    alpha: Float = 1f
+) {
+    val file = remember(path) { path.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() } }
+    if (file != null) {
+        AndroidView(
+            factory = { ctx ->
+                ImageView(ctx).apply {
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    this.alpha = alpha
+                }
+            },
+            update = { iv ->
+                iv.alpha = alpha
+                val tagPath = iv.tag as? String
+                if (tagPath != file.absolutePath) {
+                    iv.tag = file.absolutePath
+                    runCatching {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                            val src = ImageDecoder.createSource(file)
+                            val drawable = ImageDecoder.decodeDrawable(src)
+                            iv.setImageDrawable(drawable)
+                            if (drawable is AnimatedImageDrawable) drawable.start()
+                        } else {
+                            iv.setImageBitmap(BitmapFactory.decodeFile(file.absolutePath))
+                        }
+                    }
+                }
+            },
+            modifier = modifier
+        )
+    }
+}
+
+/**
+ * Sleek glowing electric-blue/purple shield + crown + shark fin icon for the compact top-bar CLAN button.
+ */
+@Composable
+fun ClanLogoButtonIcon(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val cx = w * 0.5f
+
+        val shield = Path().apply {
+            moveTo(cx, h * 0.08f)
+            lineTo(w * 0.88f, h * 0.24f)
+            lineTo(w * 0.80f, h * 0.68f)
+            lineTo(cx, h * 0.94f)
+            lineTo(w * 0.20f, h * 0.68f)
+            lineTo(w * 0.12f, h * 0.24f)
+            close()
+        }
+        drawPath(
+            shield,
+            Brush.verticalGradient(listOf(Color(0xFF00E5FF), Color(0xFF536DFE), Color(0xFF8E24FF)))
+        )
+        drawPath(
+            shield,
+            color = Color.White.copy(alpha = 0.92f),
+            style = Stroke(width = w * 0.055f, join = StrokeJoin.Round)
+        )
+        val inner = Path().apply {
+            moveTo(cx, h * 0.18f)
+            lineTo(w * 0.77f, h * 0.30f)
+            lineTo(w * 0.71f, h * 0.64f)
+            lineTo(cx, h * 0.84f)
+            lineTo(w * 0.29f, h * 0.64f)
+            lineTo(w * 0.23f, h * 0.30f)
+            close()
+        }
+        drawPath(inner, Brush.verticalGradient(listOf(Color(0xFF0A244D), Color(0xFF040D22))))
+
+        // Shark fin silhouette + golden crown accent
+        val fin = Path().apply {
+            moveTo(cx - w * 0.16f, h * 0.68f)
+            quadraticTo(cx - w * 0.04f, h * 0.40f, cx + w * 0.12f, h * 0.38f)
+            quadraticTo(cx + w * 0.05f, h * 0.56f, cx + w * 0.18f, h * 0.68f)
+            close()
+        }
+        drawPath(fin, Brush.verticalGradient(listOf(Color.White, Color(0xFF40E0FF))))
+        val crown = Path().apply {
+            moveTo(cx - w * 0.14f, h * 0.32f)
+            lineTo(cx - w * 0.17f, h * 0.22f)
+            lineTo(cx - w * 0.06f, h * 0.27f)
+            lineTo(cx, h * 0.18f)
+            lineTo(cx + w * 0.06f, h * 0.27f)
+            lineTo(cx + w * 0.17f, h * 0.22f)
+            lineTo(cx + w * 0.14f, h * 0.32f)
+            close()
+        }
+        drawPath(crown, Color(0xFFFFD54F))
+    }
+}
+
+/**
+ * Glowing futuristic shield/banner emblem drawn with Compose Canvas (or displays custom clan photo if set).
  */
 @Composable
 fun ClanEmblemShield(
@@ -77,8 +204,34 @@ fun ClanEmblemShield(
     size: Dp = 64.dp,
     isBannerPennant: Boolean = false,
     showTopCrown: Boolean = false,
+    photoUri: String = "",
     modifier: Modifier = Modifier
 ) {
+    val hasPhoto = remember(photoUri) {
+        photoUri.isNotBlank() && File(photoUri).exists()
+    }
+    if (hasPhoto) {
+        val frameShape = if (isBannerPennant) RoundedCornerShape(14.dp) else CircleShape
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = modifier.size(size)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(frameShape)
+                    .background(Brush.verticalGradient(listOf(primary, secondary)))
+                    .border(2.5.dp, Brush.sweepGradient(listOf(primary, Color.White, secondary, primary)), frameShape)
+                    .padding(3.dp)
+            ) {
+                LocalCustomImageView(
+                    path = photoUri,
+                    modifier = Modifier.fillMaxSize().clip(frameShape)
+                )
+            }
+        }
+        return
+    }
     Canvas(modifier = modifier.size(size)) {
         val w = this.size.width
         val h = this.size.height
@@ -252,6 +405,128 @@ fun ClanEmblemShield(
 }
 
 @Composable
+fun OceanClanBackdrop(
+    isArena: Boolean = false,
+    timeSec: Float = 0f,
+    modifier: Modifier = Modifier
+) {
+    Box(modifier = modifier.fillMaxSize()) {
+        // Real underwater ocean photo background
+        androidx.compose.foundation.Image(
+            painter = androidx.compose.ui.res.painterResource(
+                id = if (isArena) com.example.R.drawable.img_biome_atlantis else com.example.R.drawable.bg_ocean_clean
+            ),
+            contentDescription = null,
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
+        // Rich electric-blue / neon-purple tint matching the Clan mockups
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    if (isArena) {
+                        Brush.horizontalGradient(
+                            0f to Color(0xCC00397A),
+                            0.36f to Color(0xAA041E4A),
+                            0.50f to Color(0xBB160E45),
+                            0.66f to Color(0xAA2E076B),
+                            1f to Color(0xCC4B0885)
+                        )
+                    } else {
+                        Brush.verticalGradient(
+                            0f to Color(0x99024A80),
+                            0.42f to Color(0xB8041C42),
+                            1f to Color(0xE0130736)
+                        )
+                    }
+                )
+        )
+        // Volumetric god-rays, stadium spotlights (arena), and electric sparks
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            // Top surface volumetric sun rays
+            val rayAngles = listOf(-0.22f, -0.07f, 0.08f, 0.24f)
+            rayAngles.forEachIndexed { idx, spread ->
+                val sway = sin(timeSec * 0.45f + idx * 1.4f) * w * 0.018f
+                val topX = w * 0.50f + spread * w * 0.25f + sway
+                val topW = w * 0.065f
+                val botX = w * 0.50f + spread * w * 1.25f + sway
+                val botW = w * 0.16f
+                val ray = Path().apply {
+                    moveTo(topX - topW, 0f)
+                    lineTo(topX + topW, 0f)
+                    lineTo(botX + botW, h * 0.92f)
+                    lineTo(botX - botW, h * 0.92f)
+                    close()
+                }
+                drawPath(
+                    path = ray,
+                    brush = Brush.verticalGradient(
+                        0f to Color(if (isArena && idx >= 2) 0x38D580FF else 0x3E7BF0FF),
+                        0.65f to Color(if (isArena && idx >= 2) 0x10B040FF else 0x1200D4FF),
+                        1f to Color.Transparent
+                    )
+                )
+            }
+
+            if (isArena) {
+                // Cyan energy aura left & Neon Purple energy aura right
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        listOf(Color(0x5500F0FF), Color.Transparent),
+                        center = Offset(w * 0.18f, h * 0.50f),
+                        radius = w * 0.36f
+                    ),
+                    center = Offset(w * 0.18f, h * 0.50f),
+                    radius = w * 0.36f
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        listOf(Color(0x55D500FF), Color.Transparent),
+                        center = Offset(w * 0.82f, h * 0.50f),
+                        radius = w * 0.36f
+                    ),
+                    center = Offset(w * 0.82f, h * 0.50f),
+                    radius = w * 0.36f
+                )
+                // Underwater stadium floodlights top-left & top-right
+                listOf(Offset(w * 0.27f, h * 0.06f) to Color(0xFF9DF4FF), Offset(w * 0.73f, h * 0.06f) to Color(0xFFE7B3FF)).forEach { (pos, col) ->
+                    drawCircle(
+                        brush = Brush.radialGradient(listOf(col.copy(alpha = 0.65f), Color.Transparent), center = pos, radius = w * 0.09f),
+                        center = pos,
+                        radius = w * 0.09f
+                    )
+                    for (r in 0..1) {
+                        for (c in -2..2) {
+                            drawCircle(Color.White.copy(alpha = 0.9f), radius = 3.2f, center = Offset(pos.x + c * 9f, pos.y + r * 8f))
+                        }
+                    }
+                }
+                // Horizontal electric lightning crackling across the VS clash line
+                val midY = h * 0.42f
+                val pulse = 0.55f + 0.45f * sin(timeSec * 6f).coerceIn(0f, 1f)
+                val boltLeft = Path().apply {
+                    moveTo(w * 0.33f, midY - 12f)
+                    lineTo(w * 0.39f, midY + 8f)
+                    lineTo(w * 0.43f, midY - 10f)
+                    lineTo(w * 0.48f, midY + 2f)
+                }
+                val boltRight = Path().apply {
+                    moveTo(w * 0.67f, midY - 10f)
+                    lineTo(w * 0.61f, midY + 9f)
+                    lineTo(w * 0.57f, midY - 8f)
+                    lineTo(w * 0.52f, midY + 2f)
+                }
+                drawPath(boltLeft, Color(0xFF00F0FF).copy(alpha = pulse), style = Stroke(width = 3.2f, cap = StrokeCap.Round))
+                drawPath(boltRight, Color(0xFFFF55FF).copy(alpha = pulse), style = Stroke(width = 3.2f, cap = StrokeCap.Round))
+            }
+        }
+    }
+}
+
+@Composable
 fun ClanNeonButton(
     text: String,
     onClick: () -> Unit,
@@ -265,12 +540,12 @@ fun ClanNeonButton(
     enabled: Boolean = true,
     testTag: String = ""
 ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
+    val shape = RoundedCornerShape(12.dp)
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = modifier
             .height(height)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(shape)
             .background(
                 Brush.verticalGradient(
                     if (enabled) listOf(topColor, bottomColor)
@@ -279,25 +554,46 @@ fun ClanNeonButton(
             )
             .border(
                 1.8.dp,
-                if (enabled) borderColor else Color(0xFF5D6D7E),
-                RoundedCornerShape(12.dp)
+                if (enabled) Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.85f), borderColor, bottomColor))
+                else Brush.verticalGradient(listOf(Color(0xFF5D6D7E), Color(0xFF3E4A56))),
+                shape
             )
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 14.dp)
             .then(if (testTag.isNotBlank()) Modifier.testTag(testTag) else Modifier)
     ) {
-        if (icon != null) {
-            Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(7.dp))
+        // Glossy top specular sheen strip — matchParentSize prevents inflating Box width!
+        if (enabled) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0f to Color.White.copy(alpha = 0.30f),
+                            0.44f to Color.White.copy(alpha = 0.04f),
+                            0.46f to Color.Transparent,
+                            1f to Color.Transparent
+                        )
+                    )
+            )
         }
-        Text(
-            text = text,
-            color = if (enabled) Color.White else Color(0xFFAEB6BF),
-            fontFamily = SharkDisplayFont,
-            fontSize = fontSize,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier.padding(horizontal = 12.dp)
+        ) {
+            if (icon != null) {
+                Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(5.dp))
+            }
+            Text(
+                text = text,
+                color = if (enabled) Color.White else Color(0xFFAEB6BF),
+                fontFamily = SharkDisplayFont,
+                fontSize = fontSize,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
@@ -347,7 +643,7 @@ fun ClanWarLiveHud(
         ) {
             // Clan A
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                ClanEmblemShield(war.clanA.emblem, themeA.primary, themeA.secondary, size = 24.dp)
+                ClanEmblemShield(war.clanA.emblem, themeA.primary, themeA.secondary, size = 24.dp, photoUri = war.clanA.photoUri)
                 Column(horizontalAlignment = Alignment.Start) {
                     Text(
                         war.clanA.name.take(10),
@@ -405,7 +701,7 @@ fun ClanWarLiveHud(
                         fontWeight = FontWeight.Bold
                     )
                 }
-                ClanEmblemShield(war.clanB.emblem, themeB.primary, themeB.secondary, size = 24.dp)
+                ClanEmblemShield(war.clanB.emblem, themeB.primary, themeB.secondary, size = 24.dp, photoUri = war.clanB.photoUri)
             }
         }
         Spacer(Modifier.height(2.dp))

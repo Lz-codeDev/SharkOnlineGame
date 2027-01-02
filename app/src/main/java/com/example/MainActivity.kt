@@ -144,6 +144,15 @@ private fun SharkOnlineApp(vm: SharkViewModel) {
     val clanRooms by vm.clanRooms.collectAsStateWithLifecycle()
     val activeClanWar by vm.activeClanWar.collectAsStateWithLifecycle()
     val clanWarResult by vm.clanWarResult.collectAsStateWithLifecycle()
+    val incomingWarChallenges by vm.incomingWarChallenges.collectAsStateWithLifecycle()
+    androidx.compose.runtime.LaunchedEffect(globalChat) {
+        globalChat.takeLast(15).forEach { msg ->
+            if (msg.text.contains("[⚔CLANWAR|")) {
+                vm.ingestIncomingWarChallengeFromChat(msg.text)
+            }
+        }
+    }
+    val profilePhotoUri by vm.effectiveProfilePhotoUri.collectAsStateWithLifecycle()
 
     val mergedRooms = androidx.compose.runtime.remember(rooms, cloudRooms) {
         val cloudAsEntities = cloudRooms.mapIndexed { idx, cr ->
@@ -228,9 +237,12 @@ private fun SharkOnlineApp(vm: SharkViewModel) {
                 onOpenAuth = { vm.navigate(AppScreen.AUTH) },
                 onOpenLab = { vm.navigate(AppScreen.LAB) },
                 onOpenClan = { vm.navigate(AppScreen.CLAN) },
+                myClan = myClan,
                 onUpdateDisplayName = vm::updateDisplayName,
                 onUpdateCountry = vm::updateCountry,
                 onSaveBanner = vm::saveCustomBanner,
+                profilePhotoUri = profilePhotoUri,
+                onSaveProfilePhoto = vm::saveCustomProfilePhoto,
                 onSelectOrBuyRankTitle = vm::selectOrBuyRankTitle,
                 onClaimStreak = vm::claimDailyStreak,
                 statusMessage = statusMsg,
@@ -299,6 +311,7 @@ private fun SharkOnlineApp(vm: SharkViewModel) {
                 statusMessage = statusMsg,
                 onCreateClan = vm::createClan,
                 onUpdateClan = vm::updateClan,
+                onUpdateClanMedia = vm::updateClanMedia,
                 onInviteMember = vm::inviteClanMember,
                 onChangeRole = vm::changeClanMemberRole,
                 onKickMember = vm::kickClanMember,
@@ -306,6 +319,10 @@ private fun SharkOnlineApp(vm: SharkViewModel) {
                 onRespondAllRequests = vm::respondAllClanRequests,
                 onCreateClanRoom = vm::createClanRoom,
                 onOpenClanWarLobby = { vm.openClanWarLobby() },
+                onSendWarChallenge = vm::sendClanWarChallenge,
+                incomingChallenges = incomingWarChallenges,
+                onAcceptChallenge = vm::acceptClanWarChallenge,
+                onRejectChallenge = vm::rejectClanWarChallenge,
                 onBack = { vm.navigate(AppScreen.MENU) }
             )
             AppScreen.CLAN_WAR -> {

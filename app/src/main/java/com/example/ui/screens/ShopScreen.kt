@@ -173,8 +173,19 @@ fun ShopScreen(
 
     val isStaff = isPrivilegedRole(account.role)
     val visibleSharks = remember(isStaff) {
-        GameCatalog.sharks.filter { !it.staffOnly || isStaff }
+        GameCatalog.sharks
+            .filter { !it.staffOnly || isStaff }
+            .sortedWith(
+                compareBy(
+                    { shopCategoryOrder(it) },
+                    { it.challengeOnly },
+                    { it.baseDamage },
+                    { it.priceGems },
+                    { it.priceCoins }
+                )
+            )
     }
+    var activeTierChip by remember { mutableStateOf(-1) } // -1 = jump off / all visible in strict order
     val selectedIndex = visibleSharks.indexOfFirst { it.id == selectedSharkId }.coerceAtLeast(0)
     val selectedShark = visibleSharks.getOrElse(selectedIndex) { GameCatalog.sharks.first() }
     val isUnlocked = unlockedSharks.contains(selectedShark.id)
@@ -186,12 +197,14 @@ fun ShopScreen(
     val isInfected = selectedShark.isInfected
     val isDemon = selectedShark.isDemon
     val isOpLegendary = selectedShark.isOpLegendary
+    val isPrehistoric = selectedShark.isPrehistoric
     val (dmgLv, hpLv, spdLv) = upgradesMap[selectedShark.id] ?: Triple(1, 1, 1)
 
     val accentColor = when {
         isCreatorBoss -> Color(0xFFFF2E55)
         isMegaGod -> Color(0xFF00F0FF)
         isGod -> Color(0xFFFFEA00)
+        isPrehistoric -> Color(0xFF64FFDA)
         isOpLegendary -> Color(0xFFE040FB)
         isDemon -> Color(0xFFFF3D00)
         isInfected -> Color(0xFF00E676)
@@ -408,8 +421,51 @@ fun ShopScreen(
                         .weight(1f),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    // ── LEFT COLUMN: Shark Cards + ANTERIOR / SIGUIENTE ──
-                    Column(modifier = Modifier.width(224.dp).fillMaxHeight()) {
+                    // ── LEFT COLUMN: Rarity Order Chips + Shark Cards + ANTERIOR / SIGUIENTE ──
+                    Column(modifier = Modifier.width(232.dp).fillMaxHeight()) {
+                        // Quick-jump chips in exact order: NORMALES → RAROS → LEGENDARIOS → TÓXICOS → DEMONIOS → DIOSES → MEGA DIOSES
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(bottom = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            SHOP_TIER_META.forEach { meta ->
+                                val targetIdx = visibleSharks.indexOfFirst { shopCategoryOrder(it) == meta.order }
+                                if (targetIdx >= 0) {
+                                    val isCurrent = shopCategoryOrder(selectedShark) == meta.order || activeTierChip == meta.order
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(
+                                                if (isCurrent) meta.color.copy(alpha = 0.90f)
+                                                else Color(0xCC06203B)
+                                            )
+                                            .border(
+                                                1.dp,
+                                                if (isCurrent) Color.White else meta.color.copy(alpha = 0.65f),
+                                                RoundedCornerShape(8.dp)
+                                            )
+                                            .clickable {
+                                                activeTierChip = meta.order
+                                                selectedSharkId = visibleSharks[targetIdx].id
+                                                scope.launch { listState.animateScrollToItem(targetIdx) }
+                                            }
+                                            .padding(horizontal = 7.dp, vertical = 3.dp)
+                                    ) {
+                                        Text(
+                                            text = if (lang == "EN") meta.shortEn else meta.shortEs,
+                                            color = if (isCurrent && meta.order in setOf(0, 2, 3, 5, 6)) Color(0xFF041426) else Color.White,
+                                            fontSize = 8.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
                         Row(modifier = Modifier.fillMaxWidth().weight(1f)) {
                             LazyColumn(
                                 state = listState,
@@ -417,29 +473,63 @@ fun ShopScreen(
                                     .weight(1f)
                                     .fillMaxHeight()
                                     .testTag("shop_sharks_list"),
-                                contentPadding = PaddingValues(top = 4.dp, bottom = 10.dp, end = 4.dp),
+                                contentPadding = PaddingValues(top = 2.dp, bottom = 10.dp, end = 4.dp),
                                 verticalArrangement = Arrangement.spacedBy(7.dp)
                             ) {
                                 itemsIndexed(visibleSharks, key = { _, s -> s.id }) { idx, shark ->
                                     val selected = shark.id == selectedShark.id
                                     val owned = unlockedSharks.contains(shark.id)
                                     val equippedCard = account.selectedSharkId == shark.id
+                                    val catOrder = shopCategoryOrder(shark)
+                                    val prevCatOrder = if (idx > 0) shopCategoryOrder(visibleSharks[idx - 1]) else -99
+                                    val showCategoryHeader = catOrder != prevCatOrder
+                                    val catMeta = SHOP_TIER_META.firstOrNull { it.order == catOrder }
                                     val cardBadge = when {
                                         shark.isCreatorBoss -> "BOSS" to Color(0xFFFF1744)
                                         shark.challengeOnly -> (if (lang == "EN") "MISSION" else "MISIÓN") to Color(0xFF00B8D4)
-                                        shark.isMegaGod -> "MEGA" to Color(0xFF00B8D4)
-                                        shark.isGod -> "DIOS" to Color(0xFFFFAB00)
+                                        catOrder == 6 -> (if (lang == "EN") "MEGA GOD" else "MEGA DIOS") to Color(0xFF00E5FF)
+                                        catOrder == 5 -> (if (lang == "EN") "GOD" else "DIOS") to Color(0xFFFFAB00)
+                                        catOrder == 4 -> (if (lang == "EN") "DEMON" else "DEMONIO") to Color(0xFFFF3D00)
+                                        catOrder == 3 -> (if (lang == "EN") "TOXIC" else "TÓXICO") to Color(0xFF00C853)
+                                        shark.isPrehistoric -> (if (lang == "EN") "PREHISTORIC" else "PREHISTÓRICO") to Color(0xFF00BFA5)
                                         shark.isOpLegendary -> "OP" to Color(0xFFE040FB)
-                                        shark.isDemon -> "DEMONIO" to Color(0xFFFF3D00)
-                                        shark.isInfected -> "INFECTADO" to Color(0xFF00C853)
-                                        shark.tier == 3 && !owned -> (if (lang == "EN") "RARE" else "RARO") to Color(0xFF2979FF)
-                                        idx == 1 && !owned -> (if (lang == "EN") "POPULAR" else "POPULAR") to Color(0xFF9C27B0)
-                                        idx == 2 && !owned -> (if (lang == "EN") "NEW" else "NUEVO") to Color(0xFFFF6D00)
-                                        shark.isOmega && !owned -> "OMEGA" to Color(0xFFD500F9)
-                                        else -> null
+                                        catOrder == 2 -> (if (lang == "EN") "LEGEND" else "LEGEND.") to Color(0xFFFF9100)
+                                        catOrder == 1 -> (if (lang == "EN") "RARE" else "RARO") to Color(0xFF2979FF)
+                                        else -> (if (lang == "EN") "NORMAL" else "NORMAL") to Color(0xFF607D8B)
                                     }
 
-                                    Box(modifier = Modifier.fillMaxWidth()) {
+                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                        if (showCategoryHeader && catMeta != null) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(top = if (idx == 0) 0.dp else 6.dp, bottom = 3.dp)
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(6.dp))
+                                                        .background(catMeta.color.copy(alpha = 0.24f))
+                                                        .border(1.dp, catMeta.color, RoundedCornerShape(6.dp))
+                                                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                                                ) {
+                                                    Text(
+                                                        text = if (lang == "EN") catMeta.labelEn else catMeta.labelEs,
+                                                        color = catMeta.color,
+                                                        fontFamily = SharkDisplayFont,
+                                                        fontSize = 8.5.sp
+                                                    )
+                                                }
+                                                Box(
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .height(1.dp)
+                                                        .background(catMeta.color.copy(alpha = 0.45f))
+                                                )
+                                            }
+                                        }
+                                        Box(modifier = Modifier.fillMaxWidth()) {
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth()
@@ -458,6 +548,7 @@ fun ShopScreen(
                                                         shark.isCreatorBoss -> Brush.horizontalGradient(listOf(Color(0xEE5C0619), Color(0xEE1F0208)))
                                                         shark.isMegaGod -> Brush.horizontalGradient(listOf(Color(0xEE2B0B5C), Color(0xEE0D062E)))
                                                         shark.isGod -> Brush.horizontalGradient(listOf(Color(0xDD40105F), Color(0xDD140729)))
+                                                        shark.isPrehistoric -> Brush.horizontalGradient(listOf(Color(0xEE083B3A), Color(0xEE051A24)))
                                                         shark.isOpLegendary -> Brush.horizontalGradient(listOf(Color(0xDD3D0B66), Color(0xDD12052E)))
                                                         shark.isDemon -> Brush.horizontalGradient(listOf(Color(0xDD520A04), Color(0xDD1E0302)))
                                                         shark.isInfected -> Brush.horizontalGradient(listOf(Color(0xDD063B22), Color(0xDD031A10)))
@@ -471,6 +562,7 @@ fun ShopScreen(
                                                         shark.isCreatorBoss -> Color(0xFFFF2E55)
                                                         shark.isMegaGod -> Color(0xFF00E5FF)
                                                         shark.isGod -> Color(0xFFFFEA00)
+                                                        shark.isPrehistoric -> Color(0xFF64FFDA)
                                                         shark.isOpLegendary -> Color(0xFFE040FB)
                                                         shark.isDemon -> Color(0xFFFF3D00)
                                                         shark.isInfected -> Color(0xFF00E676)
@@ -508,6 +600,7 @@ fun ShopScreen(
                                                             shark.isCreatorBoss -> Color(0xFFFF9EA8)
                                                             shark.isMegaGod -> Color(0xFF84FFFF)
                                                             shark.isGod -> Color(0xFFFFF176)
+                                                            shark.isPrehistoric -> Color(0xFF64FFDA)
                                                             shark.isOpLegendary -> Color(0xFFEA80FC)
                                                             shark.isDemon -> Color(0xFFFF9E80)
                                                             shark.isInfected -> Color(0xFF69F0AE)
@@ -620,6 +713,7 @@ fun ShopScreen(
                                                     letterSpacing = 0.5.sp
                                                 )
                                             }
+                                        }
                                         }
                                     }
                                 }
@@ -766,11 +860,12 @@ fun ShopScreen(
                                 horizontalArrangement = Arrangement.spacedBy(3.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                if (isCreatorBoss || isMegaGod || isGod || isOpLegendary || isDemon || isInfected) {
+                                if (isCreatorBoss || isMegaGod || isGod || isPrehistoric || isOpLegendary || isDemon || isInfected) {
                                     val badgeTxt = when {
                                         isCreatorBoss -> "☠ BOSS EXCLUSIVO • "
                                         isMegaGod -> "👑 MEGA DIOS • "
                                         isGod -> "⚡ DIOS SUPREMO • "
+                                        isPrehistoric -> "🦕 PREHISTÓRICO • "
                                         isOpLegendary -> "💎 LEGENDARIO OP • "
                                         isDemon -> "🔥 DEMONIO • "
                                         else -> "☣ INFECTADO • "
@@ -1596,3 +1691,54 @@ private fun GoldenBuyCta(
         }
     }
 }
+
+private data class ShopTierMeta(
+    val order: Int,
+    val labelEs: String,
+    val labelEn: String,
+    val shortEs: String,
+    val shortEn: String,
+    val color: Color
+)
+
+private val SHOP_TIER_META = listOf(
+    ShopTierMeta(0, "NORMALES", "NORMAL", "NORMALES", "NORM", Color(0xFF90CAF9)),
+    ShopTierMeta(1, "RAROS", "RARE", "RAROS", "RARE", Color(0xFF29B6F6)),
+    ShopTierMeta(2, "LEGENDARIOS", "LEGENDARY", "LEGEND.", "LEGEND", Color(0xFFFFB74D)),
+    ShopTierMeta(3, "TÓXICOS", "TOXIC", "TÓXICOS", "TOXIC", Color(0xFF69F0AE)),
+    ShopTierMeta(4, "DEMONIOS", "DEMONS", "DEMONIOS", "DEMON", Color(0xFFFF5252)),
+    ShopTierMeta(5, "DIOSES", "GODS", "DIOSES", "GODS", Color(0xFFFFEA00)),
+    ShopTierMeta(6, "MEGA DIOSES", "MEGA GODS", "MEGA", "MEGA", Color(0xFF00F0FF)),
+    ShopTierMeta(7, "BOSS STAFF", "STAFF BOSS", "BOSS", "BOSS", Color(0xFFFF2E55))
+)
+
+/**
+ * Enforces exact user-requested shop order:
+ * 0 Normales -> 1 Raros -> 2 Legendarios -> 3 Tóxicos -> 4 Demonios -> 5 Dioses -> 6 Mega Dioses -> 7 Boss Staff
+ */
+private fun shopCategoryOrder(s: com.example.data.SharkSpec): Int = when {
+    s.isCreatorBoss -> 7
+    s.id in setOf(
+        "megagod_leviathan", "megagod_apocalypse", "megagod_void_emperor",
+        "megagod_phoenix", "megagod_galaxy_titan", "leviathan_crystal",
+        "kraken_abyss_king", "god_omega_eternal", "megagod_abyss_serpent"
+    ) || s.isMegaGod -> 6
+    s.id in setOf(
+        "god_poseidon", "god_zeus", "god_hades", "god_ares", "god_anubis",
+        "god_sobek", "god_kukulkan", "god_ra", "god_odin", "god_cronos", "god_astraeus"
+    ) -> 5
+    s.id in setOf("demon_archfiend", "demon_blood_reaper", "demon_hell_shark") || s.isDemon -> 4
+    s.id in setOf("tiger_omega", "infected_alpha", "infected_spore_lord", "hammer_purple_venom") || s.isInfected -> 3
+    s.id in setOf(
+        "lava", "ice", "golden", "cyber", "white_alpha", "hammer_storm",
+        "megalodon_abyss", "lava_emperor", "cyber_god", "prism_colossus_op",
+        "void_behemoth_op", "ancient_megalodon", "mission_atlantis_guardian",
+        "mission_abyssal_sovereign", "mission_void_executioner"
+    ) || s.isOpLegendary || s.challengeOnly -> 2
+    s.id in setOf(
+        "hammerhead", "tiger", "white", "goblin_phantom",
+        "saw_titan", "megalodon", "ghost", "mosasaurus_king"
+    ) || s.isPrehistoric -> 1
+    else -> 0
+}
+

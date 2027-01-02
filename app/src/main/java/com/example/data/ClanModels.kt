@@ -106,7 +106,8 @@ data class ClanInfo(
     val warsWon: Int = 0,
     val warsLost: Int = 0,
     val members: List<ClanMember> = emptyList(),
-    val bannerUri: String = ""
+    val bannerUri: String = "",
+    val photoUri: String = ""
 )
 
 data class ClanRoomConfig(
@@ -126,7 +127,7 @@ data class ClanWarSettings(
     val targetWins: Int = 6,
     val isCustomTarget: Boolean = false,
     val mapBiomeId: String = "ocean",
-    val matchTimeSec: Int = 300, // 5 min default
+    val matchTimeSec: Int = 120, // 2:00 default
     val maxPerClan: Int = 6,
     val mode: ClanRoomMode = ClanRoomMode.TEAM_COMBAT,
     val allowSpectators: Boolean = true,
@@ -191,53 +192,57 @@ data class ClanWarResult(
 fun todayClanDate(): String =
     SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(Date())
 
-fun buildRivalSharkDevClan(): ClanInfo = ClanInfo(
-    id = "clan_sharkdev",
-    name = "SharkDev",
-    tag = "SDEV",
-    description = "Élite de desarrolladores y cazadores abisales.",
-    emblem = ClanEmblem.CROWN,
-    themeId = "neon_purple",
-    level = 4,
-    xp = 620,
-    xpToNext = 1500,
-    maxMembers = 20,
-    leaderName = "DevShark",
-    createdDate = "15/11/2026",
-    rankingPoints = 1480,
-    warsWon = 9,
-    warsLost = 3,
-    members = listOf(
-        ClanMember("sd_1", "DevShark", ClanRole.LEADER, isOnline = true, level = 82, trophies = 4120, killsTotal = 290),
-        ClanMember("sd_2", "SharkGame", ClanRole.SUBLEADER, isOnline = true, level = 64, trophies = 3290, killsTotal = 215),
-        ClanMember("sd_3", "DevMaster", ClanRole.MEMBER, isOnline = true, level = 48, trophies = 2480, killsTotal = 160),
-        ClanMember("sd_4", "SharkProDev", ClanRole.MEMBER, isOnline = true, level = 41, trophies = 2110, killsTotal = 128),
-        ClanMember("sd_5", "DevOcean", ClanRole.MEMBER, isOnline = false, level = 35, trophies = 1790, killsTotal = 94)
-    )
+data class ClanWarChallenge(
+    val id: String,
+    val fromClanId: String,
+    val fromClanName: String,
+    val fromClanTag: String,
+    val fromEmblemId: String,
+    val fromThemeId: String,
+    val fromLeaderName: String,
+    val targetWins: Int = 6,
+    val matchTimeSec: Int = 120,
+    val mapBiomeId: String = "ocean",
+    val timestamp: Long = System.currentTimeMillis()
 )
 
-fun buildDefaultJoinRequests(): List<ClanJoinRequest> = listOf(
-    ClanJoinRequest(
-        id = "req_sharkplay",
-        playerName = "SharkPlayYT",
-        level = 34,
-        message = "Quiere unirse a tu clan"
-    ),
-    ClanJoinRequest(
-        id = "req_abyssal",
-        playerName = "AbyssalFury",
-        level = 27,
-        message = "Busco equipo para Guerra de Clanes"
-    )
+fun buildWaitingRivalClan(
+    name: String = "Esperando Clan...",
+    tag: String = "VS",
+    emblem: ClanEmblem = ClanEmblem.CROWN,
+    themeId: String = "neon_purple",
+    leaderName: String = "—"
+): ClanInfo = ClanInfo(
+    id = "clan_waiting",
+    name = name,
+    tag = tag,
+    description = "Esperando que un clan real acepte la solicitud de guerra.",
+    emblem = emblem,
+    themeId = themeId,
+    level = 1,
+    xp = 0,
+    xpToNext = 1000,
+    maxMembers = 20,
+    leaderName = leaderName,
+    createdDate = todayClanDate(),
+    rankingPoints = 1200,
+    warsWon = 0,
+    warsLost = 0,
+    members = emptyList()
 )
+
+fun buildDefaultJoinRequests(): List<ClanJoinRequest> = emptyList()
 
 fun buildSeededClanMembers(leaderName: String): List<ClanMember> = listOf(
-    ClanMember("m_leader", leaderName.ifBlank { "HardStyLe" }, ClanRole.LEADER, isOnline = true, level = 100, trophies = 4500, killsTotal = 390),
-    ClanMember("m_sub1", "SharkPro", ClanRole.SUBLEADER, isOnline = true, level = 58, trophies = 3120, killsTotal = 210),
-    ClanMember("m_mem1", "OceanMaster", ClanRole.MEMBER, isOnline = true, level = 44, trophies = 2400, killsTotal = 142),
-    ClanMember("m_mem2", "SharkYT", ClanRole.MEMBER, isOnline = true, level = 39, trophies = 2050, killsTotal = 115),
-    ClanMember("m_mem3", "ProShark", ClanRole.MEMBER, isOnline = false, level = 31, trophies = 1680, killsTotal = 88),
-    ClanMember("m_mem4", "DarkShark", ClanRole.MEMBER, isOnline = true, level = 29, trophies = 1520, killsTotal = 74)
+    ClanMember(
+        id = "m_leader",
+        name = leaderName.ifBlank { "Jugador" },
+        role = ClanRole.LEADER,
+        isOnline = true,
+        level = 1,
+        trophies = 1200,
+        killsTotal = 0
+    )
 )
 
 class ClanStore(context: Context) {
@@ -248,11 +253,43 @@ class ClanStore(context: Context) {
         private const val KEY_REQUESTS = "join_requests_json"
         private const val KEY_ROOMS = "clan_rooms_json"
         private const val KEY_WAR_SETTINGS = "war_settings_json"
+        private const val KEY_PROFILE_PHOTO_PREFIX = "profile_photo_uri_"
+        private const val KEY_PROFILE_BIO_PREFIX = "profile_bio_"
+        private const val KEY_PROFILE_ALPHA_PREFIX = "profile_card_alpha_"
+    }
+
+    fun loadProfilePhotoUri(accountId: Int): String =
+        prefs.getString("$KEY_PROFILE_PHOTO_PREFIX$accountId", "").orEmpty()
+
+    fun saveProfilePhotoUri(accountId: Int, path: String) {
+        if (path.isBlank()) {
+            prefs.edit().remove("$KEY_PROFILE_PHOTO_PREFIX$accountId").apply()
+        } else {
+            prefs.edit().putString("$KEY_PROFILE_PHOTO_PREFIX$accountId", path).apply()
+        }
+    }
+
+    fun loadProfileBio(accountId: Int): String =
+        prefs.getString("$KEY_PROFILE_BIO_PREFIX$accountId", "").orEmpty()
+
+    fun saveProfileBio(accountId: Int, bio: String) {
+        prefs.edit().putString("$KEY_PROFILE_BIO_PREFIX$accountId", bio.take(120)).apply()
+    }
+
+    fun loadProfileCardAlpha(accountId: Int): Float =
+        prefs.getFloat("$KEY_PROFILE_ALPHA_PREFIX$accountId", 0.52f).coerceIn(0.10f, 0.92f)
+
+    fun saveProfileCardAlpha(accountId: Int, alpha: Float) {
+        prefs.edit().putFloat("$KEY_PROFILE_ALPHA_PREFIX$accountId", alpha.coerceIn(0.10f, 0.92f)).apply()
     }
 
     fun loadMyClan(): ClanInfo? {
         val raw = prefs.getString(KEY_MY_CLAN, null) ?: return null
-        return runCatching { decodeClan(JSONObject(raw)) }.getOrNull()
+        val botMemberIds = setOf("m_sub1", "m_mem1", "m_mem2", "m_mem3", "m_mem4", "sd_1", "sd_2", "sd_3", "sd_4", "sd_5")
+        return runCatching {
+            val clan = decodeClan(JSONObject(raw))
+            clan.copy(members = clan.members.filterNot { it.id in botMemberIds })
+        }.getOrNull()
     }
 
     fun saveMyClan(clan: ClanInfo?) {
@@ -265,6 +302,7 @@ class ClanStore(context: Context) {
 
     fun loadRequests(): List<ClanJoinRequest> {
         val raw = prefs.getString(KEY_REQUESTS, null) ?: return buildDefaultJoinRequests()
+        val botReqIds = setOf("req_sharkplay", "req_abyssal")
         return runCatching {
             val arr = JSONArray(raw)
             (0 until arr.length()).map { i ->
@@ -276,8 +314,8 @@ class ClanStore(context: Context) {
                     message = o.optString("message"),
                     timestamp = o.optLong("timestamp", System.currentTimeMillis())
                 )
-            }
-        }.getOrElse { buildDefaultJoinRequests() }
+            }.filterNot { it.id in botReqIds }
+        }.getOrElse { emptyList() }
     }
 
     fun saveRequests(list: List<ClanJoinRequest>) {
@@ -347,7 +385,7 @@ class ClanStore(context: Context) {
                 targetWins = o.optInt("targetWins", 6).coerceIn(1, 25),
                 isCustomTarget = o.optBoolean("isCustomTarget", false),
                 mapBiomeId = o.optString("mapBiomeId", "ocean"),
-                matchTimeSec = o.optInt("matchTimeSec", 300).coerceIn(60, 900),
+                matchTimeSec = o.optInt("matchTimeSec", 120).coerceIn(60, 900),
                 maxPerClan = o.optInt("maxPerClan", 6).coerceIn(2, 10),
                 mode = ClanRoomMode.fromId(o.optString("mode")),
                 allowSpectators = o.optBoolean("allowSpectators", true),
@@ -395,6 +433,7 @@ class ClanStore(context: Context) {
         put("warsWon", c.warsWon)
         put("warsLost", c.warsLost)
         put("bannerUri", c.bannerUri)
+        put("photoUri", c.photoUri)
         val mArr = JSONArray()
         c.members.forEach { m ->
             mArr.put(
@@ -443,7 +482,8 @@ class ClanStore(context: Context) {
             warsWon = o.optInt("warsWon", 0),
             warsLost = o.optInt("warsLost", 0),
             members = members,
-            bannerUri = o.optString("bannerUri")
+            bannerUri = o.optString("bannerUri"),
+            photoUri = o.optString("photoUri")
         )
     }
 }

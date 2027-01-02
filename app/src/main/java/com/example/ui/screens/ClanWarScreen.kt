@@ -122,21 +122,14 @@ fun ClanWarScreen(
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                Brush.horizontalGradient(
-                    listOf(Color(0xFF021636), Color(0xFF06102B), Color(0xFF1E063B))
-                )
-            )
-    ) {
+    Box(modifier = Modifier.fillMaxSize()) {
         val bubbleTime by rememberInfiniteTransition(label = "cw_bubbles").animateFloat(
             initialValue = 0f,
             targetValue = 60f,
             animationSpec = infiniteRepeatable(tween(60_000, easing = LinearEasing), RepeatMode.Restart),
             label = "cw_bubble_t"
         )
+        com.example.ui.components.OceanClanBackdrop(isArena = true, timeSec = bubbleTime)
         AmbientBubblesOverlay(timeSec = bubbleTime)
 
         Column(
@@ -155,9 +148,10 @@ fun ClanWarScreen(
                 ClanNeonButton(
                     text = if (lang == "EN") "Back" else "Volver",
                     icon = Icons.Rounded.ArrowBack,
-                    topColor = Color(0xFF1A4F80),
+                    topColor = Color(0xFF1A5B94),
                     bottomColor = Color(0xFF0B2545),
                     borderColor = SharkCyan,
+                    height = 42.dp,
                     fontSize = 11.sp,
                     testTag = "clan_war_back",
                     onClick = onBack
@@ -167,7 +161,7 @@ fun ClanWarScreen(
                         Text("👑", fontSize = 18.sp)
                         Text(
                             if (lang == "EN") "CLAN WAR" else "PARTIDA DE CLAN",
-                            color = Color.White,
+                            color = Color(0xFFFFE082),
                             fontFamily = SharkDisplayFont,
                             fontSize = 20.sp
                         )
@@ -175,16 +169,18 @@ fun ClanWarScreen(
                     Text(
                         if (lang == "EN") "Two clans clash in an epic underwater battle"
                         else "Los clanes se enfrentan en una batalla épica",
-                        color = Color(0xCCBFEFFF),
-                        fontSize = 10.sp
+                        color = Color(0xFFD6F4FF),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium
                     )
                 }
                 ClanNeonButton(
                     text = if (lang == "EN") "Config" else "Configuración",
                     icon = Icons.Rounded.Settings,
-                    topColor = Color(0xFF1E5288),
+                    topColor = Color(0xFF1E5B96),
                     bottomColor = Color(0xFF0B2444),
                     borderColor = SharkCyan,
+                    height = 42.dp,
                     fontSize = 11.sp,
                     testTag = "clan_war_config_btn",
                     onClick = { showConfigModal = true }
@@ -210,47 +206,70 @@ fun ClanWarScreen(
                     modifier = Modifier.weight(1f).fillMaxHeight()
                 )
 
-                // Center VS + Live Scoreboard
+                // Center VS + Live Scoreboard matching Sala_Clan mockup
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
-                    modifier = Modifier.width(156.dp)
+                    modifier = Modifier.width(164.dp)
                 ) {
-                    Text(
-                        "VS",
-                        color = Color.White,
-                        fontFamily = SharkDisplayFont,
-                        fontSize = 46.sp,
-                        modifier = Modifier.scale(vsPulse)
-                    )
-                    Spacer(Modifier.height(6.dp))
+                    Box(contentAlignment = Alignment.Center) {
+                        Box(
+                            modifier = Modifier
+                                .size(76.dp)
+                                .background(
+                                    Brush.radialGradient(
+                                        listOf(Color(0x8800F0FF), Color(0x55D500FF), Color.Transparent)
+                                    )
+                                )
+                        )
+                        Text(
+                            "VS",
+                            color = Color.White,
+                            fontFamily = SharkDisplayFont,
+                            fontSize = 48.sp,
+                            modifier = Modifier.scale(vsPulse)
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
-                            .background(Color(0xCC041024))
-                            .border(1.8.dp, Brush.horizontalGradient(listOf(themeA.primary, themeB.primary)), RoundedCornerShape(14.dp))
+                            .background(Brush.verticalGradient(listOf(Color(0xE00A2250), Color(0xEE081230))))
+                            .border(
+                                2.2.dp,
+                                Brush.horizontalGradient(listOf(Color(0xFF00F0FF), SharkGold, Color(0xFFD500FF))),
+                                RoundedCornerShape(14.dp)
+                            )
                             .padding(vertical = 8.dp, horizontal = 8.dp)
                     ) {
-                        Text(
-                            if (lang == "EN") "Score" else "Marcador",
-                            color = TextSecondary,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(Color(0x5500D4FF))
+                                .padding(horizontal = 8.dp, vertical = 1.dp)
+                        ) {
+                            Text(
+                                if (lang == "EN") "SCOREBOARD" else "Marcador",
+                                color = Color.White,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+                        Spacer(Modifier.height(2.dp))
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text("${war.scoreA}", color = themeA.primary, fontFamily = SharkDisplayFont, fontSize = 30.sp)
+                            Text("${war.scoreA}", color = Color(0xFF33E8FF), fontFamily = SharkDisplayFont, fontSize = 32.sp)
                             Text("-", color = Color.White, fontFamily = SharkDisplayFont, fontSize = 24.sp)
-                            Text("${war.scoreB}", color = themeB.primary, fontFamily = SharkDisplayFont, fontSize = 30.sp)
+                            Text("${war.scoreB}", color = Color(0xFFE070FF), fontFamily = SharkDisplayFont, fontSize = 32.sp)
                         }
                         Spacer(Modifier.height(3.dp))
                         Text(
                             if (lang == "EN") "🏆 First to ${war.settings.targetWins} wins takes the war."
-                            else "🏆 Primer clan en llegar a ${war.settings.targetWins} victorias, gana la partida.",
+                            else "🏆 Primer clan en llegar a ${war.settings.targetWins} victorias gana la partida.",
                             color = SharkGold,
                             fontSize = 8.5.sp,
                             fontWeight = FontWeight.Bold
@@ -281,18 +300,31 @@ fun ClanWarScreen(
                     borderColor = SharkGold,
                     modifier = Modifier.weight(1f)
                 )
+                val mapThumbRes = when (selectedBiome.id) {
+                    "beach" -> com.example.R.drawable.img_biome_beach
+                    "coral" -> com.example.R.drawable.img_biome_coral
+                    "city" -> com.example.R.drawable.img_biome_city
+                    "sunken" -> com.example.R.drawable.img_biome_sunken
+                    "arctic" -> com.example.R.drawable.img_biome_arctic
+                    "volcano" -> com.example.R.drawable.img_biome_volcano
+                    "islands" -> com.example.R.drawable.img_biome_islands
+                    "atlantis" -> com.example.R.drawable.img_biome_atlantis
+                    "abyss_trench" -> com.example.R.drawable.img_biome_abyss_trench
+                    else -> com.example.R.drawable.img_biome_ocean
+                }
                 InfoPill(
                     icon = "🗺",
                     label = if (lang == "EN") "Map" else "Mapa",
                     value = if (lang == "EN") selectedBiome.nameEn else selectedBiome.nameEs,
                     borderColor = SharkCyan,
-                    modifier = Modifier.weight(1.1f)
+                    thumbRes = mapThumbRes,
+                    modifier = Modifier.weight(1.2f)
                 )
                 InfoPill(
                     icon = "⏱",
                     label = if (lang == "EN") "Match Time" else "Tiempo por Partida",
-                    value = "${war.settings.matchTimeSec / 60} ${if (lang == "EN") "Minutes" else "Minutos"}",
-                    borderColor = SharkCyan,
+                    value = "%d:%02d".format(war.settings.matchTimeSec / 60, war.settings.matchTimeSec % 60),
+                    borderColor = Color(0xFF00F0FF),
                     modifier = Modifier.weight(1f)
                 )
                 InfoPill(
@@ -315,9 +347,10 @@ fun ClanWarScreen(
                 ClanNeonButton(
                     text = if (lang == "EN") "Clan Chat" else "Chat del Clan",
                     icon = Icons.Rounded.Chat,
-                    topColor = Color(0xFF0A497C),
+                    topColor = Color(0xFF0A4F88),
                     bottomColor = Color(0xFF042240),
                     borderColor = SharkCyan,
+                    height = 44.dp,
                     fontSize = 11.sp,
                     testTag = "clan_war_chat_btn",
                     onClick = { showChatDrawer = true }
@@ -325,11 +358,11 @@ fun ClanWarScreen(
                 ClanNeonButton(
                     text = if (lang == "EN") "PLAY WAR!" else "¡A JUGAR!",
                     icon = Icons.Rounded.SportsMma,
-                    topColor = Color(0xFFD500F9),
+                    topColor = Color(0xFFE03BFF),
                     bottomColor = Color(0xFF5D00D4),
-                    borderColor = Color(0xFFF6C2FF),
-                    height = 50.dp,
-                    fontSize = 16.sp,
+                    borderColor = Color(0xFFFFD6FF),
+                    height = 48.dp,
+                    fontSize = 15.5.sp,
                     modifier = Modifier.width(230.dp),
                     testTag = "clan_war_play_btn",
                     onClick = onStartMatch
@@ -337,9 +370,10 @@ fun ClanWarScreen(
                 ClanNeonButton(
                     text = if (lang == "EN") "Leave Room" else "Salir de la Sala",
                     icon = Icons.Rounded.ExitToApp,
-                    topColor = Color(0xFF154370),
-                    bottomColor = Color(0xFF081F3A),
-                    borderColor = Color(0xFF6EC8FF),
+                    topColor = Color(0xFF9E1F3A),
+                    bottomColor = Color(0xFF420A18),
+                    borderColor = Color(0xFFFF9DB5),
+                    height = 44.dp,
                     fontSize = 11.sp,
                     onClick = onBack
                 )
@@ -381,33 +415,53 @@ private fun ClanRosterPanel(
     val shownMembers = clan.members.sortedBy { it.role.order }.take(maxSlots)
     val emptySlots = (maxSlots - shownMembers.size).coerceAtLeast(0)
 
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
+    Box(
         modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(Color(0xBB04142B))
-            .border(2.dp, accent, RoundedCornerShape(16.dp))
-            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(
+                Brush.verticalGradient(
+                    listOf(accent.copy(alpha = 0.22f), Color(0xCC04152E), Color(0xE0020B1F))
+                )
+            )
+            .border(
+                2.5.dp,
+                Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.7f), accent, secondary)),
+                RoundedCornerShape(18.dp)
+            )
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ClanEmblemShield(clan.emblem, accent, secondary, size = 38.dp, showTopCrown = true)
-            Column(horizontalAlignment = Alignment.Start) {
-                Text(
-                    clan.name,
-                    color = Color.White,
-                    fontFamily = SharkDisplayFont,
-                    fontSize = 17.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    "(${shownMembers.size}/$maxSlots)",
-                    color = accent,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
+        if (clan.bannerUri.isNotBlank()) {
+            com.example.ui.components.LocalCustomImageView(
+                path = clan.bannerUri,
+                modifier = Modifier.fillMaxSize(),
+                alpha = 0.65f
+            )
+            Box(Modifier.fillMaxSize().background(Color(0x88031024)))
         }
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 10.dp, vertical = 6.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ClanEmblemShield(clan.emblem, accent, secondary, size = 38.dp, showTopCrown = true, photoUri = clan.photoUri)
+                Column(horizontalAlignment = Alignment.Start) {
+                    Text(
+                        clan.name,
+                        color = Color.White,
+                        fontFamily = SharkDisplayFont,
+                        fontSize = 17.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        "(${shownMembers.size}/$maxSlots)",
+                        color = accent,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
         Spacer(Modifier.height(4.dp))
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -423,16 +477,18 @@ private fun ClanRosterPanel(
                         .fillMaxWidth()
                         .height(30.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0x44020B18))
+                        .background(Color(0x5503142C))
+                        .border(0.8.dp, accent.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
                         .padding(horizontal = 8.dp)
                 ) {
                     Text(
-                        if (lang == "EN") "— Waiting for player..." else "— Esperando jugador...",
-                        color = Color(0x88B0C4DE),
-                        fontSize = 10.sp
+                        if (lang == "EN") "— Empty Slot (Waiting real player)" else "— Ranura Vacía (Esperando jugador real)",
+                        color = Color(0xB3C5E2FF),
+                        fontSize = 9.5.sp
                     )
                 }
             }
+        }
         }
     }
 }
@@ -485,21 +541,34 @@ private fun InfoPill(
     label: String,
     value: String,
     borderColor: Color,
+    thumbRes: Int? = null,
     modifier: Modifier = Modifier
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(Color(0xCC04152D))
-            .border(1.2.dp, borderColor.copy(alpha = 0.75f), RoundedCornerShape(10.dp))
-            .padding(horizontal = 10.dp, vertical = 5.dp)
+            .clip(RoundedCornerShape(11.dp))
+            .background(Brush.horizontalGradient(listOf(Color(0xD8051E42), Color(0xDD0A1030))))
+            .border(1.5.dp, Brush.horizontalGradient(listOf(borderColor, borderColor.copy(alpha = 0.4f))), RoundedCornerShape(11.dp))
+            .padding(horizontal = 8.dp, vertical = 5.dp)
     ) {
-        Text(icon, fontSize = 15.sp)
+        if (thumbRes != null) {
+            androidx.compose.foundation.Image(
+                painter = androidx.compose.ui.res.painterResource(id = thumbRes),
+                contentDescription = value,
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                modifier = Modifier
+                    .size(34.dp, 26.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .border(1.dp, borderColor.copy(alpha = 0.8f), RoundedCornerShape(6.dp))
+            )
+        } else {
+            Text(icon, fontSize = 15.sp)
+        }
         Column {
-            Text(label, color = TextSecondary, fontSize = 8.5.sp, maxLines = 1)
-            Text(value, color = Color.White, fontFamily = SharkHeadingFont, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(label, color = Color(0xFFADE5FF), fontSize = 8.5.sp, maxLines = 1)
+            Text(value, color = Color.White, fontFamily = SharkHeadingFont, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -645,18 +714,18 @@ private fun WarConfigModal(
                             Text(if (lang == "EN") "Time:" else "Tiempo:", color = SharkCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            listOf(120 to "2m", 180 to "3m", 300 to "5m", 480 to "8m").forEach { (sec, lbl) ->
+                            listOf(60 to "1:00", 120 to "2:00", 180 to "3:00", 300 to "5:00").forEach { (sec, lbl) ->
                                 val active = timeSec == sec
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(48.dp)
                                         .clip(RoundedCornerShape(8.dp))
-                                        .background(if (active) Color(0xFF0C3A6D) else Color(0xFF051833))
-                                        .border(1.dp, if (active) SharkCyan else Color(0xFF28527A), RoundedCornerShape(8.dp))
+                                        .background(if (active) Color(0xFF0E4B8A) else Color(0xFF061E3D))
+                                        .border(1.4.dp, if (active) Color(0xFF00F0FF) else Color(0xFF2B608F), RoundedCornerShape(8.dp))
                                         .clickable { timeSec = sec },
                                     contentAlignment = Alignment.Center
-                                ) { Text(lbl, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+                                ) { Text(lbl, color = if (active) Color.White else TextSecondary, fontSize = 10.5.sp, fontWeight = FontWeight.ExtraBold) }
                             }
                         }
                     }
