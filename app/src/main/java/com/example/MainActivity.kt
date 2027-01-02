@@ -542,6 +542,7 @@ private fun SharkOnlineApp(vm: SharkViewModel) {
                 onClearModHistory = vm::clearModHistory,
                 coOwnerCurrencyAllowed = coOwnerCurrencyAllowed,
                 onToggleCoOwnerCurrency = vm::setCoOwnerCurrencyAllowed,
+                selfUid = firebaseUid,
                 onBack = { vm.navigate(AppScreen.MENU) }
             )
             AppScreen.GM_PANEL -> com.example.ui.screens.GmPanelScreen(

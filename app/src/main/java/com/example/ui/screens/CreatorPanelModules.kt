@@ -1465,6 +1465,8 @@ internal fun CreatorCodesTab(
 internal fun CreatorRolesTab(
     players: List<CreatorMergedPlayer>,
     actorRole: String,
+    actorUid: String? = null,
+    actorUsername: String = "",
     coOwnerCurrencyAllowed: Boolean,
     initialSelectedKey: String = "",
     onToggleCoOwnerCurrency: (Boolean) -> Unit,
@@ -1632,7 +1634,9 @@ internal fun CreatorRolesTab(
                 } else {
                     val p = selected.acc
                     val currentCode = normalizeRoleCode(p.role)
-                    val targetIsOwner = isStrictOwnerRole(p.role)
+                    val targetIsOwner = (!actorUid.isNullOrBlank() && selected.cloudUid == actorUid) ||
+                        (selected.cloudUid.isNullOrBlank() && actorUsername.isNotBlank() && p.username.equals(actorUsername, ignoreCase = true)) ||
+                        (selected.cloudUid.isNullOrBlank() && p.username.equals("SharkDev", ignoreCase = true))
 
                     // Target Header + Quick Quitar Rol button
                     Row(

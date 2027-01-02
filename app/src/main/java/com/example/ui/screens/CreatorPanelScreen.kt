@@ -141,6 +141,7 @@ fun CreatorPanelScreen(
     onClearModHistory: () -> Unit = {},
     coOwnerCurrencyAllowed: Boolean = false,
     onToggleCoOwnerCurrency: (Boolean) -> Unit = {},
+    selfUid: String? = null,
     onBack: () -> Unit
 ) {
     BackHandler { onBack() }
@@ -230,19 +231,21 @@ fun CreatorPanelScreen(
         }
 
         // Merge Cloud Firestore users + Leaderboard + local accounts
-        val unifiedPlayers = remember(accounts, cloudUsers, cloudLeaderboard, currentAccount) {
+        val unifiedPlayers = remember(accounts, cloudUsers, cloudLeaderboard, currentAccount, selfUid) {
             val list = mutableListOf<CreatorMergedPlayer>()
             val seenNames = mutableSetOf<String>()
             val selfNameLower = currentAccount.displayName.ifBlank { currentAccount.username }.lowercase()
-            val selfIsCreator = isOwnerRole(currentAccount.role)
 
             cloudUsers.forEach { cu ->
                 val uid = cu.userId.ifBlank { cu.id }
                 if (uid.isBlank()) return@forEach
                 val disp = cu.displayName.ifBlank { "Jugador" }
                 if (disp.lowercase() in knownNpcBots) return@forEach
-                val isSelf = disp.lowercase() == selfNameLower ||
-                    (selfIsCreator && isOwnerRole(cu.role))
+                val isSelf = if (!selfUid.isNullOrBlank()) {
+                    uid == selfUid
+                } else {
+                    disp.equals(selfNameLower, ignoreCase = true)
+                }
                 val realOnline = isSelf || isCloudPresenceOnline(cu.status, cu.updatedAt)
                 val realStatus = if (realOnline) "ONLINE" else "OFFLINE"
                 seenNames.add(disp.lowercase())
@@ -290,8 +293,11 @@ fun CreatorPanelScreen(
                 if (uid.isBlank() || list.any { it.cloudUid == uid }) return@forEach
                 val disp = lb.displayName.ifBlank { "Jugador" }
                 if (disp.lowercase() in knownNpcBots) return@forEach
-                val isSelf = disp.lowercase() == selfNameLower ||
-                    (selfIsCreator && isOwnerRole(lb.role))
+                val isSelf = if (!selfUid.isNullOrBlank()) {
+                    uid == selfUid
+                } else {
+                    disp.equals(selfNameLower, ignoreCase = true)
+                }
                 val realOnline = isSelf || isCloudPresenceOnline(lb.status, lb.updatedAt)
                 val realStatus = if (realOnline) "ONLINE" else "OFFLINE"
                 seenNames.add(disp.lowercase())
@@ -591,6 +597,8 @@ fun CreatorPanelScreen(
                         CreatorRolesTab(
                             players = unifiedPlayers,
                             actorRole = currentAccount.role,
+                            actorUid = selfUid,
+                            actorUsername = currentAccount.username,
                             coOwnerCurrencyAllowed = coOwnerCurrencyAllowed,
                             initialSelectedKey = rewardTargetKey,
                             onToggleCoOwnerCurrency = onToggleCoOwnerCurrency,

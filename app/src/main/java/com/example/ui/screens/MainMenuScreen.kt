@@ -383,12 +383,22 @@ fun MainMenuScreen(
                             .padding(horizontal = 12.dp)
                             .testTag("btn_account")
                     ) {
-                        Icon(
-                            Icons.Rounded.Person,
-                            contentDescription = "Account",
-                            tint = if (isStaff) SharkGold else SharkCyan,
-                            modifier = Modifier.size(18.dp)
-                        )
+                        if (profilePhotoUri.isNotBlank() && java.io.File(profilePhotoUri).exists()) {
+                            com.example.ui.components.LocalCustomImageView(
+                                path = profilePhotoUri,
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(CircleShape)
+                                    .border(1.2.dp, if (isStaff) SharkGold else SharkCyan, CircleShape)
+                            )
+                        } else {
+                            Icon(
+                                Icons.Rounded.Person,
+                                contentDescription = "Account",
+                                tint = if (isStaff) SharkGold else SharkCyan,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                         Text(
                             account.displayName.ifBlank { account.username },
                             color = TextPrimary,

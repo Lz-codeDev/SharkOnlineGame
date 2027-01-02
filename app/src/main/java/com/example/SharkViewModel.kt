@@ -287,101 +287,81 @@ class SharkViewModel(
         soundManager.playClick()
         val self = currentAccount.value
         val uid = _firebaseUid.value
-        val targetIsCreator = account.role.equals("CREADOR", ignoreCase = true) ||
-            account.displayName.equals("SharkDev", ignoreCase = true) ||
-            account.username.equals("SharkDev", ignoreCase = true)
-        val isSameCreator = self != null &&
-            (self.role.equals("CREADOR", ignoreCase = true) || self.displayName.equals("SharkDev", ignoreCase = true)) &&
-            targetIsCreator
+        val isCloudKey = friendKey.isNotBlank() && !friendKey.startsWith("local:")
         val isSameAccount = self != null && (
-            account.username.equals(self.username, ignoreCase = true) ||
-                (!uid.isNullOrBlank() && friendKey == uid) ||
-                isSameCreator
+            (!uid.isNullOrBlank() && friendKey == uid) ||
+                friendKey == "local:${self.id}" ||
+                (!isCloudKey && account.username.equals(self.username, ignoreCase = true))
             )
         val localMatch = if (isSameAccount && self != null) {
             self
         } else {
             allAccounts.value.firstOrNull { local ->
-                local.username.equals(account.username, ignoreCase = true) ||
-                    (targetIsCreator && (local.role.equals("CREADOR", ignoreCase = true) || local.username.equals("SharkDev", ignoreCase = true)))
+                friendKey == "local:${local.id}" ||
+                    (!isCloudKey && local.username.equals(account.username, ignoreCase = true))
             }
         }
         val cloudUserMatch = cloudUsers.value.firstOrNull {
-            it.userId == friendKey ||
-                (targetIsCreator && it.role.equals("CREADOR", ignoreCase = true)) ||
+            isCloudKey && it.userId == friendKey
+        } ?: if (!isCloudKey) {
+            cloudUsers.value.firstOrNull {
                 it.displayName.equals(account.displayName, ignoreCase = true)
-        }
+            }
+        } else null
         val cloudLbMatch = cloudLeaderboard.value.firstOrNull {
-            it.userId == friendKey ||
-                (targetIsCreator && it.role.equals("CREADOR", ignoreCase = true)) ||
+            isCloudKey && it.userId == friendKey
+        } ?: if (!isCloudKey) {
+            cloudLeaderboard.value.firstOrNull {
                 it.displayName.equals(account.displayName, ignoreCase = true)
+            }
+        } else null
+
+        val targetRole = when {
+            isSameAccount && self != null -> self.role.ifBlank { cloudUserMatch?.role ?: account.role }
+            !cloudUserMatch?.role.isNullOrBlank() -> cloudUserMatch!!.role
+            !cloudLbMatch?.role.isNullOrBlank() -> cloudLbMatch!!.role
+            localMatch != null && localMatch.role.isNotBlank() -> localMatch.role
+            else -> account.role
         }
         val mergedAccount = account.copy(
-            role = cloudUserMatch?.role?.takeIf { it.isNotBlank() }
-                ?: cloudLbMatch?.role?.takeIf { it.isNotBlank() }
-                ?: localMatch?.role?.takeIf { it.isNotBlank() }
-                ?: account.role,
-            customTag = cloudUserMatch?.customTag?.takeIf { it.isNotBlank() }
-                ?: cloudLbMatch?.customTag?.takeIf { it.isNotBlank() }
-                ?: localMatch?.customTag?.takeIf { it.isNotBlank() }
-                ?: account.customTag,
-            level = maxOf(
-                account.level,
-                cloudUserMatch?.level?.toInt() ?: 1,
-                cloudLbMatch?.level?.toInt() ?: 1,
-                localMatch?.level ?: 1
-            ),
-            xp = maxOf(
-                account.xp,
-                cloudUserMatch?.xp?.toInt() ?: 0,
-                localMatch?.xp ?: 0
-            ),
-            coins = if (isSameAccount && localMatch != null) {
-                localMatch.coins
+            role = targetRole,
+            customTag = when {
+                isSameAccount && self != null -> self.customTag.ifBlank { cloudUserMatch?.customTag ?: account.customTag }
+                !cloudUserMatch?.customTag.isNullOrBlank() -> cloudUserMatch!!.customTag
+                !cloudLbMatch?.customTag.isNullOrBlank() -> cloudLbMatch!!.customTag
+                else -> localMatch?.customTag?.takeIf { it.isNotBlank() } ?: account.customTag
+            },
+            level = if (isSameAccount && self != null) {
+                maxOf(self.level, cloudUserMatch?.level?.toInt() ?: 1)
             } else {
                 maxOf(
-                    cloudUserMatch?.coins?.toInt() ?: 0,
-                    localMatch?.coins ?: 0,
-                    account.coins
+                    account.level,
+                    cloudUserMatch?.level?.toInt() ?: 1,
+                    cloudLbMatch?.level?.toInt() ?: 1,
+                    localMatch?.level ?: 1
                 )
             },
-            gems = if (isSameAccount && localMatch != null) {
-                localMatch.gems
+            xp = if (isSameAccount && self != null) self.xp else maxOf(account.xp, cloudUserMatch?.xp?.toInt() ?: 0, localMatch?.xp ?: 0),
+            coins = if (isSameAccount && self != null) {
+                self.coins
             } else {
-                maxOf(
-                    cloudUserMatch?.gems?.toInt() ?: 0,
-                    localMatch?.gems ?: 0,
-                    account.gems
-                )
+                cloudUserMatch?.coins?.toInt() ?: localMatch?.coins ?: account.coins
             },
-            wins = maxOf(
-                account.wins,
-                cloudUserMatch?.wins?.toInt() ?: 0,
-                cloudLbMatch?.wins?.toInt() ?: 0,
-                localMatch?.wins ?: 0
-            ),
-            kills = maxOf(
-                account.kills,
-                cloudUserMatch?.kills?.toInt() ?: 0,
-                cloudLbMatch?.kills?.toInt() ?: 0,
-                localMatch?.kills ?: 0
-            ),
-            bossKills = maxOf(
-                account.bossKills,
-                cloudUserMatch?.bossKills?.toInt() ?: 0,
-                cloudLbMatch?.bossKills?.toInt() ?: 0,
-                localMatch?.bossKills ?: 0
-            ),
-            rankedMmr = maxOf(
-                account.rankedMmr,
-                cloudUserMatch?.rankedMmr?.toInt() ?: 0,
-                cloudLbMatch?.rankedMmr?.toInt() ?: 0,
-                localMatch?.rankedMmr ?: 0
-            ),
-            selectedSharkId = cloudUserMatch?.selectedSharkId?.takeIf { it.isNotBlank() }
-                ?: cloudLbMatch?.selectedSharkId?.takeIf { it.isNotBlank() }
-                ?: account.selectedSharkId.takeIf { it.isNotBlank() }
-                ?: localMatch?.selectedSharkId.orEmpty().ifBlank { "normal" },
+            gems = if (isSameAccount && self != null) {
+                self.gems
+            } else {
+                cloudUserMatch?.gems?.toInt() ?: localMatch?.gems ?: account.gems
+            },
+            wins = if (isSameAccount && self != null) self.wins else maxOf(account.wins, cloudUserMatch?.wins?.toInt() ?: 0, cloudLbMatch?.wins?.toInt() ?: 0, localMatch?.wins ?: 0),
+            kills = if (isSameAccount && self != null) self.kills else maxOf(account.kills, cloudUserMatch?.kills?.toInt() ?: 0, cloudLbMatch?.kills?.toInt() ?: 0, localMatch?.kills ?: 0),
+            bossKills = if (isSameAccount && self != null) self.bossKills else maxOf(account.bossKills, cloudUserMatch?.bossKills?.toInt() ?: 0, cloudLbMatch?.bossKills?.toInt() ?: 0, localMatch?.bossKills ?: 0),
+            rankedMmr = if (isSameAccount && self != null) self.rankedMmr else maxOf(account.rankedMmr, cloudUserMatch?.rankedMmr?.toInt() ?: 0, cloudLbMatch?.rankedMmr?.toInt() ?: 0, localMatch?.rankedMmr ?: 0),
+            selectedSharkId = when {
+                isSameAccount && self != null -> self.selectedSharkId.ifBlank { "normal" }
+                !cloudUserMatch?.selectedSharkId.isNullOrBlank() -> cloudUserMatch!!.selectedSharkId
+                !cloudLbMatch?.selectedSharkId.isNullOrBlank() -> cloudLbMatch!!.selectedSharkId
+                else -> account.selectedSharkId.ifBlank { localMatch?.selectedSharkId.orEmpty() }.ifBlank { "normal" }
+            },
             status = when {
                 isSameAccount -> "ONLINE"
                 cloudUserMatch != null -> if (com.example.firebase.isCloudPresenceOnline(cloudUserMatch.status, cloudUserMatch.updatedAt)) "ONLINE" else "OFFLINE"
@@ -392,23 +372,30 @@ class SharkViewModel(
                 ?: cloudLbMatch?.selectedRankTitleId?.takeIf { it.isNotBlank() }
                 ?: localMatch?.selectedRankTitleId?.takeIf { it.isNotBlank() }
                 ?: account.selectedRankTitleId,
-            bannerUri = account.bannerUri.ifBlank { localMatch?.bannerUri.orEmpty() },
-            bannerBase64 = account.bannerBase64
-                .ifBlank { cloudUserMatch?.bannerBase64.orEmpty() }
-                .ifBlank { cloudLbMatch?.bannerBase64.orEmpty() }
-                .ifBlank { localMatch?.bannerBase64.orEmpty() },
-            bannerUnlocked = account.bannerUnlocked ||
-                (cloudUserMatch?.bannerUnlocked == true) ||
-                (cloudLbMatch?.bannerUnlocked == true) ||
-                (localMatch?.bannerUnlocked == true),
-            country = account.country
-                .ifBlank { cloudUserMatch?.country.orEmpty() }
-                .ifBlank { cloudLbMatch?.country.orEmpty() }
-                .ifBlank { localMatch?.country.orEmpty() },
-            maskedEmail = account.maskedEmail
-                .ifBlank { cloudUserMatch?.maskedEmail.orEmpty() }
-                .ifBlank { cloudLbMatch?.maskedEmail.orEmpty() }
-                .ifBlank { localMatch?.maskedEmail.orEmpty() }
+            // CRITICAL: NEVER leak the viewer's own local bannerUri onto another player's profile!
+            bannerUri = if (isSameAccount && self != null) self.bannerUri else "",
+            bannerBase64 = if (isSameAccount && self != null) {
+                self.bannerBase64.ifBlank { cloudUserMatch?.bannerBase64.orEmpty() }
+            } else {
+                cloudUserMatch?.bannerBase64?.takeIf { it.isNotBlank() }
+                    ?: cloudLbMatch?.bannerBase64?.takeIf { it.isNotBlank() }
+                    ?: account.bannerBase64
+            },
+            bannerUnlocked = if (isSameAccount && self != null) {
+                self.bannerUnlocked || cloudUserMatch?.bannerUnlocked == true
+            } else {
+                account.bannerUnlocked ||
+                    (cloudUserMatch?.bannerUnlocked == true) ||
+                    (cloudLbMatch?.bannerUnlocked == true)
+            },
+            country = cloudUserMatch?.country?.takeIf { it.isNotBlank() }
+                ?: cloudLbMatch?.country?.takeIf { it.isNotBlank() }
+                ?: localMatch?.country?.takeIf { it.isNotBlank() }
+                ?: account.country,
+            maskedEmail = cloudUserMatch?.maskedEmail?.takeIf { it.isNotBlank() }
+                ?: cloudLbMatch?.maskedEmail?.takeIf { it.isNotBlank() }
+                ?: localMatch?.maskedEmail?.takeIf { it.isNotBlank() }
+                ?: account.maskedEmail
         )
         _viewedProfile.value = ViewedPlayerProfile(
             account = mergedAccount,
@@ -685,13 +672,22 @@ class SharkViewModel(
         _firebaseEmail.value = email
         android.util.Log.i("Auth", "onCloudSignedIn uid=$uid email=$email verified=${user.isEmailVerified} isCreator=$isCreator")
         viewModelScope.launch {
-            // 1. Immediately link local account & enter MENU so login NEVER hangs on slow Firestore
+            val repo = cloudRepository
+            // 1. Fetch existing cloud profile for this Google email FIRST so returning players appear with ALL their items immediately
+            val prefetchedFetch = if (repo != null) {
+                runCatching {
+                    withTimeoutOrNull(5_000L) { repo.fetchUserProfile() }
+                }.getOrNull()
+            } else null
+            val prefetchedCloudProfile = prefetchedFetch?.getOrNull()
+
+            // 2. Link or restore local account using the cloud email data if available
             val linkedLocal = try {
                 repository.linkOrRestoreGoogleAccount(
                     firebaseUid = uid,
                     googleDisplayName = user.displayName,
                     isCreator = isCreator,
-                    cloudProfile = null
+                    cloudProfile = prefetchedCloudProfile
                 )
             } catch (e: CancellationException) {
                 throw e
@@ -704,23 +700,23 @@ class SharkViewModel(
             }
             _activeAccountId.value = linkedLocal.id
             _statusIsError.value = false
-            _statusMsg.value = if (isCreator) {
-                "¡Bienvenido Creador SharkDev (${email ?: "Google"})!"
-            } else {
-                "Conectado: ${email ?: linkedLocal.displayName} — Guardando en Google Cloud..."
+            _statusMsg.value = when {
+                isCreator -> "¡Bienvenido Creador SharkDev (${email ?: "Google"})!"
+                prefetchedCloudProfile != null -> "¡Cuenta restaurada: ${email ?: linkedLocal.displayName}!"
+                else -> "Conectado: ${email ?: linkedLocal.displayName} — Sincronizando..."
             }
             soundManager.playLevelUp()
             _currentScreen.value = AppScreen.MENU
 
-            // 2. Restore/sync full player profile from Google Cloud Firestore in background with timeout
-            val repo = cloudRepository ?: return@launch
+            // 3. Only sync to Firestore when fetch succeeded (never overwrite an existing cloud account if fetch timed out!)
+            if (repo == null) return@launch
             try {
-                val fetchResult = withTimeoutOrNull(8_000L) {
+                val fetchResult = prefetchedFetch ?: withTimeoutOrNull(8_000L) {
                     repo.fetchUserProfile()
                 }
                 if (fetchResult != null && fetchResult.isSuccess) {
                     val cloudProfile = fetchResult.getOrNull()
-                    val finalAccount = if (cloudProfile != null) {
+                    val finalAccount = if (cloudProfile != null && prefetchedCloudProfile == null) {
                         repository.linkOrRestoreGoogleAccount(
                             firebaseUid = uid,
                             googleDisplayName = user.displayName,
@@ -736,7 +732,6 @@ class SharkViewModel(
                         repo.syncProfileAndLeaderboard(finalAccount, region)
                     }
                 } else {
-                    // Do NOT overwrite Firestore with local fallback defaults when fetch failed/timed out
                     android.util.Log.w("Auth", "Skipping cloud overwrite because fetchUserProfile did not succeed")
                 }
                 checkForGameUpdate()

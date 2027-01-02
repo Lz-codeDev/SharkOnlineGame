@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -103,32 +104,59 @@ fun LocalCustomImageView(
 ) {
     val file = remember(path) { path.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() } }
     if (file != null) {
-        AndroidView(
-            factory = { ctx ->
-                ImageView(ctx).apply {
-                    scaleType = ImageView.ScaleType.CENTER_CROP
-                    this.alpha = alpha
-                }
-            },
-            update = { iv ->
-                iv.alpha = alpha
-                val tagPath = iv.tag as? String
-                if (tagPath != file.absolutePath) {
-                    iv.tag = file.absolutePath
-                    runCatching {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                            val src = ImageDecoder.createSource(file)
-                            val drawable = ImageDecoder.decodeDrawable(src)
-                            iv.setImageDrawable(drawable)
-                            if (drawable is AnimatedImageDrawable) drawable.start()
-                        } else {
-                            iv.setImageBitmap(BitmapFactory.decodeFile(file.absolutePath))
+        val fileKey = remember(file.absolutePath, file.lastModified()) {
+            "${file.absolutePath}:${file.lastModified()}"
+        }
+        val isGif = remember(fileKey) { file.extension.equals("gif", ignoreCase = true) }
+        val staticBitmap = remember(fileKey, isGif) {
+            if (isGif) null
+            else runCatching {
+                val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(file.absolutePath, opts)
+                var sample = 1
+                while (opts.outWidth / sample > 1280 || opts.outHeight / sample > 1280) sample *= 2
+                BitmapFactory.decodeFile(
+                    file.absolutePath,
+                    BitmapFactory.Options().apply { inSampleSize = sample }
+                )?.asImageBitmap()
+            }.getOrNull()
+        }
+        if (staticBitmap != null) {
+            androidx.compose.foundation.Image(
+                bitmap = staticBitmap,
+                contentDescription = "Imagen personalizada",
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                alpha = alpha,
+                modifier = modifier
+            )
+        } else {
+            AndroidView(
+                factory = { ctx ->
+                    ImageView(ctx).apply {
+                        scaleType = ImageView.ScaleType.CENTER_CROP
+                        clipToOutline = true
+                        this.alpha = alpha
+                    }
+                },
+                update = { iv ->
+                    iv.alpha = alpha
+                    if (iv.tag != fileKey) {
+                        iv.tag = fileKey
+                        runCatching {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                                val src = ImageDecoder.createSource(file)
+                                val drawable = ImageDecoder.decodeDrawable(src)
+                                iv.setImageDrawable(drawable)
+                                if (drawable is AnimatedImageDrawable) drawable.start()
+                            } else {
+                                iv.setImageBitmap(BitmapFactory.decodeFile(file.absolutePath))
+                            }
                         }
                     }
-                }
-            },
-            modifier = modifier
-        )
+                },
+                modifier = modifier
+            )
+        }
     }
 }
 

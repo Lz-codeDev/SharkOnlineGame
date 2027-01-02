@@ -520,6 +520,33 @@ class SharkRepository(private val db: SharkDatabase) {
         val targetCoins = if (applyEconomy) rawCloudCoins else acc.coins
         val targetGems = if (applyEconomy) rawCloudGems else acc.gems
         val targetLevel = if (applyEconomy) rawCloudLevel else acc.level
+        val targetXp = if (isInitialSync && !isCreatorLocal && cloud.xp >= 0L) {
+            if (rawCloudLevel > acc.level) cloud.xp.toInt() else max(acc.xp, cloud.xp.toInt())
+        } else max(acc.xp, cloud.xp.toInt())
+        val targetMmr = max(acc.rankedMmr, cloud.rankedMmr.toInt())
+        val targetWins = max(acc.wins, cloud.wins.toInt())
+        val targetKills = max(acc.kills, cloud.kills.toInt())
+        val targetBossKills = max(acc.bossKills, cloud.bossKills.toInt())
+        val targetDisplayName = if (isCreatorLocal) acc.displayName else cloud.displayName.ifBlank { acc.displayName }
+        val targetSelectedShark = cloud.selectedSharkId.ifBlank { acc.selectedSharkId }
+        val targetSelectedSkin = cloud.selectedSkinId.ifBlank { acc.selectedSkinId }
+        val targetSelectedTrail = cloud.selectedTrailId.ifBlank { acc.selectedTrailId }
+        val targetSelectedDecor = cloud.selectedDecorId.ifBlank { acc.selectedDecorId }
+        val targetSharksCsv = (acc.unlockedSharksCsv.split(",") + cloud.unlockedSharksCsv.split(","))
+            .map { it.trim() }.filter { it.isNotBlank() }.distinct().joinToString(",").ifBlank { "normal" }
+        val targetUpgradesCsv = cloud.sharkUpgradesCsv.ifBlank { acc.sharkUpgradesCsv }
+        val targetSkinsCsv = (acc.unlockedSkinsCsv.split(",") + cloud.unlockedSkinsCsv.split(","))
+            .map { it.trim() }.filter { it.isNotBlank() }.distinct().joinToString(",").ifBlank { "default" }
+        val targetTrailsCsv = (acc.unlockedTrailsCsv.split(",") + cloud.unlockedTrailsCsv.split(","))
+            .map { it.trim() }.filter { it.isNotBlank() }.distinct().joinToString(",").ifBlank { "bubbles" }
+        val targetDecorsCsv = (acc.unlockedDecorsCsv.split(",") + cloud.unlockedDecorsCsv.split(","))
+            .map { it.trim() }.filter { it.isNotBlank() }.distinct().joinToString(",").ifBlank { "none" }
+        val targetCodesCsv = (acc.redeemedCodesCsv.split(",") + cloud.redeemedCodesCsv.split(","))
+            .map { it.trim() }.filter { it.isNotBlank() }.distinct().joinToString(",")
+        val targetFriendsCsv = (acc.friendsCsv.split(",") + cloud.friendsCsv.split(","))
+            .map { it.trim() }.filter { it.isNotBlank() }.distinct().joinToString(",")
+        val targetStreakDay = max(acc.streakDay, cloud.streakDay.toInt())
+        val targetStreakClaimAt = max(acc.lastStreakClaimAt, cloud.lastStreakClaimAt)
         val targetBannerUnlocked = acc.bannerUnlocked || cloud.bannerUnlocked || cloud.bannerBase64.isNotBlank()
         val targetBannerBase64 = cloud.bannerBase64.ifBlank { acc.bannerBase64 }
         val targetCountry = cloud.country.ifBlank { acc.country }
@@ -534,20 +561,48 @@ class SharkRepository(private val db: SharkDatabase) {
         val roleChanged = !targetRole.equals(acc.role, ignoreCase = true)
         val tagChanged = !isCreatorLocal && !targetTag.equals(acc.customTag, ignoreCase = true)
         val sanctionChanged = targetBanned != acc.isBanned || targetKicked != acc.isKicked || targetBanReason != acc.banReason
+        val progressChanged = targetXp != acc.xp || targetMmr != acc.rankedMmr ||
+            targetWins != acc.wins || targetKills != acc.kills || targetBossKills != acc.bossKills ||
+            targetDisplayName != acc.displayName || targetSelectedShark != acc.selectedSharkId ||
+            targetSelectedSkin != acc.selectedSkinId || targetSelectedTrail != acc.selectedTrailId ||
+            targetSelectedDecor != acc.selectedDecorId || targetSharksCsv != acc.unlockedSharksCsv ||
+            targetUpgradesCsv != acc.sharkUpgradesCsv || targetSkinsCsv != acc.unlockedSkinsCsv ||
+            targetTrailsCsv != acc.unlockedTrailsCsv || targetDecorsCsv != acc.unlockedDecorsCsv ||
+            targetCodesCsv != acc.redeemedCodesCsv || targetFriendsCsv != acc.friendsCsv ||
+            targetStreakDay != acc.streakDay || targetStreakClaimAt != acc.lastStreakClaimAt
         val metaChanged = targetBannerUnlocked != acc.bannerUnlocked ||
             targetBannerBase64 != acc.bannerBase64 ||
             targetCountry != acc.country ||
             targetRankTitle != acc.selectedRankTitleId
 
-        if (coinsDelta == 0 && gemsDelta == 0 && levelDelta == 0 && !roleChanged && !tagChanged && !sanctionChanged && !metaChanged) {
+        if (coinsDelta == 0 && gemsDelta == 0 && levelDelta == 0 && !roleChanged && !tagChanged && !sanctionChanged && !metaChanged && !progressChanged) {
             return null
         }
 
         accountDao.update(
             acc.copy(
+                displayName = targetDisplayName,
                 coins = targetCoins,
                 gems = targetGems,
                 level = targetLevel,
+                xp = targetXp,
+                rankedMmr = targetMmr,
+                wins = targetWins,
+                kills = targetKills,
+                bossKills = targetBossKills,
+                selectedSharkId = targetSelectedShark,
+                selectedSkinId = targetSelectedSkin,
+                selectedTrailId = targetSelectedTrail,
+                selectedDecorId = targetSelectedDecor,
+                unlockedSharksCsv = targetSharksCsv,
+                sharkUpgradesCsv = targetUpgradesCsv,
+                unlockedSkinsCsv = targetSkinsCsv,
+                unlockedTrailsCsv = targetTrailsCsv,
+                unlockedDecorsCsv = targetDecorsCsv,
+                redeemedCodesCsv = targetCodesCsv,
+                friendsCsv = targetFriendsCsv,
+                streakDay = targetStreakDay,
+                lastStreakClaimAt = targetStreakClaimAt,
                 role = targetRole,
                 customTag = targetTag,
                 bannerUnlocked = targetBannerUnlocked,
@@ -584,7 +639,7 @@ class SharkRepository(private val db: SharkDatabase) {
     suspend fun saveCustomBanner(accountId: Int, localPath: String, bannerBase64: String = ""): ActionResult {
         val acc = accountDao.findById(accountId) ?: return ActionResult.Error("Cuenta no encontrada.")
         if (localPath.isBlank()) return ActionResult.Error("No se pudo cargar la imagen o GIF.")
-        val safeB64 = bannerBase64.takeIf { it.length <= 138000 }.orEmpty()
+        val safeB64 = bannerBase64.takeIf { it.length <= 680000 }.orEmpty()
         return if (!acc.bannerUnlocked) {
             if (acc.gems < GameCatalog.BANNER_PRICE_GEMS) {
                 ActionResult.Error("Necesitas ${GameCatalog.BANNER_PRICE_GEMS} gemas para desbloquear el banner y la foto de perfil.")
@@ -1215,27 +1270,27 @@ class SharkRepository(private val db: SharkDatabase) {
         reason: String
     ): ActionResult {
         val target = accountDao.findById(targetId) ?: return ActionResult.Error("Jugador no encontrado.")
-        val targetIsStrictOwner = isStrictOwnerRole(target.role)
+        val targetIsProtectedCreator = target.username.equals("SharkDev", ignoreCase = true)
         val updated = when (action) {
             "SET_ROLE" -> {
                 val nextRole = normalizeRoleCode(reason)
-                if (targetIsStrictOwner && nextRole != "OWNER") {
-                    return ActionResult.Error("No puedes quitar el rango al OWNER.")
+                if (targetIsProtectedCreator && nextRole != "OWNER") {
+                    return ActionResult.Error("No puedes quitar el rango al Creador principal.")
                 }
                 applyRolePerks(target, nextRole)
             }
             "GIVE_OWNER" -> applyRolePerks(target, "OWNER")
-            "GIVE_CO_OWNER" -> if (targetIsStrictOwner) target else applyRolePerks(target, "CO_OWNER")
-            "GIVE_ADMIN" -> if (targetIsStrictOwner) target else applyRolePerks(target, "ADMIN")
-            "GIVE_HEAD_GM" -> if (targetIsStrictOwner) target else applyRolePerks(target, "HEAD_GM")
-            "GIVE_GM" -> if (targetIsStrictOwner) target else applyRolePerks(target, "GM")
-            "GIVE_SENIOR_STAFF" -> if (targetIsStrictOwner) target else applyRolePerks(target, "SENIOR_STAFF")
-            "GIVE_STAFF", "GIVE_MOD" -> if (targetIsStrictOwner) target else applyRolePerks(target, "STAFF")
-            "GIVE_HELPER" -> if (targetIsStrictOwner) target else applyRolePerks(target, "HELPER")
-            "GIVE_VIP_PLUS" -> if (targetIsStrictOwner) target else applyRolePerks(target, "VIP_PLUS")
-            "GIVE_VIP" -> if (targetIsStrictOwner) target else applyRolePerks(target, "VIP")
+            "GIVE_CO_OWNER" -> if (targetIsProtectedCreator) target else applyRolePerks(target, "CO_OWNER")
+            "GIVE_ADMIN" -> if (targetIsProtectedCreator) target else applyRolePerks(target, "ADMIN")
+            "GIVE_HEAD_GM" -> if (targetIsProtectedCreator) target else applyRolePerks(target, "HEAD_GM")
+            "GIVE_GM" -> if (targetIsProtectedCreator) target else applyRolePerks(target, "GM")
+            "GIVE_SENIOR_STAFF" -> if (targetIsProtectedCreator) target else applyRolePerks(target, "SENIOR_STAFF")
+            "GIVE_STAFF", "GIVE_MOD" -> if (targetIsProtectedCreator) target else applyRolePerks(target, "STAFF")
+            "GIVE_HELPER" -> if (targetIsProtectedCreator) target else applyRolePerks(target, "HELPER")
+            "GIVE_VIP_PLUS" -> if (targetIsProtectedCreator) target else applyRolePerks(target, "VIP_PLUS")
+            "GIVE_VIP" -> if (targetIsProtectedCreator) target else applyRolePerks(target, "VIP")
             "REMOVE_ROLE", "REMOVE_ADMIN", "REMOVE_STAFF", "REMOVE_GM", "REMOVE_VIP", "REMOVE_VIP_PLUS", "REMOVE_HELPER" ->
-                if (targetIsStrictOwner) return ActionResult.Error("No puedes quitar el rango al OWNER.")
+                if (targetIsProtectedCreator) return ActionResult.Error("No puedes quitar el rango al Creador principal.")
                 else target.copy(role = "JUGADOR", customTag = "Jugador")
             "SET_TAG" -> {
                 val tag = reason.trim().removePrefix("@").take(16)

@@ -122,6 +122,7 @@ import com.example.ui.theme.SharkGoldDark
 import com.example.ui.theme.SharkHeadingFont
 import com.example.ui.theme.SharkPurple
 import com.example.ui.theme.SharkPurpleDark
+import com.example.ui.theme.SharkRuby
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import java.io.ByteArrayOutputStream
@@ -188,7 +189,7 @@ private fun encodeBannerThumbnailFromFile(file: File): String {
         BitmapFactory.decodeFile(file.absolutePath, bounds)
         val decodedFirst: Bitmap? = if (bounds.outWidth > 0 && bounds.outHeight > 0) {
             var sample = 1
-            while (bounds.outWidth / sample > 1080 || bounds.outHeight / sample > 640) sample *= 2
+            while (bounds.outWidth / sample > 1920 || bounds.outHeight / sample > 1080) sample *= 2
             BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
         } else null
         val decodedSecond: Bitmap? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -196,7 +197,7 @@ private fun encodeBannerThumbnailFromFile(file: File): String {
                 ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
                     val w = info.size.width.coerceAtLeast(1)
                     val h = info.size.height.coerceAtLeast(1)
-                    val ratio = minOf(640f / w, 320f / h, 1f)
+                    val ratio = minOf(1280f / w, 640f / h, 1f)
                     decoder.setTargetSize((w * ratio).toInt().coerceAtLeast(1), (h * ratio).toInt().coerceAtLeast(1))
                     decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                 }
@@ -204,7 +205,8 @@ private fun encodeBannerThumbnailFromFile(file: File): String {
         } else null
         val raw: Bitmap = decodedFirst ?: decodedSecond ?: return ""
 
-        val targetSizes = listOf(480 to 192, 384 to 154, 320 to 128, 260 to 104, 200 to 80, 160 to 64)
+        // Keep crisp HD quality while staying safely under Firestore's 1 MiB document cap (~660KB base64)
+        val targetSizes = listOf(1280 to 512, 1080 to 432, 960 to 384, 800 to 320, 640 to 256)
         var bestBytes: ByteArray? = null
         var smallestBytes: ByteArray? = null
         for ((maxW, maxH) in targetSizes) {
@@ -212,23 +214,23 @@ private fun encodeBannerThumbnailFromFile(file: File): String {
             val scaled = if (ratio < 1f) {
                 Bitmap.createScaledBitmap(raw, (raw.width * ratio).toInt().coerceAtLeast(1), (raw.height * ratio).toInt().coerceAtLeast(1), true)
             } else raw
-            var quality = 78
-            while (quality >= 18) {
+            var quality = 92
+            while (quality >= 60) {
                 val out = ByteArrayOutputStream()
                 scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
                 val bytes = out.toByteArray()
                 if (smallestBytes == null || bytes.size < smallestBytes.size) smallestBytes = bytes
-                if (bytes.size <= 98_000) {
+                if (bytes.size <= 495_000) {
                     bestBytes = bytes
                     break
                 }
-                quality -= 12
+                quality -= 6
             }
             if (scaled !== raw) scaled.recycle()
             if (bestBytes != null) break
         }
         raw.recycle()
-        val chosen = bestBytes ?: smallestBytes?.takeIf { it.size <= 102_000 }
+        val chosen = bestBytes ?: smallestBytes?.takeIf { it.size <= 505_000 }
         chosen?.let { Base64.encodeToString(it, Base64.NO_WRAP) }.orEmpty()
     }.getOrDefault("")
 }
@@ -272,8 +274,10 @@ fun ProfileModal(
     val xpNeeded = GameCatalog.xpForLevel(account.level).coerceAtLeast(1)
     val xpProgress = (account.xp.toFloat() / xpNeeded).coerceIn(0f, 1f)
     val numFmt = remember { NumberFormat.getIntegerInstance(Locale.US) }
-    val isCreator = account.role.equals("CREADOR", ignoreCase = true) || account.role.equals("OWNER", ignoreCase = true)
-    val isVerifiedOrStaff = account.role.uppercase() in setOf("CREADOR", "OWNER", "STAFF", "GM", "MOD", "VIP")
+    val roleSpec = com.example.data.roleSpecOf(account.role)
+    val isCreator = com.example.data.isStrictOwnerRole(account.role)
+    val isVerifiedOrStaff = com.example.data.staffTierOf(account.role).level >= com.example.data.StaffTier.VIP.level
+    val isAccountOnline = !isReadOnly || account.status.equals("ONLINE", ignoreCase = true)
     val displayTitle = account.displayName.ifBlank { account.username }
     val hasFlames = account.level >= 50 || isCreator
 
@@ -284,6 +288,7 @@ fun ProfileModal(
     var showRankPicker by remember { mutableStateOf(false) }
     var showChangeBannerModal by remember { mutableStateOf(false) }
     var showBioEditor by remember { mutableStateOf(false) }
+    var bioSavedNotice by remember { mutableStateOf(false) }
     var copiedIdNotice by remember { mutableStateOf(false) }
     var bannerGateError by remember { mutableStateOf<String?>(null) }
     var pendingGifUpload by remember { mutableStateOf(false) }
@@ -346,8 +351,10 @@ fun ProfileModal(
     val hasCustomPhoto = remember(profilePhotoUri) {
         profilePhotoUri.isNotBlank() && File(profilePhotoUri).exists()
     }
-    val customBannerFile = remember(account.bannerUri) {
-        account.bannerUri.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }
+    // Only use local bannerUri for the owner's own profile; viewed profiles only display their own cloud banner!
+    val customBannerFile = remember(isReadOnly, account.bannerUri) {
+        if (isReadOnly) null
+        else account.bannerUri.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }
     }
     val cloudBannerBitmap = remember(account.bannerBase64) {
         val rawB64 = account.bannerBase64.substringAfter("base64,").trim()
@@ -423,24 +430,10 @@ fun ProfileModal(
                 .border(2.dp, neonBorder, cardShape)
                 .clickable(enabled = false) {}
         ) {
-            // Vivid full-card background banner (Image or Animated GIF!)
+            // Vivid full-card background banner (Image HD or Animated GIF!)
             if (customBannerFile != null) {
-                AndroidView(
-                    factory = { ctx -> ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP } },
-                    update = { iv ->
-                        if (iv.tag != customBannerFile.absolutePath) {
-                            iv.tag = customBannerFile.absolutePath
-                            runCatching {
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                                    val drawable = ImageDecoder.decodeDrawable(ImageDecoder.createSource(customBannerFile))
-                                    iv.setImageDrawable(drawable)
-                                    if (drawable is AnimatedImageDrawable) drawable.start()
-                                } else {
-                                    iv.setImageBitmap(BitmapFactory.decodeFile(customBannerFile.absolutePath))
-                                }
-                            }
-                        }
-                    },
+                LocalCustomImageView(
+                    path = customBannerFile.absolutePath,
                     modifier = Modifier.matchParentSize()
                 )
             } else if (cloudBannerBitmap != null) {
@@ -498,22 +491,8 @@ fun ProfileModal(
                         }
                 ) {
                     if (customBannerFile != null) {
-                        AndroidView(
-                            factory = { ctx -> ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP } },
-                            update = { iv ->
-                                if (iv.tag != customBannerFile.absolutePath) {
-                                    iv.tag = customBannerFile.absolutePath
-                                    runCatching {
-                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                                            val drawable = ImageDecoder.decodeDrawable(ImageDecoder.createSource(customBannerFile))
-                                            iv.setImageDrawable(drawable)
-                                            if (drawable is AnimatedImageDrawable) drawable.start()
-                                        } else {
-                                            iv.setImageBitmap(BitmapFactory.decodeFile(customBannerFile.absolutePath))
-                                        }
-                                    }
-                                }
-                            },
+                        LocalCustomImageView(
+                            path = customBannerFile.absolutePath,
                             modifier = Modifier.fillMaxSize()
                         )
                     } else if (cloudBannerBitmap != null) {
@@ -744,6 +723,9 @@ fun ProfileModal(
                                 if (isVerifiedOrStaff) {
                                     Icon(Icons.Rounded.Verified, contentDescription = "Verificado", tint = Color(0xFF39B7FF), modifier = Modifier.size(16.dp))
                                 }
+                                if (!isBotAccount && com.example.data.normalizeRoleCode(account.role) != "JUGADOR") {
+                                    AnimatedRoleTagBadge(role = account.role, customTag = account.customTag, compact = true)
+                                }
                             }
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Box(
@@ -960,63 +942,28 @@ fun ProfileModal(
                             CompactStatBadge(Modifier.weight(1f), "KILLS", numFmt.format(account.kills), Color(0xFFFF4081), Icons.Rounded.AutoAwesome)
                         }
 
-                        // BIOGRAFÍA Card
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0xFF071A36).copy(alpha = cardAlpha))
-                                .border(1.2.dp, Color(0xAAFF2BD6), RoundedCornerShape(12.dp))
-                                .padding(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("BIOGRAFÍA", color = Color(0xFFFF9EF4), fontFamily = SharkDisplayFont, fontSize = 9.5.sp)
-                                if (!isReadOnly) {
-                                    Text(
-                                        text = if (showBioEditor) "OK" else "EDITAR",
-                                        color = SharkCyan,
-                                        fontSize = 8.5.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(5.dp))
-                                            .background(Color(0xFF082744))
-                                            .clickable {
-                                                if (showBioEditor) {
-                                                    bioText = draftBio.trim().ifBlank { bioText }
-                                                    clanStore.saveProfileBio(account.id, bioText)
-                                                    showBioEditor = false
-                                                } else {
-                                                    draftBio = bioText
-                                                    showBioEditor = true
-                                                }
-                                            }
-                                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
-                                }
+                        ProfileBioCard(
+                            cardAlpha = cardAlpha,
+                            isReadOnly = isReadOnly,
+                            bioText = bioText,
+                            draftBio = draftBio,
+                            showBioEditor = showBioEditor,
+                            bioSavedNotice = bioSavedNotice,
+                            onDraftBioChange = { draftBio = it },
+                            onStartEdit = {
+                                draftBio = bioText
+                                bioSavedNotice = false
+                                showBioEditor = true
+                            },
+                            onCancelEdit = { showBioEditor = false },
+                            onSaveBio = {
+                                val saved = draftBio.trim().ifBlank { "Cazador abisal en Shark Online." }
+                                bioText = saved
+                                clanStore.saveProfileBio(account.id, saved)
+                                showBioEditor = false
+                                bioSavedNotice = true
                             }
-                            if (showBioEditor && !isReadOnly) {
-                                OutlinedTextField(
-                                    value = draftBio,
-                                    onValueChange = { if (it.length <= 120) draftBio = it },
-                                    singleLine = false,
-                                    maxLines = 2,
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedTextColor = Color.White,
-                                        unfocusedTextColor = Color.White,
-                                        focusedBorderColor = Color(0xFFFF2BD6),
-                                        unfocusedBorderColor = Color(0x66FF2BD6)
-                                    ),
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            } else {
-                                Text(bioText, color = Color(0xFFE3F2FD), fontSize = 10.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
+                        )
 
                         // CLAN Summary Card
                         Row(
@@ -1172,7 +1119,7 @@ fun ProfileModal(
                                     Text("DATOS DE LA CUENTA", color = Color(0xFFC5A8FF), fontFamily = SharkDisplayFont, fontSize = 9.5.sp)
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                         AccountMetaCell("CREADA", "2026")
-                                        AccountMetaCell("CONEXIÓN", "En línea")
+                                        AccountMetaCell("CONEXIÓN", if (isAccountOnline) "ONLINE" else "OFFLINE")
                                         AccountMetaCell("RACHA", "${account.streakDay}/7 Días")
                                         AccountMetaCell("EQUIPO", "Android")
                                         AccountMetaCell("SERVIDOR", "LATAM-SA")
@@ -1193,7 +1140,12 @@ fun ProfileModal(
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         // Sub-col A: ROL, CORREO, PAÍS
                                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            InfoRowBox("ROL", if (isBotAccount) "NPC" else account.role.uppercase().ifBlank { "JUGADOR" }, SharkGold, Icons.Rounded.Star)
+                                            InfoRowBox(
+                                                "ROL",
+                                                if (isBotAccount) "NPC" else roleSpec.label,
+                                                if (isBotAccount) Color(0xFFB0BEC5) else roleSpec.primaryColor,
+                                                Icons.Rounded.Star
+                                            )
                                             InfoRowBox(
                                                 label = "CORREO",
                                                 value = when {
@@ -1222,7 +1174,11 @@ fun ProfileModal(
                                             InfoCompactLine("ROL EN CLAN:", displayClanRole, SharkGold)
                                             InfoCompactLine("UNIÓN:", if (clan != null && !isReadOnly) clan.createdDate else "2026", Color(0xFFCDE9FF))
                                             InfoCompactLine("VERIFICADO:", if (isVerifiedOrStaff) "Cuenta Verificada" else "Estándar", Color(0xFF40C4FF))
-                                            InfoCompactLine("ESTADO:", "● EN LÍNEA", SharkEmerald)
+                                            InfoCompactLine(
+                                                "ESTADO:",
+                                                if (isAccountOnline) "● ONLINE" else "● OFFLINE",
+                                                if (isAccountOnline) SharkEmerald else Color(0xFF90A4AE)
+                                            )
                                         }
                                     }
                                 }
@@ -1746,3 +1702,109 @@ private fun CrossedSwordsIcon(modifier: Modifier = Modifier) {
         drawLine(hiltColor, Offset(w * 0.82f, h * 0.62f), Offset(w * 0.64f, h * 0.80f), strokeWidth = 4.5f, cap = StrokeCap.Round)
     }
 }
+
+@Composable
+private fun ProfileBioCard(
+    cardAlpha: Float,
+    isReadOnly: Boolean,
+    bioText: String,
+    draftBio: String,
+    showBioEditor: Boolean,
+    bioSavedNotice: Boolean,
+    onDraftBioChange: (String) -> Unit,
+    onStartEdit: () -> Unit,
+    onCancelEdit: () -> Unit,
+    onSaveBio: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFF071A36).copy(alpha = cardAlpha))
+            .border(1.2.dp, Color(0xAAFF2BD6), RoundedCornerShape(12.dp))
+            .padding(6.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Text("BIOGRAFÍA", color = Color(0xFFFF9EF4), fontFamily = SharkDisplayFont, fontSize = 9.5.sp)
+                if (bioSavedNotice) {
+                    Text("Guardado ✓", color = SharkEmerald, fontSize = 8.sp, fontWeight = FontWeight.ExtraBold)
+                }
+            }
+            if (!isReadOnly) {
+                if (showBioEditor) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(Color(0xFF2B1220))
+                                .border(1.dp, SharkRuby.copy(alpha = 0.8f), RoundedCornerShape(7.dp))
+                                .clickable { onCancelEdit() }
+                        ) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Cancelar", tint = Color.White, modifier = Modifier.size(15.dp))
+                        }
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(SharkEmerald)
+                                .border(1.2.dp, Color.White, RoundedCornerShape(7.dp))
+                                .clickable { onSaveBio() }
+                                .testTag("btn_save_bio_check")
+                        ) {
+                            Icon(Icons.Rounded.Check, contentDescription = "Guardar biografía", tint = Color(0xFF012010), modifier = Modifier.size(17.dp))
+                        }
+                    }
+                } else {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color(0xFF082744))
+                            .border(1.dp, SharkCyan.copy(alpha = 0.7f), RoundedCornerShape(6.dp))
+                            .clickable { onStartEdit() }
+                            .padding(horizontal = 7.dp, vertical = 3.dp)
+                            .testTag("btn_edit_bio")
+                    ) {
+                        Icon(Icons.Rounded.Edit, contentDescription = null, tint = SharkCyan, modifier = Modifier.size(11.dp))
+                        Text("EDITAR", color = SharkCyan, fontSize = 8.5.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                }
+            }
+        }
+        if (showBioEditor && !isReadOnly) {
+            OutlinedTextField(
+                value = draftBio,
+                onValueChange = { if (it.length <= 120) onDraftBioChange(it) },
+                singleLine = false,
+                maxLines = 2,
+                placeholder = { Text("Escribe tu biografía...", color = Color(0x88CFE8FF), fontSize = 9.5.sp) },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White,
+                    focusedBorderColor = SharkEmerald,
+                    unfocusedBorderColor = Color(0x88FF2BD6)
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+        } else {
+            Text(bioText, color = Color(0xFFE3F2FD), fontSize = 10.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+

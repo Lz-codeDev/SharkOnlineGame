@@ -218,7 +218,8 @@ class CloudRepository(private val db: FirebaseFirestore) {
                 ?: return Result.failure(IllegalStateException("Usuario no encontrado en la nube."))
             val userUpdates = mutableMapOf<String, Any>("updatedAt" to FieldValue.serverTimestamp())
             val lbUpdates = mutableMapOf<String, Any>("updatedAt" to FieldValue.serverTimestamp())
-            val targetIsOwner = com.example.data.isStrictOwnerRole(cur.role)
+            val selfUid = auth.currentUser?.uid
+            val targetIsSelfCreator = safeUid == selfUid
             fun applyCloudRole(roleCode: String) {
                 val spec = com.example.data.roleSpecOf(roleCode)
                 userUpdates["role"] = spec.code; lbUpdates["role"] = spec.code
@@ -246,23 +247,23 @@ class CloudRepository(private val db: FirebaseFirestore) {
             when (action) {
                 "SET_ROLE" -> {
                     val nextRole = com.example.data.normalizeRoleCode(reason)
-                    if (targetIsOwner && nextRole != "OWNER") {
-                        return Result.failure(IllegalStateException("No puedes quitar el rango al OWNER."))
+                    if (targetIsSelfCreator && nextRole != "OWNER") {
+                        return Result.failure(IllegalStateException("No puedes quitarte el rango OWNER a tu propia cuenta de Creador."))
                     }
                     applyCloudRole(nextRole)
                 }
                 "GIVE_OWNER" -> applyCloudRole("OWNER")
-                "GIVE_CO_OWNER" -> if (!targetIsOwner) applyCloudRole("CO_OWNER")
-                "GIVE_ADMIN" -> if (!targetIsOwner) applyCloudRole("ADMIN")
-                "GIVE_HEAD_GM" -> if (!targetIsOwner) applyCloudRole("HEAD_GM")
-                "GIVE_GM" -> if (!targetIsOwner) applyCloudRole("GM")
-                "GIVE_SENIOR_STAFF" -> if (!targetIsOwner) applyCloudRole("SENIOR_STAFF")
-                "GIVE_STAFF", "GIVE_MOD" -> if (!targetIsOwner) applyCloudRole("STAFF")
-                "GIVE_HELPER" -> if (!targetIsOwner) applyCloudRole("HELPER")
-                "GIVE_VIP_PLUS" -> if (!targetIsOwner) applyCloudRole("VIP_PLUS")
-                "GIVE_VIP" -> if (!targetIsOwner) applyCloudRole("VIP")
+                "GIVE_CO_OWNER" -> if (!targetIsSelfCreator) applyCloudRole("CO_OWNER")
+                "GIVE_ADMIN" -> if (!targetIsSelfCreator) applyCloudRole("ADMIN")
+                "GIVE_HEAD_GM" -> if (!targetIsSelfCreator) applyCloudRole("HEAD_GM")
+                "GIVE_GM" -> if (!targetIsSelfCreator) applyCloudRole("GM")
+                "GIVE_SENIOR_STAFF" -> if (!targetIsSelfCreator) applyCloudRole("SENIOR_STAFF")
+                "GIVE_STAFF", "GIVE_MOD" -> if (!targetIsSelfCreator) applyCloudRole("STAFF")
+                "GIVE_HELPER" -> if (!targetIsSelfCreator) applyCloudRole("HELPER")
+                "GIVE_VIP_PLUS" -> if (!targetIsSelfCreator) applyCloudRole("VIP_PLUS")
+                "GIVE_VIP" -> if (!targetIsSelfCreator) applyCloudRole("VIP")
                 "REMOVE_ROLE", "REMOVE_ADMIN", "REMOVE_STAFF", "REMOVE_GM", "REMOVE_VIP", "REMOVE_VIP_PLUS", "REMOVE_HELPER" -> {
-                    if (targetIsOwner) return Result.failure(IllegalStateException("No puedes quitar el rango al OWNER."))
+                    if (targetIsSelfCreator) return Result.failure(IllegalStateException("No puedes quitarte el rango OWNER a tu propia cuenta de Creador."))
                     userUpdates["role"] = "JUGADOR"; lbUpdates["role"] = "JUGADOR"
                     userUpdates["customTag"] = "Jugador"; lbUpdates["customTag"] = "Jugador"
                 }
@@ -335,7 +336,7 @@ class CloudRepository(private val db: FirebaseFirestore) {
                 account.displayName.ifBlank { account.username }.trim().take(40).ifBlank { "Tiburon" }
             }
             val masked = maskEmail(auth.currentUser?.email).ifBlank { account.maskedEmail }.take(80)
-            val safeBanner64 = account.bannerBase64.takeIf { it.length <= 138000 }.orEmpty()
+            val safeBanner64 = account.bannerBase64.takeIf { it.length <= 680000 }.orEmpty()
             val userRef = db.collection("users").document(uid)
             val lbRef = db.collection("leaderboard").document(uid)
             docPath = userRef.path
@@ -346,7 +347,7 @@ class CloudRepository(private val db: FirebaseFirestore) {
             val preservedBanner64 = safeBanner64
                 .ifBlank { existingUserBanner }
                 .ifBlank { existingLbBanner }
-                .takeIf { it.length <= 138000 }
+                .takeIf { it.length <= 680000 }
                 .orEmpty()
             val preservedBannerUnlocked = account.bannerUnlocked ||
                 (existingUser.getBoolean("bannerUnlocked") == true) ||

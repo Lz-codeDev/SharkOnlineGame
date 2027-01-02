@@ -50,7 +50,7 @@ service cloud.firestore {
              (!('country' in data) || (data.country is string && data.country.size() <= 40)) &&
              (!('selectedRankTitleId' in data) || (data.selectedRankTitleId is string && data.selectedRankTitleId.size() <= 40)) &&
              (!('friendsCsv' in data) || (data.friendsCsv is string && data.friendsCsv.size() <= 2000)) &&
-             (!('bannerBase64' in data) || (data.bannerBase64 is string && data.bannerBase64.size() <= 140000)) &&
+             (!('bannerBase64' in data) || (data.bannerBase64 is string && data.bannerBase64.size() <= 700000)) &&
              (!('isBanned' in data) || data.isBanned is bool) &&
              (!('isKicked' in data) || data.isKicked is bool) &&
              (!('banReason' in data) || (data.banReason is string && data.banReason.size() <= 200)) &&
@@ -89,7 +89,7 @@ service cloud.firestore {
              (!('country' in data) || (data.country is string && data.country.size() <= 40)) &&
              (!('selectedRankTitleId' in data) || (data.selectedRankTitleId is string && data.selectedRankTitleId.size() <= 40)) &&
              (!('bannerUnlocked' in data) || data.bannerUnlocked is bool) &&
-             (!('bannerBase64' in data) || (data.bannerBase64 is string && data.bannerBase64.size() <= 140000)) &&
+             (!('bannerBase64' in data) || (data.bannerBase64 is string && data.bannerBase64.size() <= 700000)) &&
              (!('bossKills' in data) || (data.bossKills is int && data.bossKills >= 0 && data.bossKills <= 9999999)) &&
              (!('selectedSkinId' in data) || (data.selectedSkinId is string && data.selectedSkinId.size() <= 40)) &&
              (!('selectedTrailId' in data) || (data.selectedTrailId is string && data.selectedTrailId.size() <= 40)) &&
