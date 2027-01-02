@@ -29,7 +29,7 @@ service cloud.firestore {
     }
 
     function isValidRole(role) {
-      return role is string && role in ['JUGADOR', 'VIP', 'MOD', 'GM', 'STAFF', 'CREADOR'];
+      return role is string && role in ['JUGADOR', 'VIP', 'VIP_PLUS', 'HELPER', 'MOD', 'STAFF', 'SENIOR_STAFF', 'GM', 'HEAD_GM', 'ADMIN', 'CO_OWNER', 'OWNER', 'CREADOR'];
     }
 
     function isCreatorEmail() {
@@ -175,7 +175,7 @@ service cloud.firestore {
                           (incoming().role == existing().role || isCreatorEmail()) &&
                           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'customTag', 'maskedEmail', 'country', 'selectedRankTitleId', 'friendsCsv', 'bannerBase64', 'status', 'coins', 'gems', 'level', 'xp', 'rankedMmr', 'wins', 'kills', 'bossKills', 'selectedSharkId', 'selectedSkinId', 'selectedTrailId', 'selectedDecorId', 'unlockedSharksCsv', 'sharkUpgradesCsv', 'unlockedSkinsCsv', 'unlockedTrailsCsv', 'unlockedDecorsCsv', 'redeemedCodesCsv', 'streakDay', 'lastStreakClaimAt', 'bannerUnlocked', 'updatedAt'])) ||
                          (isCreatorEmail() &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['role', 'customTag', 'coins', 'gems', 'level', 'isBanned', 'isKicked', 'banReason', 'status', 'updatedAt']))
+                          incoming().diff(existing()).affectedKeys().hasOnly(['role', 'customTag', 'coins', 'gems', 'level', 'xp', 'unlockedSharksCsv', 'unlockedSkinsCsv', 'unlockedTrailsCsv', 'isBanned', 'isKicked', 'banReason', 'status', 'updatedAt']))
                        );
 
       allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;

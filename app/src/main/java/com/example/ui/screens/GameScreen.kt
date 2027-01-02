@@ -574,9 +574,10 @@ fun GameScreen(
             val pFlip = cos(world.playerAngle) < 0f
             val inGameScale = if (world.sharkSpec.isGod) world.sharkSpec.scale * 1.14f else world.sharkSpec.scale * 0.92f
             val tagStyle = roleTagStyle(account.role, account.customTag)
-            val isCreatorRole = account.role.equals("CREADOR", ignoreCase = true)
-            // Animated golden/colored aura ring around player shark matching their role tag!
-            if (isCreatorRole || account.role == "STAFF" || account.role == "MOD" || account.role == "VIP") {
+            val roleTier = com.example.data.staffTierOf(account.role)
+            val isCreatorRole = roleTier.level >= com.example.data.StaffTier.CO_OWNER.level
+            // Animated colored aura ring around player shark matching their role tag!
+            if (roleTier.level >= com.example.data.StaffTier.VIP.level) {
                 val pulse = 0.85f + sin(world.worldTime * (if (isCreatorRole) 5.5f else 3.2f)) * 0.15f
                 drawCircle(
                     brush = Brush.radialGradient(

@@ -63,6 +63,9 @@ class SharkViewModel(
     private val _gemPromoEndsAtMs = MutableStateFlow(governancePrefs?.getGemPromoEndsAtMs() ?: 0L)
     val gemPromoEndsAtMs: StateFlow<Long> = _gemPromoEndsAtMs.asStateFlow()
 
+    private val _coOwnerCurrencyAllowed = MutableStateFlow(governancePrefs?.isCoOwnerCurrencyAllowed() ?: false)
+    val coOwnerCurrencyAllowed: StateFlow<Boolean> = _coOwnerCurrencyAllowed.asStateFlow()
+
     private val _purchases = MutableStateFlow(governancePrefs?.loadPurchases() ?: emptyList())
     val purchases: StateFlow<List<com.example.data.StorePurchaseRecord>> = _purchases.asStateFlow()
 
@@ -117,6 +120,21 @@ class SharkViewModel(
         _statusMsg.value = if (enabled) "¡Oferta 24h +50% EXTRA GEMAS activada!" else "Oferta +50% Gemas desactivada."
         android.util.Log.i("OwnerPanel", "Gem 24h promo set to enabled=$enabled endMs=$endMs")
         soundManager.playLevelUp()
+    }
+
+    fun setCoOwnerCurrencyAllowed(allowed: Boolean) {
+        val role = currentAccount.value?.role.orEmpty()
+        if (!com.example.data.isStrictOwnerRole(role)) {
+            _statusIsError.value = true
+            _statusMsg.value = "Error: Solo el OWNER puede autorizar oro/gemas al CO-OWNER."
+            soundManager.playHit()
+            return
+        }
+        governancePrefs?.setCoOwnerCurrencyAllowed(allowed)
+        _coOwnerCurrencyAllowed.value = allowed
+        _statusIsError.value = false
+        _statusMsg.value = if (allowed) "CO-OWNER autorizado para dar oro y gemas." else "Permiso de oro/gemas para CO-OWNER revocado."
+        soundManager.playClick()
     }
 
     private val _currentScreen = MutableStateFlow(
@@ -850,19 +868,19 @@ class SharkViewModel(
         when (screen) {
             AppScreen.CREATOR -> if (!com.example.data.isOwnerRole(role)) {
                 _statusIsError.value = true
-                _statusMsg.value = "Error: Solo el OWNER puede acceder al Panel Creador."
+                _statusMsg.value = "Error: Solo OWNER o CO-OWNER pueden acceder al Panel Creador."
                 soundManager.playHit()
                 return
             }
-            AppScreen.STAFF_PANEL -> if (!com.example.data.isStaffOnlyRole(role) && !com.example.data.isOwnerRole(role)) {
+            AppScreen.STAFF_PANEL -> if (!com.example.data.isStaffOrHigher(role)) {
                 _statusIsError.value = true
-                _statusMsg.value = "Error: Solo Staff u Owner pueden acceder al Panel Staff."
+                _statusMsg.value = "Error: Solo Helper, Staff, Admin, GM o Owner pueden acceder al Panel Staff."
                 soundManager.playHit()
                 return
             }
-            AppScreen.GM_PANEL -> if (!com.example.data.isGmOnlyRole(role) && !com.example.data.isStaffOnlyRole(role) && !com.example.data.isOwnerRole(role)) {
+            AppScreen.GM_PANEL -> if (!com.example.data.isGmOrHigher(role)) {
                 _statusIsError.value = true
-                _statusMsg.value = "Error: Solo GM, Staff u Owner pueden acceder al Panel GM."
+                _statusMsg.value = "Error: Solo GM, Head GM, Admin o Owner pueden acceder al Panel GM."
                 soundManager.playHit()
                 return
             }
@@ -1134,7 +1152,14 @@ class SharkViewModel(
         val actor = currentAccount.value
         if (actor == null || !com.example.data.isOwnerRole(actor.role)) {
             _statusIsError.value = true
-            _statusMsg.value = "Error: Solo OWNER puede ejecutar acciones de Creador."
+            _statusMsg.value = "Error: Solo OWNER o CO-OWNER pueden ejecutar acciones de Creador."
+            soundManager.playHit()
+            return
+        }
+        val currencyActions = setOf("GIVE_MONEY", "TAKE_MONEY", "GIVE_GEMS", "TAKE_GEMS")
+        if (action in currencyActions && !com.example.data.canGiveCurrency(actor.role, _coOwnerCurrencyAllowed.value)) {
+            _statusIsError.value = true
+            _statusMsg.value = "Error: CO-OWNER necesita permiso del OWNER para dar o quitar oro/gemas."
             soundManager.playHit()
             return
         }
@@ -1203,7 +1228,7 @@ class SharkViewModel(
         val actorName = actor.displayName.ifBlank { actor.username }
         val actorTier = com.example.data.staffTierOf(actor.role)
         val actorRoleLabel = com.example.data.roleDisplayLabel(actor.role)
-        if (actorTier.level < com.example.data.StaffTier.GM.level) {
+        if (actorTier.level < com.example.data.StaffTier.HELPER.level) {
             _statusIsError.value = true
             _statusMsg.value = "Error: Sin permisos de moderación."
             soundManager.playHit()
@@ -1217,22 +1242,83 @@ class SharkViewModel(
         val targetTier = com.example.data.staffTierOf(targetRole)
         val targetName = targetCloud?.displayName ?: targetAcc?.displayName ?: "Jugador"
 
-        val gmForbidden = setOf("BAN", "UNBAN", "GIVE_MONEY", "TAKE_MONEY", "GIVE_GEMS", "TAKE_GEMS", "GIVE_LEVEL", "TAKE_LEVEL", "GIVE_ADMIN", "GIVE_GM", "REMOVE_ADMIN", "CLEAR_WARN")
-        if (actorTier == com.example.data.StaffTier.GM && action in gmForbidden) {
+        val currencyActions = setOf("GIVE_MONEY", "TAKE_MONEY", "GIVE_GEMS", "TAKE_GEMS")
+        if (action in currencyActions && !com.example.data.canGiveCurrency(actor.role, _coOwnerCurrencyAllowed.value)) {
             _statusIsError.value = true
-            _statusMsg.value = "Error: GM no tiene permiso para '$action'."
+            _statusMsg.value = "Error: $actorRoleLabel tiene PROHIBIDO dar o quitar oro y gemas."
             soundManager.playHit()
             return
         }
-        if (actorTier == com.example.data.StaffTier.GM && action in setOf("WARN", "MUTE", "KICK", "SUSPEND", "FREEZE") && targetTier.level >= com.example.data.StaffTier.GM.level) {
+        val itemActions = setOf("GIVE_XP", "GIVE_SHARK", "GIVE_SKIN", "GIVE_TRAIL", "GIVE_LEVEL", "TAKE_LEVEL")
+        if (action in itemActions && !com.example.data.canGiveXpOrItems(actor.role)) {
             _statusIsError.value = true
-            _statusMsg.value = "Error: GM no puede sancionar a GM, Staff ni Owner."
+            _statusMsg.value = "Error: $actorRoleLabel no puede dar XP, tiburones, skins ni estelas."
             soundManager.playHit()
             return
         }
-        if (actorTier == com.example.data.StaffTier.STAFF && action in setOf("WARN", "MUTE", "KICK", "SUSPEND", "BAN", "FREEZE") && targetTier.level >= com.example.data.StaffTier.STAFF.level) {
+        if (action == "BAN" && !com.example.data.canBanPlayers(actor.role)) {
             _statusIsError.value = true
-            _statusMsg.value = "Error: Staff no puede sancionar a Staff ni a Owner."
+            _statusMsg.value = "Error: $actorRoleLabel no puede banear jugadores."
+            soundManager.playHit()
+            return
+        }
+        if (action == "UNBAN" && !com.example.data.canUnbanPlayers(actor.role)) {
+            _statusIsError.value = true
+            _statusMsg.value = "Error: Solo ADMIN, CO-OWNER u OWNER pueden desbanear."
+            soundManager.playHit()
+            return
+        }
+        if (action == "MUTE" && !com.example.data.canMutePlayers(actor.role)) {
+            _statusIsError.value = true
+            _statusMsg.value = "Error: HELPER no puede silenciar jugadores."
+            soundManager.playHit()
+            return
+        }
+        if (action == "MUTE") {
+            val durMs = com.example.data.SanctionRecord.durationToMs(durationLabel)
+            if (actorTier == com.example.data.StaffTier.STAFF && durMs > 30 * 60_000L) {
+                _statusIsError.value = true
+                _statusMsg.value = "Error: STAFF / MOD solo puede silenciar hasta 30 min."
+                soundManager.playHit()
+                return
+            }
+            if (actorTier == com.example.data.StaffTier.SENIOR_STAFF && durMs > 60 * 60_000L) {
+                _statusIsError.value = true
+                _statusMsg.value = "Error: SENIOR STAFF solo puede silenciar hasta 1 hora."
+                soundManager.playHit()
+                return
+            }
+        }
+        if (action == "KICK" && !com.example.data.canKickPlayers(actor.role)) {
+            _statusIsError.value = true
+            _statusMsg.value = "Error: HELPER no puede expulsar jugadores."
+            soundManager.playHit()
+            return
+        }
+        if (action in setOf("SET_ROLE", "GIVE_ADMIN", "GIVE_GM", "REMOVE_ADMIN", "REMOVE_ROLE") && !com.example.data.canManageRoles(actor.role)) {
+            _statusIsError.value = true
+            _statusMsg.value = "Error: Solo OWNER o CO-OWNER pueden dar o quitar roles."
+            soundManager.playHit()
+            return
+        }
+        if (action == "TP" && !com.example.data.canTeleportPlayers(actor.role)) {
+            _statusIsError.value = true
+            _statusMsg.value = "Error: $actorRoleLabel no puede teletransportar."
+            soundManager.playHit()
+            return
+        }
+        if (action == "GOD_MODE" && !com.example.data.canUseGodMode(actor.role)) {
+            _statusIsError.value = true
+            _statusMsg.value = "Error: Modo Dios reservado para HEAD GM, CO-OWNER y OWNER."
+            soundManager.playHit()
+            return
+        }
+        if (action in setOf("WARN", "MUTE", "KICK", "SUSPEND", "BAN", "FREEZE") &&
+            actorTier != com.example.data.StaffTier.OWNER &&
+            targetTier.level >= actorTier.level
+        ) {
+            _statusIsError.value = true
+            _statusMsg.value = "Error: No puedes sancionar a un rango igual o superior ($targetRole)."
             soundManager.playHit()
             return
         }
@@ -1242,52 +1328,39 @@ class SharkViewModel(
             soundManager.playHit()
             return
         }
-        if (action == "KICK" && actorTier == com.example.data.StaffTier.GM) {
-            val lastKick = governancePrefs?.getLastGmKickMs(actor.username) ?: 0L
-            val cooldown = 10 * 60_000L
-            if (System.currentTimeMillis() - lastKick < cooldown) {
-                val mins = ((cooldown - (System.currentTimeMillis() - lastKick)) / 60_000L).coerceAtLeast(1L)
-                _statusIsError.value = true
-                _statusMsg.value = "Error: Límite GM — espera ${mins}min para otro Kick."
-                soundManager.playHit()
-                return
-            }
-            governancePrefs?.setLastGmKickMs(actor.username, System.currentTimeMillis())
-        }
-        if (action == "BAN" && actorTier != com.example.data.StaffTier.OWNER && reason.trim().length < 10) {
+        if (action == "BAN" && actorTier < com.example.data.StaffTier.CO_OWNER && reason.trim().length < 10) {
             _statusIsError.value = true
-            _statusMsg.value = "Error: Ban permanente requiere motivo de mínimo 10 caracteres."
+            _statusMsg.value = "Error: Ban requiere motivo de mínimo 10 caracteres."
             soundManager.playHit()
             return
         }
-        if (action == "UNBAN" && actorTier == com.example.data.StaffTier.STAFF) {
-            val existingRaw = targetCloud?.banReason ?: targetAcc?.banReason.orEmpty()
-            val rec = com.example.data.SanctionRecord.decode(existingRaw, "BAN")
-            if (rec?.actorRole?.equals("OWNER", ignoreCase = true) == true) {
-                _statusIsError.value = true
-                _statusMsg.value = "Error: Staff no puede desbanear un ban aplicado por Owner."
-                soundManager.playHit()
-                return
-            }
-        }
         if (action == "EVENT_REWARD") {
             val hasApproved = _gmEvents.value.any { it.status == "APROBADO" || it.status == "ACTIVO" }
-            if (!hasApproved && actorTier == com.example.data.StaffTier.GM) {
+            if (!hasApproved && actorTier < com.example.data.StaffTier.ADMIN) {
                 _statusIsError.value = true
-                _statusMsg.value = "Error: El evento debe estar aprobado por Staff/Owner."
+                _statusMsg.value = "Error: El evento debe estar aprobado por Admin/Owner."
                 soundManager.playHit()
                 return
             }
             if (amount <= 0 || amount > 500) {
                 _statusIsError.value = true
-                _statusMsg.value = "Error: Premio de evento GM debe ser entre 1 y 500 coins."
+                _statusMsg.value = "Error: Premio de evento debe ser entre 1 y 500 coins."
                 soundManager.playHit()
                 return
             }
         }
 
-        // Utility/non-destructive actions (Spectate, TP, Freeze, Spawn, Revive, Clear warn)
-        if (action in setOf("SPAWN", "SPECTATE", "TP", "FREEZE", "REVIVE", "CLEAR_SELF_WARN", "CLEAR_WARN")) {
+        // Utility/non-destructive actions (Spectate, TP, Freeze, Spawn, Revive, God Mode, Clear warn)
+        if (action in setOf("SPAWN", "SPECTATE", "TP", "FREEZE", "REVIVE", "GOD_MODE", "CLEAR_SELF_WARN", "CLEAR_WARN")) {
+            if (action == "GOD_MODE") {
+                val curCfg = _staffConfig.value
+                _staffConfig.value = curCfg.copy(godMode = !curCfg.godMode)
+                recordModLog(actorName, actorRoleLabel, action, targetName, if (_staffConfig.value.godMode) "Modo Dios ACTIVADO" else "Modo Dios DESACTIVADO", durationLabel)
+                _statusIsError.value = false
+                _statusMsg.value = if (_staffConfig.value.godMode) "Modo Dios ACTIVADO" else "Modo Dios DESACTIVADO"
+                soundManager.playLevelUp()
+                return
+            }
             recordModLog(actorName, actorRoleLabel, action, targetName, reason.ifBlank { "Acción moderación" }, durationLabel)
             _statusIsError.value = false
             _statusMsg.value = "Acción completada: $action → $targetName"
@@ -1308,12 +1381,15 @@ class SharkViewModel(
             expiresAtMs = expiresAt
         ).encode()
 
+        val isSanctionAction = action in setOf("WARN", "MUTE", "KICK", "SUSPEND", "BAN")
+        val payloadReason = if (isSanctionAction) encoded else cleanReason
+
         viewModelScope.launch {
             if (action == "EVENT_REWARD") {
                 val res = repository.staffAction(actorName, targetId, "GIVE_MONEY", amount, "Premio evento aprobado")
                 applyResult(res, playSuccessSfx = true)
-            } else if (!cloudUid.isNullOrBlank() && cloudRepository != null && actorTier == com.example.data.StaffTier.OWNER) {
-                val res = cloudRepository.creatorUpdateCloudPlayer(cloudUid, if (action == "WARN") "MUTE" else action, amount, encoded)
+            } else if (!cloudUid.isNullOrBlank() && cloudRepository != null && actorTier >= com.example.data.StaffTier.CO_OWNER) {
+                val res = cloudRepository.creatorUpdateCloudPlayer(cloudUid, if (action == "WARN") "MUTE" else action, amount, payloadReason)
                 res.onSuccess {
                     _statusIsError.value = false
                     _statusMsg.value = "Acción completada: $action → $targetName"
@@ -1325,7 +1401,7 @@ class SharkViewModel(
                 }
             } else {
                 val localAction = if (action == "WARN") "MUTE" else action
-                val res = repository.staffAction(actorName, targetId, localAction, amount, encoded)
+                val res = repository.staffAction(actorName, targetId, localAction, amount, payloadReason)
                 applyResult(res, playSuccessSfx = false)
             }
             recordModLog(actorName, actorRoleLabel, action, targetName, cleanReason, durationLabel)
@@ -1342,7 +1418,7 @@ class SharkViewModel(
             rewardCoins = coins,
             maxWinners = winners,
             createdBy = actor.displayName.ifBlank { actor.username },
-            status = if (com.example.data.isOwnerRole(actor.role) || com.example.data.isStaffOnlyRole(actor.role)) "APROBADO" else "PENDIENTE",
+            status = if (com.example.data.canCreateEvents(actor.role)) "APROBADO" else "PENDIENTE",
             createdAt = System.currentTimeMillis()
         )
         val updated = listOf(ev) + _gmEvents.value
@@ -1356,9 +1432,9 @@ class SharkViewModel(
 
     fun approveOrRejectEvent(eventId: String, approve: Boolean) {
         val actor = currentAccount.value ?: return
-        if (!com.example.data.isOwnerRole(actor.role) && !com.example.data.isStaffOnlyRole(actor.role)) {
+        if (!com.example.data.isAdminOrHigher(actor.role)) {
             _statusIsError.value = true
-            _statusMsg.value = "Error: Solo Staff u Owner pueden aprobar eventos GM."
+            _statusMsg.value = "Error: Solo Admin, Co-Owner u Owner pueden aprobar eventos."
             soundManager.playHit()
             return
         }

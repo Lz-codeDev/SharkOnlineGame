@@ -176,8 +176,8 @@ fun MainMenuScreen(
     val xpProgress = (account.xp.toFloat() / xpNeeded).coerceIn(0f, 1f)
     val isStaff = com.example.ui.components.isPrivilegedRole(account.role)
     val isCreator = com.example.data.isOwnerRole(account.role)
-    val isStaffOnly = com.example.data.isStaffOnlyRole(account.role)
-    val isGmOnly = com.example.data.isGmOnlyRole(account.role)
+    val isStaffOnly = com.example.data.isStaffOrHigher(account.role) && !isCreator
+    val isGmOnly = com.example.data.isGmOrHigher(account.role) && !isCreator
 
     val notifPermissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         contract = androidx.activity.result.contract.ActivityResultContracts.RequestPermission()

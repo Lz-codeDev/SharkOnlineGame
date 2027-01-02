@@ -990,8 +990,12 @@ class SharkRepository(private val db: SharkDatabase) {
     ) {
         val acc = accountDao.findById(accountId) ?: return
         val boosterMap = GameCatalog.parseBoosters(acc.activeBoostersCsv).toMutableMap()
-        val coinMult = if (boosterMap["double_coins"] != null && consumedBoosters.contains("double_coins")) 2 else 1
-        val xpMult = if (boosterMap["double_xp"] != null && consumedBoosters.contains("double_xp")) 2 else 1
+        val roleCoinMult = coinMultiplierForRole(acc.role)
+        val roleXpMult = xpMultiplierForRole(acc.role)
+        val boosterCoinMult = if (boosterMap["double_coins"] != null && consumedBoosters.contains("double_coins")) 2f else 1f
+        val boosterXpMult = if (boosterMap["double_xp"] != null && consumedBoosters.contains("double_xp")) 2f else 1f
+        val coinMult = boosterCoinMult * roleCoinMult
+        val xpMult = boosterXpMult * roleXpMult
         val mut = com.example.game.OceanEvolutionCatalog.mutationById(acc.selectedMutationId)
         val mutCoinBonus = if (mut.coinBonusPct > 0) (coinsEarned * mut.coinBonusPct) / 100 else 0
         val mutXpBonus = if (mut.xpBonusPct > 0) (xpEarned * mut.xpBonusPct) / 100 else 0
@@ -1004,11 +1008,13 @@ class SharkRepository(private val db: SharkDatabase) {
         val discCoins = newlyUnlocked.sumOf { com.example.game.OceanEvolutionCatalog.discoveryById(it)?.rewardCoins ?: 0 }
         val discGems = newlyUnlocked.sumOf { com.example.game.OceanEvolutionCatalog.discoveryById(it)?.rewardGems ?: 0 }
 
-        val (newLevel, newXp) = applyXp(acc.level, acc.xp, xpEarned * xpMult + mutXpBonus)
+        val finalXp = (xpEarned * xpMult).toInt() + mutXpBonus
+        val finalCoins = (coinsEarned * coinMult).toInt() + mutCoinBonus
+        val (newLevel, newXp) = applyXp(acc.level, acc.xp, finalXp)
         val levelBonus = if (newLevel > acc.level) (newLevel - acc.level) * 25 else 0
         accountDao.update(
             acc.copy(
-                coins = acc.coins + coinsEarned * coinMult + mutCoinBonus + levelBonus + discCoins,
+                coins = acc.coins + finalCoins + levelBonus + discCoins,
                 gems = acc.gems + gemsEarned + discGems,
                 level = newLevel,
                 xp = newXp,
@@ -1174,6 +1180,33 @@ class SharkRepository(private val db: SharkDatabase) {
 
     suspend fun deletePromoCode(code: String) = promoDao.delete(code)
 
+    private fun mergeCsv(existing: String, addId: String): String {
+        val set = existing.split(",").map { it.trim() }.filter { it.isNotBlank() }.toMutableSet()
+        if (addId.isNotBlank()) set.add(addId.trim())
+        return set.joinToString(",")
+    }
+
+    private fun applyRolePerks(target: AccountEntity, normalizedRole: String): AccountEntity {
+        val spec = roleSpecOf(normalizedRole)
+        var out = target.copy(role = spec.code, customTag = spec.tagText)
+        when (spec.code) {
+            "VIP" -> {
+                out = out.copy(
+                    unlockedSkinsCsv = mergeCsv(out.unlockedSkinsCsv, "neon_ocean"),
+                    unlockedTrailsCsv = mergeCsv(out.unlockedTrailsCsv, "gold_trail")
+                )
+            }
+            "VIP_PLUS" -> {
+                out = out.copy(
+                    unlockedSharksCsv = mergeCsv(out.unlockedSharksCsv, "prism_colossus_op"),
+                    unlockedSkinsCsv = mergeCsv(out.unlockedSkinsCsv, "obsidian"),
+                    unlockedTrailsCsv = mergeCsv(out.unlockedTrailsCsv, "galaxy_trail")
+                )
+            }
+        }
+        return out
+    }
+
     suspend fun staffAction(
         actorName: String,
         targetId: Int,
@@ -1182,13 +1215,27 @@ class SharkRepository(private val db: SharkDatabase) {
         reason: String
     ): ActionResult {
         val target = accountDao.findById(targetId) ?: return ActionResult.Error("Jugador no encontrado.")
+        val targetIsStrictOwner = isStrictOwnerRole(target.role)
         val updated = when (action) {
-            "GIVE_ADMIN" -> if (target.role == "CREADOR") target else target.copy(role = "STAFF", customTag = "STAFF")
-            "GIVE_GM" -> if (target.role == "CREADOR") target else target.copy(role = "GM", customTag = "GM")
-            "GIVE_MOD" -> if (target.role == "CREADOR") target else target.copy(role = "MOD", customTag = "MOD")
-            "GIVE_VIP" -> if (target.role == "CREADOR") target else target.copy(role = "VIP", customTag = "VIP")
-            "REMOVE_ADMIN", "REMOVE_STAFF", "REMOVE_GM", "REMOVE_VIP" ->
-                if (target.role == "CREADOR") return ActionResult.Error("No puedes quitar el rango al Creador.")
+            "SET_ROLE" -> {
+                val nextRole = normalizeRoleCode(reason)
+                if (targetIsStrictOwner && nextRole != "OWNER") {
+                    return ActionResult.Error("No puedes quitar el rango al OWNER.")
+                }
+                applyRolePerks(target, nextRole)
+            }
+            "GIVE_OWNER" -> applyRolePerks(target, "OWNER")
+            "GIVE_CO_OWNER" -> if (targetIsStrictOwner) target else applyRolePerks(target, "CO_OWNER")
+            "GIVE_ADMIN" -> if (targetIsStrictOwner) target else applyRolePerks(target, "ADMIN")
+            "GIVE_HEAD_GM" -> if (targetIsStrictOwner) target else applyRolePerks(target, "HEAD_GM")
+            "GIVE_GM" -> if (targetIsStrictOwner) target else applyRolePerks(target, "GM")
+            "GIVE_SENIOR_STAFF" -> if (targetIsStrictOwner) target else applyRolePerks(target, "SENIOR_STAFF")
+            "GIVE_STAFF", "GIVE_MOD" -> if (targetIsStrictOwner) target else applyRolePerks(target, "STAFF")
+            "GIVE_HELPER" -> if (targetIsStrictOwner) target else applyRolePerks(target, "HELPER")
+            "GIVE_VIP_PLUS" -> if (targetIsStrictOwner) target else applyRolePerks(target, "VIP_PLUS")
+            "GIVE_VIP" -> if (targetIsStrictOwner) target else applyRolePerks(target, "VIP")
+            "REMOVE_ROLE", "REMOVE_ADMIN", "REMOVE_STAFF", "REMOVE_GM", "REMOVE_VIP", "REMOVE_VIP_PLUS", "REMOVE_HELPER" ->
+                if (targetIsStrictOwner) return ActionResult.Error("No puedes quitar el rango al OWNER.")
                 else target.copy(role = "JUGADOR", customTag = "Jugador")
             "SET_TAG" -> {
                 val tag = reason.trim().removePrefix("@").take(16)
@@ -1199,6 +1246,22 @@ class SharkRepository(private val db: SharkDatabase) {
             "TAKE_MONEY" -> target.copy(coins = (target.coins - amount.coerceAtLeast(0)).coerceAtLeast(0))
             "GIVE_GEMS" -> target.copy(gems = target.gems + amount.coerceAtLeast(0))
             "TAKE_GEMS" -> target.copy(gems = (target.gems - amount.coerceAtLeast(0)).coerceAtLeast(0))
+            "GIVE_XP" -> {
+                val (newLv, newXp) = applyXp(target.level, target.xp, amount.coerceAtLeast(100))
+                target.copy(level = newLv, xp = newXp)
+            }
+            "GIVE_SHARK" -> {
+                val sharkId = reason.trim().ifBlank { "leviathan_crystal" }
+                target.copy(unlockedSharksCsv = mergeCsv(target.unlockedSharksCsv, sharkId))
+            }
+            "GIVE_SKIN" -> {
+                val skinId = reason.trim().ifBlank { "obsidian" }
+                target.copy(unlockedSkinsCsv = mergeCsv(target.unlockedSkinsCsv, skinId))
+            }
+            "GIVE_TRAIL" -> {
+                val trailId = reason.trim().ifBlank { "galaxy_trail" }
+                target.copy(unlockedTrailsCsv = mergeCsv(target.unlockedTrailsCsv, trailId))
+            }
             "GIVE_LEVEL" -> target.copy(level = (target.level + amount.coerceAtLeast(1)).coerceAtMost(500))
             "TAKE_LEVEL" -> target.copy(level = (target.level - amount.coerceAtLeast(1)).coerceAtLeast(1))
             "KICK" -> target.copy(isKicked = true, status = "OFFLINE")

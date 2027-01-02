@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -138,6 +139,8 @@ fun CreatorPanelScreen(
     onRefundPurchase: (String) -> Unit = {},
     onApproveOrRejectEvent: (String, Boolean) -> Unit = { _, _ -> },
     onClearModHistory: () -> Unit = {},
+    coOwnerCurrencyAllowed: Boolean = false,
+    onToggleCoOwnerCurrency: (Boolean) -> Unit = {},
     onBack: () -> Unit
 ) {
     BackHandler { onBack() }
@@ -367,6 +370,7 @@ fun CreatorPanelScreen(
         val navItems = remember(pendingReportsCount, lang) {
             listOf(
                 CreatorNavItem("PLAYERS", if (lang == "EN") "PLAYERS" else "JUGADORES", Icons.Rounded.Group, SharkCyan),
+                CreatorNavItem("ROLES", "ROLES", Icons.Rounded.VerifiedUser, Color(0xFFFFD54F)),
                 CreatorNavItem("REWARDS", if (lang == "EN") "REWARDS" else "PREMIOS", Icons.Rounded.CardGiftcard, Color(0xFFB388FF)),
                 CreatorNavItem("EVENTS", if (lang == "EN") "EVENTS" else "EVENTOS", Icons.Rounded.EmojiEvents, SharkGold),
                 CreatorNavItem("STATS", "STATS", Icons.Rounded.BarChart, Color(0xFF00E5FF)),
@@ -580,6 +584,17 @@ fun CreatorPanelScreen(
                                 rewardTargetKey = entry.key
                                 activeTab = "REWARDS"
                             },
+                            onFeedback = { msg, isErr -> localActionFeedback = msg to isErr }
+                        )
+                    }
+                    "ROLES" -> {
+                        CreatorRolesTab(
+                            players = unifiedPlayers,
+                            actorRole = currentAccount.role,
+                            coOwnerCurrencyAllowed = coOwnerCurrencyAllowed,
+                            initialSelectedKey = rewardTargetKey,
+                            onToggleCoOwnerCurrency = onToggleCoOwnerCurrency,
+                            onExecuteAction = executeAction,
                             onFeedback = { msg, isErr -> localActionFeedback = msg to isErr }
                         )
                     }

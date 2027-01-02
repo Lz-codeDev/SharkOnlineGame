@@ -135,6 +135,7 @@ private fun SharkOnlineApp(vm: SharkViewModel) {
     val staffTheme by vm.staffTheme.collectAsStateWithLifecycle()
     val gmTheme by vm.gmTheme.collectAsStateWithLifecycle()
     val gemPromoEndsAtMs by vm.gemPromoEndsAtMs.collectAsStateWithLifecycle()
+    val coOwnerCurrencyAllowed by vm.coOwnerCurrencyAllowed.collectAsStateWithLifecycle()
     val purchases by vm.purchases.collectAsStateWithLifecycle()
     val gmEvents by vm.gmEvents.collectAsStateWithLifecycle()
     val modHistory by vm.modHistory.collectAsStateWithLifecycle()
@@ -539,6 +540,8 @@ private fun SharkOnlineApp(vm: SharkViewModel) {
                 onRefundPurchase = vm::refundPurchase,
                 onApproveOrRejectEvent = vm::approveOrRejectEvent,
                 onClearModHistory = vm::clearModHistory,
+                coOwnerCurrencyAllowed = coOwnerCurrencyAllowed,
+                onToggleCoOwnerCurrency = vm::setCoOwnerCurrencyAllowed,
                 onBack = { vm.navigate(AppScreen.MENU) }
             )
             AppScreen.GM_PANEL -> com.example.ui.screens.GmPanelScreen(

@@ -45,50 +45,85 @@ data class RoleTagStyle(
 )
 
 fun isPrivilegedRole(role: String): Boolean {
-    return role.uppercase() in setOf("CREADOR", "GM", "STAFF", "MOD")
+    return com.example.data.staffTierOf(role).level >= com.example.data.StaffTier.HELPER.level
 }
 
 fun roleTagStyle(role: String, customTag: String = ""): RoleTagStyle {
     val cleanTag = customTag.trim().removePrefix("@")
-    val upperRole = role.trim().uppercase()
+    val code = com.example.data.normalizeRoleCode(role)
     val hasRealCustom = cleanTag.isNotBlank() &&
         !cleanTag.equals("Jugador", ignoreCase = true) &&
         !cleanTag.equals("Player", ignoreCase = true)
-    return when (upperRole) {
-        "CREADOR" -> RoleTagStyle(
-            label = if (hasRealCustom) cleanTag else "Creador",
-            primary = Color(0xFFFFD700),
-            secondary = Color(0xFFFF6D00),
-            highlight = Color(0xFFFFFFD6),
-            darkBg = Color(0xEE3A1D00)
+    return when (code) {
+        "OWNER" -> RoleTagStyle(
+            label = if (hasRealCustom) cleanTag else "OWNER",
+            primary = Color(0xFFFFD54F), // Rojo dorado
+            secondary = Color(0xFFE53935),
+            highlight = Color(0xFFFFF8E1),
+            darkBg = Color(0xEE3B0B0B)
+        )
+        "CO_OWNER" -> RoleTagStyle(
+            label = if (hasRealCustom) cleanTag else "CO-OWNER",
+            primary = Color(0xFFFFCA28), // Rojo dorado
+            secondary = Color(0xFFC62828),
+            highlight = Color(0xFFFFF3CD),
+            darkBg = Color(0xEE350C0C)
+        )
+        "ADMIN" -> RoleTagStyle(
+            label = if (hasRealCustom) cleanTag else "ADMIN",
+            primary = Color(0xFFFF3B30), // Rojo
+            secondary = Color(0xFFB71C1C),
+            highlight = Color(0xFFFFD6D6),
+            darkBg = Color(0xEE3A080D)
+        )
+        "HEAD_GM" -> RoleTagStyle(
+            label = if (hasRealCustom) cleanTag else "HEAD GM",
+            primary = Color(0xFFFFAB40), // Naranja
+            secondary = Color(0xFFE65100),
+            highlight = Color(0xFFFFE9CC),
+            darkBg = Color(0xEE3B1B00)
         )
         "GM" -> RoleTagStyle(
             label = if (hasRealCustom) cleanTag else "GM",
-            primary = Color(0xFF00FFB7),
-            secondary = Color(0xFF00897B),
-            highlight = Color(0xFFD6FFF4),
-            darkBg = Color(0xEE002F27)
+            primary = Color(0xFFFF9100), // Naranja
+            secondary = Color(0xFFEF6C00),
+            highlight = Color(0xFFFFE0B2),
+            darkBg = Color(0xEE361700)
+        )
+        "SENIOR_STAFF" -> RoleTagStyle(
+            label = if (hasRealCustom) cleanTag else "SR.STAFF",
+            primary = Color(0xFF40C4FF), // Azul
+            secondary = Color(0xFF0D47A1),
+            highlight = Color(0xFFE1F5FE),
+            darkBg = Color(0xEE042040)
         )
         "STAFF" -> RoleTagStyle(
             label = if (hasRealCustom) cleanTag else "STAFF",
-            primary = Color(0xFFFF4081),
-            secondary = Color(0xFFD50000),
-            highlight = Color(0xFFFFD6E7),
-            darkBg = Color(0xEE380416)
-        )
-        "MOD" -> RoleTagStyle(
-            label = if (hasRealCustom) cleanTag else "MOD",
-            primary = Color(0xFF40C4FF),
+            primary = Color(0xFF448AFF), // Azul
             secondary = Color(0xFF1565C0),
-            highlight = Color(0xFFE0F7FA),
-            darkBg = Color(0xEE042240)
+            highlight = Color(0xFFE3F2FD),
+            darkBg = Color(0xEE061E3D)
+        )
+        "HELPER" -> RoleTagStyle(
+            label = if (hasRealCustom) cleanTag else "HELPER",
+            primary = Color(0xFF00E676), // Verde
+            secondary = Color(0xFF1B5E20),
+            highlight = Color(0xFFD9FFE8),
+            darkBg = Color(0xEE052E18)
+        )
+        "VIP_PLUS" -> RoleTagStyle(
+            label = if (hasRealCustom) cleanTag else "VIP+",
+            primary = Color(0xFFE040FB), // Morado
+            secondary = Color(0xFFFFD54F),
+            highlight = Color(0xFFFFE6FF),
+            darkBg = Color(0xEE2B073A)
         )
         "VIP" -> RoleTagStyle(
             label = if (hasRealCustom) cleanTag else "VIP",
-            primary = Color(0xFFE040FB),
-            secondary = Color(0xFFFFAB00),
-            highlight = Color(0xFFFFE6FF),
-            darkBg = Color(0xEE2D083D)
+            primary = Color(0xFFCE93D8), // Morado
+            secondary = Color(0xFF7B1FA2),
+            highlight = Color(0xFFF3E5F5),
+            darkBg = Color(0xEE260A33)
         )
         else -> RoleTagStyle(
             label = cleanTag.ifBlank { "Jugador" },
@@ -112,20 +147,21 @@ fun AnimatedRoleTagBadge(
     compact: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val upperRole = role.trim().uppercase()
-    val style = roleTagStyle(upperRole, customTag)
-    val isSpecial = upperRole in setOf("CREADOR", "GM", "STAFF", "MOD", "VIP")
-    val isCreator = upperRole == "CREADOR"
-    val infinite = rememberInfiniteTransition(label = "tag_shimmer_$upperRole")
+    val code = com.example.data.normalizeRoleCode(role)
+    val style = roleTagStyle(code, customTag)
+    val isSpecial = code != "JUGADOR"
+    val isCreator = code == "OWNER" || code == "CO_OWNER"
+    val infinite = rememberInfiniteTransition(label = "tag_shimmer_$code")
     val shift by infinite.animateFloat(
         initialValue = -70f,
         targetValue = 210f,
         animationSpec = infiniteRepeatable(
             animation = tween(
-                durationMillis = when (upperRole) {
-                    "CREADOR" -> 1250
-                    "STAFF", "GM" -> 1500
-                    "VIP", "MOD" -> 1700
+                durationMillis = when (code) {
+                    "OWNER", "CO_OWNER" -> 1250
+                    "ADMIN", "HEAD_GM", "GM" -> 1450
+                    "SENIOR_STAFF", "STAFF", "HELPER" -> 1650
+                    "VIP_PLUS", "VIP" -> 1700
                     else -> 2600
                 },
                 easing = LinearEasing
@@ -166,12 +202,13 @@ fun AnimatedRoleTagBadge(
             style.secondary.copy(alpha = pulse)
         )
     )
-    val icon = when (upperRole) {
-        "CREADOR" -> Icons.Rounded.AutoAwesome
-        "GM" -> Icons.Rounded.AutoAwesome
-        "STAFF" -> Icons.Rounded.Security
-        "MOD" -> Icons.Rounded.Shield
-        "VIP" -> Icons.Rounded.Verified
+    val icon = when (code) {
+        "OWNER", "CO_OWNER" -> Icons.Rounded.AutoAwesome
+        "ADMIN" -> Icons.Rounded.Security
+        "HEAD_GM", "GM" -> Icons.Rounded.AutoAwesome
+        "SENIOR_STAFF", "STAFF" -> Icons.Rounded.Shield
+        "HELPER" -> Icons.Rounded.Verified
+        "VIP_PLUS", "VIP" -> Icons.Rounded.Verified
         else -> Icons.Rounded.Person
     }
     val iconSize = if (compact) 11.5.dp else 13.5.dp

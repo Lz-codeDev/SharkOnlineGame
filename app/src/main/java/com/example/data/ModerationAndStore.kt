@@ -10,33 +10,226 @@ import java.util.Locale
 import java.util.UUID
 
 // ═══════════════════════════════════════════════════════════════════════════
-//  ROLE HIERARCHY: OWNER (CREADOR) > STAFF > GM > JUGADOR
+//  ROLE HIERARCHY (10 RANGOS CON COLORES Y PODERES):
+//  OWNER > CO_OWNER > ADMIN > HEAD_GM > GM > SENIOR_STAFF > STAFF > HELPER > VIP_PLUS > VIP > JUGADOR
 // ═══════════════════════════════════════════════════════════════════════════
 
 enum class StaffTier(val level: Int, val label: String) {
     JUGADOR(0, "JUGADOR"),
-    GM(1, "GM"),
-    STAFF(2, "STAFF"),
-    OWNER(3, "OWNER")
+    VIP(1, "VIP"),
+    VIP_PLUS(2, "VIP+"),
+    HELPER(3, "HELPER"),
+    STAFF(4, "STAFF"),
+    SENIOR_STAFF(5, "SENIOR STAFF"),
+    GM(6, "GM"),
+    HEAD_GM(7, "HEAD GM"),
+    ADMIN(8, "ADMIN"),
+    CO_OWNER(9, "CO-OWNER"),
+    OWNER(10, "OWNER")
 }
 
-fun staffTierOf(role: String): StaffTier = when (role.trim().uppercase()) {
-    "CREADOR", "OWNER" -> StaffTier.OWNER
-    "STAFF", "MOD", "ADMIN" -> StaffTier.STAFF
-    "GM" -> StaffTier.GM
-    else -> StaffTier.JUGADOR
+data class GameRoleSpec(
+    val code: String,
+    val label: String,
+    val tagText: String,
+    val tier: StaffTier,
+    val primaryHex: Long,
+    val secondaryHex: Long,
+    val shortSummary: String,
+    val restrictionsNote: String = ""
+) {
+    val primaryColor: Color get() = Color(primaryHex)
+    val secondaryColor: Color get() = Color(secondaryHex)
 }
 
-fun isOwnerRole(role: String): Boolean = staffTierOf(role) == StaffTier.OWNER
-fun isStaffOnlyRole(role: String): Boolean = staffTierOf(role) == StaffTier.STAFF
-fun isGmOnlyRole(role: String): Boolean = staffTierOf(role) == StaffTier.GM
+val GAME_ROLES: List<GameRoleSpec> = listOf(
+    GameRoleSpec(
+        code = "OWNER",
+        label = "OWNER",
+        tagText = "OWNER",
+        tier = StaffTier.OWNER,
+        primaryHex = 0xFFFFD54FL, // Rojo dorado
+        secondaryHex = 0xFFE53935L,
+        shortSummary = "Control total: oro, gemas, XP, tiburones, skins, estelas, ban/unban, eventos, reiniciar servidor, cambiar mapa y roles."
+    ),
+    GameRoleSpec(
+        code = "CO_OWNER",
+        label = "CO-OWNER",
+        tagText = "CO-OWNER",
+        tier = StaffTier.CO_OWNER,
+        primaryHex = 0xFFFFCA28L, // Rojo dorado
+        secondaryHex = 0xFFC62828L,
+        shortSummary = "Casi todo excepto quitar al Owner y cerrar el juego. Oro y gemas solo con permiso del Owner.",
+        restrictionsNote = "Oro/gemas requieren permiso del Owner"
+    ),
+    GameRoleSpec(
+        code = "ADMIN",
+        label = "ADMIN",
+        tagText = "ADMIN",
+        tier = StaffTier.ADMIN,
+        primaryHex = 0xFFFF3B30L, // Rojo
+        secondaryHex = 0xFFB71C1CL,
+        shortSummary = "Banear, desbanear, silenciar, expulsar, eventos, ver logs y reiniciar servidor.",
+        restrictionsNote = "NO puede dar oro ni gemas"
+    ),
+    GameRoleSpec(
+        code = "HEAD_GM",
+        label = "HEAD GM",
+        tagText = "HEAD GM",
+        tier = StaffTier.HEAD_GM,
+        primaryHex = 0xFFFFAB40L, // Naranja
+        secondaryHex = 0xFFE65100L,
+        shortSummary = "Jefe de staff: ban, kick, mute, eventos, dar XP, tiburones, skins, TP y modo dios.",
+        restrictionsNote = "NO puede dar oro ni gemas"
+    ),
+    GameRoleSpec(
+        code = "GM",
+        label = "GM",
+        tagText = "GM",
+        tier = StaffTier.GM,
+        primaryHex = 0xFFFF9100L, // Naranja
+        secondaryHex = 0xFFEF6C00L,
+        shortSummary = "Ban, kick, mute, eventos, dar XP, tiburones, skins, estelas, TP y ver reportes.",
+        restrictionsNote = "PROHIBIDO dar oro y gemas"
+    ),
+    GameRoleSpec(
+        code = "SENIOR_STAFF",
+        label = "SENIOR STAFF",
+        tagText = "SR.STAFF",
+        tier = StaffTier.SENIOR_STAFF,
+        primaryHex = 0xFF40C4FFL, // Azul
+        secondaryHex = 0xFF0D47A1L,
+        shortSummary = "Silenciar 1 hora, expulsar, ver reportes, advertir y ver pruebas.",
+        restrictionsNote = "Sin ban, oro, gemas ni ítems"
+    ),
+    GameRoleSpec(
+        code = "STAFF",
+        label = "STAFF / MOD",
+        tagText = "STAFF",
+        tier = StaffTier.STAFF,
+        primaryHex = 0xFF448AFFL, // Azul
+        secondaryHex = 0xFF1565C0L,
+        shortSummary = "Silenciar 30 min, expulsar, ver reportes y advertir.",
+        restrictionsNote = "Máx mute 30 min"
+    ),
+    GameRoleSpec(
+        code = "HELPER",
+        label = "HELPER",
+        tagText = "HELPER",
+        tier = StaffTier.HELPER,
+        primaryHex = 0xFF00E676L, // Verde
+        secondaryHex = 0xFF1B5E20L,
+        shortSummary = "Ver reportes, ayudar en chat y pasar reportes a Staff.",
+        restrictionsNote = "NO puede banear, silenciar ni expulsar"
+    ),
+    GameRoleSpec(
+        code = "VIP_PLUS",
+        label = "VIP+",
+        tagText = "VIP+",
+        tier = StaffTier.VIP_PLUS,
+        primaryHex = 0xFFE040FBL, // Morado
+        secondaryHex = 0xFFFFD54FL,
+        shortSummary = "XP ×3, Oro ×2, tiburón/skin/estela exclusiva, nombre de color y sala VIP."
+    ),
+    GameRoleSpec(
+        code = "VIP",
+        label = "VIP",
+        tagText = "VIP",
+        tier = StaffTier.VIP,
+        primaryHex = 0xFFCE93D8L, // Morado
+        secondaryHex = 0xFF7B1FA2L,
+        shortSummary = "XP ×2, Oro ×1.5, skin y estela exclusiva, y sala VIP."
+    )
+)
 
-fun roleDisplayLabel(role: String): String = when (staffTierOf(role)) {
-    StaffTier.OWNER -> "OWNER"
-    StaffTier.STAFF -> "STAFF"
-    StaffTier.GM -> "GM"
-    StaffTier.JUGADOR -> if (role.equals("VIP", ignoreCase = true)) "VIP" else "JUGADOR"
+fun normalizeRoleCode(role: String): String = when (role.trim().uppercase()) {
+    "CREADOR", "OWNER" -> "OWNER"
+    "CO_OWNER", "CO-OWNER", "COOWNER" -> "CO_OWNER"
+    "ADMIN", "ADMINISTRADOR" -> "ADMIN"
+    "HEAD_GM", "HEAD GM", "HEADGM" -> "HEAD_GM"
+    "GM" -> "GM"
+    "SENIOR_STAFF", "SENIOR STAFF", "SR_STAFF", "SR.STAFF" -> "SENIOR_STAFF"
+    "STAFF", "MOD" -> "STAFF"
+    "HELPER", "AYUDANTE" -> "HELPER"
+    "VIP_PLUS", "VIP+", "VIPPLUS" -> "VIP_PLUS"
+    "VIP" -> "VIP"
+    else -> "JUGADOR"
 }
+
+fun roleSpecOf(role: String): GameRoleSpec {
+    val code = normalizeRoleCode(role)
+    return GAME_ROLES.firstOrNull { it.code == code } ?: GameRoleSpec(
+        code = "JUGADOR",
+        label = "JUGADOR",
+        tagText = "Jugador",
+        tier = StaffTier.JUGADOR,
+        primaryHex = 0xFF90CAF9L,
+        secondaryHex = 0xFF37474FL,
+        shortSummary = "Jugador estándar sin privilegios administrativos."
+    )
+}
+
+fun staffTierOf(role: String): StaffTier = roleSpecOf(role).tier
+
+fun isStrictOwnerRole(role: String): Boolean = staffTierOf(role) == StaffTier.OWNER
+fun isOwnerRole(role: String): Boolean = staffTierOf(role) >= StaffTier.CO_OWNER
+fun isStaffOnlyRole(role: String): Boolean = staffTierOf(role) in setOf(StaffTier.HELPER, StaffTier.STAFF, StaffTier.SENIOR_STAFF, StaffTier.ADMIN)
+fun isGmOnlyRole(role: String): Boolean = staffTierOf(role) in setOf(StaffTier.GM, StaffTier.HEAD_GM)
+fun isHelperRole(role: String): Boolean = staffTierOf(role) == StaffTier.HELPER
+fun isAdminOrHigher(role: String): Boolean = staffTierOf(role) >= StaffTier.ADMIN
+fun isGmOrHigher(role: String): Boolean = staffTierOf(role) >= StaffTier.GM
+fun isStaffOrHigher(role: String): Boolean = staffTierOf(role) >= StaffTier.HELPER
+fun isVipOrHigher(role: String): Boolean = staffTierOf(role) >= StaffTier.VIP
+
+fun canGiveCurrency(role: String, coOwnerAllowed: Boolean): Boolean = when (staffTierOf(role)) {
+    StaffTier.OWNER -> true
+    StaffTier.CO_OWNER -> coOwnerAllowed
+    else -> false
+}
+
+fun canGiveXpOrItems(role: String): Boolean = staffTierOf(role) in setOf(
+    StaffTier.OWNER, StaffTier.CO_OWNER, StaffTier.HEAD_GM, StaffTier.GM
+)
+
+fun canBanPlayers(role: String): Boolean = staffTierOf(role) in setOf(
+    StaffTier.OWNER, StaffTier.CO_OWNER, StaffTier.ADMIN, StaffTier.HEAD_GM, StaffTier.GM
+)
+
+fun canUnbanPlayers(role: String): Boolean = staffTierOf(role) in setOf(
+    StaffTier.OWNER, StaffTier.CO_OWNER, StaffTier.ADMIN
+)
+
+fun canMutePlayers(role: String): Boolean = staffTierOf(role) >= StaffTier.STAFF
+fun canKickPlayers(role: String): Boolean = staffTierOf(role) >= StaffTier.STAFF
+fun canRestartServer(role: String): Boolean = staffTierOf(role) >= StaffTier.ADMIN
+fun canChangeMap(role: String): Boolean = staffTierOf(role) >= StaffTier.CO_OWNER
+fun canUseGodMode(role: String): Boolean = staffTierOf(role) in setOf(StaffTier.OWNER, StaffTier.CO_OWNER, StaffTier.HEAD_GM)
+fun canTeleportPlayers(role: String): Boolean = staffTierOf(role) in setOf(StaffTier.OWNER, StaffTier.CO_OWNER, StaffTier.HEAD_GM, StaffTier.GM)
+fun canViewLogs(role: String): Boolean = staffTierOf(role) >= StaffTier.ADMIN
+fun canCreateEvents(role: String): Boolean = staffTierOf(role) >= StaffTier.GM
+fun canManageRoles(role: String): Boolean = staffTierOf(role) >= StaffTier.CO_OWNER
+
+fun maxMuteDurationForRole(role: String): String = when (staffTierOf(role)) {
+    StaffTier.STAFF -> "30min"
+    StaffTier.SENIOR_STAFF -> "1h"
+    StaffTier.HELPER -> "NONE"
+    else -> "24h"
+}
+
+fun xpMultiplierForRole(role: String): Float = when (staffTierOf(role)) {
+    StaffTier.VIP_PLUS -> 3.0f
+    StaffTier.VIP -> 2.0f
+    else -> 1.0f
+}
+
+fun coinMultiplierForRole(role: String): Float = when (staffTierOf(role)) {
+    StaffTier.VIP_PLUS -> 2.0f
+    StaffTier.VIP -> 1.5f
+    else -> 1.0f
+}
+
+fun roleDisplayLabel(role: String): String = roleSpecOf(role).label
+
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  STRUCTURED SANCTION RECORD (encoded cleanly inside banReason <= 200 chars)
@@ -367,6 +560,11 @@ class GovernancePrefs(context: Context) {
         val endMs = if (enabled) System.currentTimeMillis() + 24 * 60 * 60_000L else 0L
         prefs.edit().putLong("gem_promo_24h_end_ms", endMs).apply()
         return endMs
+    }
+
+    fun isCoOwnerCurrencyAllowed(): Boolean = prefs.getBoolean("co_owner_currency_allowed", false)
+    fun setCoOwnerCurrencyAllowed(allowed: Boolean) {
+        prefs.edit().putBoolean("co_owner_currency_allowed", allowed).apply()
     }
 
     fun hasUsedFirstPurchase(accountId: Int): Boolean =

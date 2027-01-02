@@ -108,9 +108,10 @@ import com.example.data.RequirementItem
 import com.example.data.SanctionRecord
 import com.example.data.evaluateGmRequirements
 import com.example.data.evaluateStaffRequirements
-import com.example.data.isGmOnlyRole
+import com.example.data.isGmOrHigher
 import com.example.data.isOwnerRole
-import com.example.data.isStaffOnlyRole
+import com.example.data.isStaffOrHigher
+import com.example.data.canUseGodMode
 import com.example.data.roleDisplayLabel
 import com.example.data.staffTierOf
 import com.example.firebase.CloudLeaderboardEntry
@@ -581,7 +582,7 @@ fun GmPanelScreen(
     onBack: () -> Unit
 ) {
     BackHandler { onBack() }
-    val allowed = isGmOnlyRole(currentAccount.role) || isStaffOnlyRole(currentAccount.role) || isOwnerRole(currentAccount.role)
+    val allowed = isGmOrHigher(currentAccount.role)
     val players = buildModPlayerList(currentAccount, accounts, cloudUsers, cloudLeaderboard)
     var selectedKey by remember(players) {
         mutableStateOf(players.firstOrNull { staffTierOf(it.acc.role).level == 0 }?.key ?: players.firstOrNull()?.key.orEmpty())
@@ -738,7 +739,8 @@ fun GmPanelScreen(
                                 Text("Selecciona un jugador de la lista.", color = TextSecondary, fontSize = 12.sp)
                             } else {
                                 val targetTier = staffTierOf(t.role)
-                                val cannotSanctionTarget = targetTier.level >= com.example.data.StaffTier.GM.level && !isOwnerRole(currentAccount.role)
+                                val actorTier = staffTierOf(currentAccount.role)
+                                val cannotSanctionTarget = targetTier.level >= actorTier.level && actorTier != com.example.data.StaffTier.OWNER
                                 Column(
                                     modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -749,7 +751,7 @@ fun GmPanelScreen(
                                     }
                                     if (cannotSanctionTarget) {
                                         Text(
-                                            "⚠ GM no puede sancionar a GM, Staff ni Owner.",
+                                            "⚠ No puedes sancionar a un rango igual o superior.",
                                             color = SharkRuby, fontSize = 10.sp, fontWeight = FontWeight.Bold
                                         )
                                     }
@@ -800,10 +802,31 @@ fun GmPanelScreen(
                                         ModActionBtn("Ver Inventario", Icons.Rounded.Inventory2, SharkGold, Modifier.weight(1f)) {
                                             inspectTarget = t
                                         }
-                                        ModActionBtn("Quitar Mi Warn", Icons.Rounded.CheckCircle, SharkEmerald, Modifier.weight(1f)) {
-                                            onExecuteAction(currentAccount.id, null, "CLEAR_SELF_WARN", 0, "Auto-limpieza GM", "OK")
+                                        ModActionBtn("Banear", Icons.Rounded.Block, SharkRuby, Modifier.weight(1f)) {
+                                            onExecuteAction(t.id, selected?.cloudUid, "BAN", 0, reason.ifBlank { "Sanción GM" }, "PERMANENTE")
+                                        }
+                                        if (canUseGodMode(currentAccount.role)) {
+                                            ModActionBtn("Modo Dios", Icons.Rounded.Security, Color(0xFFFFAB40), Modifier.weight(1f)) {
+                                                onExecuteAction(currentAccount.id, null, "GOD_MODE", 0, "HEAD GM Modo Dios", "LIVE")
+                                            }
                                         }
                                     }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
+                                        ModActionBtn("Dar XP", Icons.Rounded.CheckCircle, Color(0xFFCE93D8), Modifier.weight(1f)) {
+                                            onExecuteAction(t.id, selected?.cloudUid, "GIVE_XP", 1500, "Premio XP GM", "XP")
+                                        }
+                                        ModActionBtn("Dar Tiburón", Icons.Rounded.Celebration, Color(0xFF64FFDA), Modifier.weight(1f)) {
+                                            onExecuteAction(t.id, selected?.cloudUid, "GIVE_SHARK", 1, "leviathan_crystal", "SHARK")
+                                        }
+                                        ModActionBtn("Dar Skin/Estela", Icons.Rounded.Palette, Color(0xFF80D8FF), Modifier.weight(1f)) {
+                                            onExecuteAction(t.id, selected?.cloudUid, "GIVE_SKIN", 1, "obsidian", "SKIN")
+                                            onExecuteAction(t.id, selected?.cloudUid, "GIVE_TRAIL", 1, "galaxy_trail", "TRAIL")
+                                        }
+                                    }
+                                    Text(
+                                        "⛔ PROHIBIDO para GM / HEAD GM dar oro o gemas.",
+                                        color = Color(0xFFFFAB91), fontSize = 8.5.sp, fontWeight = FontWeight.Bold
+                                    )
 
                                     // Event Reward (max 500 coins, approved event required)
                                     val hasApproved = gmEvents.any { it.status == "APROBADO" || it.status == "ACTIVO" }
@@ -954,7 +977,7 @@ fun StaffPanelScreen(
     onBack: () -> Unit
 ) {
     BackHandler { onBack() }
-    val allowed = isStaffOnlyRole(currentAccount.role) || isOwnerRole(currentAccount.role)
+    val allowed = isStaffOrHigher(currentAccount.role)
     val players = buildModPlayerList(currentAccount, accounts, cloudUsers, cloudLeaderboard)
     var selectedKey by remember(players) {
         mutableStateOf(players.firstOrNull { staffTierOf(it.acc.role).level <= 1 }?.key ?: players.firstOrNull()?.key.orEmpty())
@@ -994,7 +1017,7 @@ fun StaffPanelScreen(
         )
 
         if (!allowed) {
-            AccessDeniedGate("PANEL STAFF", "Exclusivo para Staff y Owner.", themeConfig.accentColor, onBack)
+            AccessDeniedGate("PANEL STAFF", "Exclusivo para Helper, Staff, Admin, GM y Owner.", themeConfig.accentColor, onBack)
             return@Box
         }
 

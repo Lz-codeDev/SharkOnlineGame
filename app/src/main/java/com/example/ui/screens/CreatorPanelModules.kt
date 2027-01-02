@@ -105,6 +105,13 @@ import com.example.ui.theme.SharkHeadingFont
 import com.example.ui.theme.SharkRuby
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import com.example.data.GAME_ROLES
+import com.example.data.GameRoleSpec
+import com.example.data.isStrictOwnerRole
+import com.example.data.normalizeRoleCode
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -517,7 +524,19 @@ internal fun CreatorRewardsTab(
                         else onExecuteAction(selected, "GIVE_GEMS", safeAmt, reasonText)
                     }
                     RewardActionTile(Modifier.weight(1f), "DAR TIBURÓN", Icons.Rounded.AutoAwesome, Color(0xFF64FFDA)) {
-                        onExecuteAction(selected, "GIVE_VIP", 1, reasonText.ifBlank { "Premio Tiburón" })
+                        onExecuteAction(selected, "GIVE_SHARK", 1, reasonText.ifBlank { "leviathan_crystal" })
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
+                    RewardActionTile(Modifier.weight(1f), "DAR XP", Icons.Rounded.AutoAwesome, Color(0xFFCE93D8)) {
+                        val xp = amountText.toIntOrNull()?.coerceIn(100, 999_999) ?: 2500
+                        onExecuteAction(selected, "GIVE_XP", xp, reasonText.ifBlank { "XP Creador" })
+                    }
+                    RewardActionTile(Modifier.weight(1f), "DAR SKIN", Icons.Rounded.VerifiedUser, Color(0xFF80D8FF)) {
+                        onExecuteAction(selected, "GIVE_SKIN", 1, reasonText.ifBlank { "obsidian" })
+                    }
+                    RewardActionTile(Modifier.weight(1f), "DAR ESTELA", Icons.Rounded.Bolt, Color(0xFFE040FB)) {
+                        onExecuteAction(selected, "GIVE_TRAIL", 1, reasonText.ifBlank { "galaxy_trail" })
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
@@ -1437,3 +1456,381 @@ internal fun CreatorCodesTab(
         }
     }
 }
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  ROLES TAB — DAR / QUITAR OWNER, CO-OWNER, ADMIN, HEAD GM, GM,
+//              SENIOR STAFF, STAFF/MOD, HELPER, VIP+, VIP
+// ═══════════════════════════════════════════════════════════════════════════
+@Composable
+internal fun CreatorRolesTab(
+    players: List<CreatorMergedPlayer>,
+    actorRole: String,
+    coOwnerCurrencyAllowed: Boolean,
+    initialSelectedKey: String = "",
+    onToggleCoOwnerCurrency: (Boolean) -> Unit,
+    onExecuteAction: (CreatorMergedPlayer, String, Int, String) -> Unit,
+    onFeedback: (String, Boolean) -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    var selectedKey by remember(initialSelectedKey, players) {
+        mutableStateOf(
+            initialSelectedKey.ifBlank { players.firstOrNull()?.key.orEmpty() }
+        )
+    }
+    val selected = players.firstOrNull { it.key == selectedKey } ?: players.firstOrNull()
+    val filtered = remember(players, query) {
+        val q = query.trim()
+        if (q.isBlank()) players else players.filter {
+            it.acc.displayName.contains(q, true) ||
+                it.acc.username.contains(q, true) ||
+                it.acc.role.contains(q, true)
+        }
+    }
+    val actorIsStrictOwner = isStrictOwnerRole(actorRole)
+
+    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        // Top Header + Co-Owner Gold/Gems Toggle + Color Legend
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(Brush.horizontalGradient(listOf(Color(0xE0260A10), Color(0xE0051F38))))
+                .border(1.3.dp, Color(0xFFFFD54F).copy(alpha = 0.65f), RoundedCornerShape(12.dp))
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "GESTIÓN DE RANGOS: DAR / QUITAR GM, STAFF Y VIP",
+                    color = Color(0xFFFFD54F),
+                    fontFamily = SharkDisplayFont,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier.horizontalScroll(rememberScrollState())
+                ) {
+                    RoleLegendChip("OWNER", Color(0xFFFFD54F), Color(0xFFE53935))
+                    RoleLegendChip("ADMIN", Color(0xFFFF3B30), Color(0xFFB71C1C))
+                    RoleLegendChip("GM", Color(0xFFFF9100), Color(0xFFEF6C00))
+                    RoleLegendChip("STAFF", Color(0xFF448AFF), Color(0xFF1565C0))
+                    RoleLegendChip("HELPER", Color(0xFF00E676), Color(0xFF1B5E20))
+                    RoleLegendChip("VIP", Color(0xFFE040FB), Color(0xFF7B1FA2))
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(Color(0xAA041524))
+                    .border(1.dp, if (coOwnerCurrencyAllowed) SharkEmerald else Color(0x55FFD54F), RoundedCornerShape(9.dp))
+                    .padding(horizontal = 8.dp, vertical = 2.dp)
+            ) {
+                Column {
+                    Text("CO-OWNER: Oro/Gemas", color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(
+                        if (coOwnerCurrencyAllowed) "AUTORIZADO" else "BLOQUEADO",
+                        color = if (coOwnerCurrencyAllowed) SharkEmerald else SharkRuby,
+                        fontSize = 7.sp, fontWeight = FontWeight.Bold
+                    )
+                }
+                Switch(
+                    checked = coOwnerCurrencyAllowed,
+                    enabled = actorIsStrictOwner,
+                    onCheckedChange = {
+                        onToggleCoOwnerCurrency(it)
+                        onFeedback(
+                            if (it) "CO-OWNER ahora puede dar oro y gemas" else "CO-OWNER ya no puede dar oro ni gemas",
+                            false
+                        )
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = SharkEmerald,
+                        checkedTrackColor = SharkEmerald.copy(alpha = 0.35f)
+                    )
+                )
+            }
+        }
+
+        // Main 2-column content
+        Row(modifier = Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Left: Player Selector List
+            Column(
+                modifier = Modifier
+                    .weight(0.8f)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xD8041A32))
+                    .border(1.2.dp, SharkCyan.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+                    .padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Text("JUGADORES (${filtered.size})", color = SharkCyan, fontFamily = SharkDisplayFont, fontSize = 10.sp)
+                CreatorInputField(query, { query = it }, "Buscar por nombre o rol...")
+                LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    items(filtered, key = { it.key }) { entry ->
+                        val p = entry.acc
+                        val active = entry.key == selected?.key
+                        val dotCol = when {
+                            p.isBanned -> SharkRuby
+                            p.status == "ONLINE" -> SharkEmerald
+                            else -> Color.Gray
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(if (active) Color(0xFF0C3F6A) else Color(0x88062038))
+                                .border(
+                                    width = if (active) 1.5.dp else 1.dp,
+                                    color = if (active) SharkCyan else Color(0x3338C8FF),
+                                    shape = RoundedCornerShape(9.dp)
+                                )
+                                .clickable { selectedKey = entry.key }
+                                .padding(horizontal = 7.dp, vertical = 5.dp)
+                        ) {
+                            Box(Modifier.size(7.dp).clip(CircleShape).background(dotCol))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    p.displayName.ifBlank { p.username },
+                                    color = Color.White,
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                AnimatedRoleTagBadge(role = p.role, customTag = p.customTag, compact = true)
+                            }
+                            Text("›", color = SharkCyan, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+
+            // Right: Selected Player + 10 Role Cards
+            Column(
+                modifier = Modifier
+                    .weight(1.55f)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xD8041A32))
+                    .border(1.2.dp, Color(0xFFFFD54F).copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                    .padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (selected == null) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text("Selecciona un jugador para dar o quitar roles.", color = TextSecondary, fontSize = 11.sp)
+                    }
+                } else {
+                    val p = selected.acc
+                    val currentCode = normalizeRoleCode(p.role)
+                    val targetIsOwner = isStrictOwnerRole(p.role)
+
+                    // Target Header + Quick Quitar Rol button
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Brush.horizontalGradient(listOf(Color(0xEE082C4C), Color(0xEE180D2B))))
+                            .border(1.2.dp, SharkCyan.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 9.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.size(38.dp).clip(CircleShape).background(Color(0xFF0A3A5E)).border(1.5.dp, SharkCyan, CircleShape)
+                        ) {
+                            Image(painterResource(sharkDrawableRes(p.selectedSharkId)), p.displayName, Modifier.fillMaxSize().padding(3.dp), contentScale = ContentScale.Fit)
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(p.displayName.ifBlank { p.username }, color = Color.White, fontFamily = SharkDisplayFont, fontSize = 12.sp, maxLines = 1)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Text("Rol actual:", color = TextSecondary, fontSize = 8.5.sp)
+                                AnimatedRoleTagBadge(role = p.role, customTag = p.customTag, compact = true)
+                            }
+                        }
+                        if (currentCode != "JUGADOR") {
+                            Box(
+                                modifier = Modifier
+                                    .height(34.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (targetIsOwner) Color(0xFF3E2723) else Color(0xFF8E1420))
+                                    .border(1.2.dp, if (targetIsOwner) Color.Gray else SharkRuby, RoundedCornerShape(8.dp))
+                                    .clickable(enabled = !targetIsOwner) {
+                                        onExecuteAction(selected, "REMOVE_ROLE", 0, "JUGADOR")
+                                        onFeedback("Rol quitado → ${p.displayName} ahora es JUGADOR", false)
+                                    }
+                                    .padding(horizontal = 10.dp)
+                                    .testTag("creator_remove_role_btn"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    if (targetIsOwner) "OWNER PROTEGIDO" else "QUITAR ROL",
+                                    color = Color.White,
+                                    fontSize = 8.5.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                        }
+                    }
+
+                    // Scrollable 2-column grid of all 10 roles
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        GAME_ROLES.chunked(2).forEach { pair ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                pair.forEach { roleSpec ->
+                                    val isCurrent = currentCode == roleSpec.code
+                                    val blockedByHierarchy = !actorIsStrictOwner && roleSpec.code == "OWNER"
+                                    val cannotDemoteOwner = targetIsOwner && roleSpec.code != "OWNER"
+                                    RoleAssignCard(
+                                        spec = roleSpec,
+                                        isAssigned = isCurrent,
+                                        enabled = !blockedByHierarchy && !cannotDemoteOwner,
+                                        modifier = Modifier.weight(1f),
+                                        onAssign = {
+                                            if (isCurrent) {
+                                                if (targetIsOwner) {
+                                                    onFeedback("No puedes quitar el rol al OWNER", true)
+                                                } else {
+                                                    onExecuteAction(selected, "REMOVE_ROLE", 0, "JUGADOR")
+                                                    onFeedback("Rol ${roleSpec.label} quitado a ${p.displayName}", false)
+                                                }
+                                            } else {
+                                                onExecuteAction(selected, "SET_ROLE", 0, roleSpec.code)
+                                                onFeedback("${roleSpec.label} asignado a ${p.displayName}", false)
+                                            }
+                                        }
+                                    )
+                                }
+                                if (pair.size == 1) Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RoleLegendChip(label: String, primary: Color, secondary: Color) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(secondary.copy(alpha = 0.35f))
+            .border(0.8.dp, primary.copy(alpha = 0.8f), RoundedCornerShape(6.dp))
+            .padding(horizontal = 5.dp, vertical = 1.dp)
+    ) {
+        Box(Modifier.size(6.dp).clip(CircleShape).background(primary))
+        Text(label, color = primary, fontSize = 7.sp, fontWeight = FontWeight.ExtraBold)
+    }
+}
+
+@Composable
+private fun RoleAssignCard(
+    spec: GameRoleSpec,
+    isAssigned: Boolean,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    onAssign: () -> Unit
+) {
+    val bgBrush = Brush.verticalGradient(
+        listOf(
+            spec.secondaryColor.copy(alpha = if (isAssigned) 0.55f else 0.28f),
+            Color(0xEE041426)
+        )
+    )
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(bgBrush)
+            .border(
+                width = if (isAssigned) 2.dp else 1.2.dp,
+                color = if (isAssigned) Color.White else spec.primaryColor.copy(alpha = if (enabled) 0.85f else 0.35f),
+                shape = RoundedCornerShape(10.dp)
+            )
+            .padding(7.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Box(Modifier.size(8.dp).clip(CircleShape).background(spec.primaryColor))
+                Text(
+                    spec.label,
+                    color = spec.primaryColor,
+                    fontFamily = SharkDisplayFont,
+                    fontSize = 10.sp,
+                    maxLines = 1
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(
+                        when {
+                            !enabled -> Color(0xFF263238)
+                            isAssigned -> Color(0xFF8E1420)
+                            else -> spec.primaryColor
+                        }
+                    )
+                    .clickable(enabled = enabled, onClick = onAssign)
+                    .padding(horizontal = 7.dp, vertical = 3.dp)
+                    .testTag("role_btn_${spec.code.lowercase()}")
+            ) {
+                Text(
+                    when {
+                        !enabled -> "BLOQ."
+                        isAssigned -> "QUITAR"
+                        else -> "DAR"
+                    },
+                    color = if (isAssigned || !enabled) Color.White else Color(0xFF02111F),
+                    fontSize = 7.8.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
+        }
+        Text(
+            spec.shortSummary,
+            color = Color(0xFFE1F5FE),
+            fontSize = 7.3.sp,
+            lineHeight = 9.5.sp,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis
+        )
+        if (spec.restrictionsNote.isNotBlank()) {
+            Text(
+                "⚠ ${spec.restrictionsNote}",
+                color = Color(0xFFFFAB91),
+                fontSize = 6.9.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+

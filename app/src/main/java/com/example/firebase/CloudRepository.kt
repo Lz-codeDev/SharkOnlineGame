@@ -218,33 +218,51 @@ class CloudRepository(private val db: FirebaseFirestore) {
                 ?: return Result.failure(IllegalStateException("Usuario no encontrado en la nube."))
             val userUpdates = mutableMapOf<String, Any>("updatedAt" to FieldValue.serverTimestamp())
             val lbUpdates = mutableMapOf<String, Any>("updatedAt" to FieldValue.serverTimestamp())
+            val targetIsOwner = com.example.data.isStrictOwnerRole(cur.role)
+            fun applyCloudRole(roleCode: String) {
+                val spec = com.example.data.roleSpecOf(roleCode)
+                userUpdates["role"] = spec.code; lbUpdates["role"] = spec.code
+                userUpdates["customTag"] = spec.tagText; lbUpdates["customTag"] = spec.tagText
+                fun appendCsv(current: String, id: String): String {
+                    val s = current.split(",").map { it.trim() }.filter { it.isNotBlank() }.toMutableSet()
+                    s.add(id); return s.joinToString(",").take(990)
+                }
+                when (spec.code) {
+                    "VIP" -> {
+                        userUpdates["unlockedSkinsCsv"] = appendCsv(cur.unlockedSkinsCsv, "neon_ocean")
+                        userUpdates["unlockedTrailsCsv"] = appendCsv(cur.unlockedTrailsCsv, "gold_trail")
+                    }
+                    "VIP_PLUS" -> {
+                        userUpdates["unlockedSharksCsv"] = appendCsv(cur.unlockedSharksCsv, "prism_colossus_op")
+                        userUpdates["unlockedSkinsCsv"] = appendCsv(cur.unlockedSkinsCsv, "obsidian")
+                        userUpdates["unlockedTrailsCsv"] = appendCsv(cur.unlockedTrailsCsv, "galaxy_trail")
+                    }
+                }
+            }
+            fun appendCloudCsv(current: String, id: String): String {
+                val s = current.split(",").map { it.trim() }.filter { it.isNotBlank() }.toMutableSet()
+                s.add(id.trim()); return s.joinToString(",").take(990)
+            }
             when (action) {
-                "GIVE_ADMIN" -> {
-                    val r = if (cur.role == "CREADOR") "CREADOR" else "STAFF"
-                    val t = if (cur.role == "CREADOR") "Creador" else "STAFF"
-                    userUpdates["role"] = r; lbUpdates["role"] = r
-                    userUpdates["customTag"] = t; lbUpdates["customTag"] = t
+                "SET_ROLE" -> {
+                    val nextRole = com.example.data.normalizeRoleCode(reason)
+                    if (targetIsOwner && nextRole != "OWNER") {
+                        return Result.failure(IllegalStateException("No puedes quitar el rango al OWNER."))
+                    }
+                    applyCloudRole(nextRole)
                 }
-                "GIVE_GM" -> {
-                    val r = if (cur.role == "CREADOR") "CREADOR" else "GM"
-                    val t = if (cur.role == "CREADOR") "Creador" else "GM"
-                    userUpdates["role"] = r; lbUpdates["role"] = r
-                    userUpdates["customTag"] = t; lbUpdates["customTag"] = t
-                }
-                "GIVE_MOD" -> {
-                    val r = if (cur.role == "CREADOR") "CREADOR" else "MOD"
-                    val t = if (cur.role == "CREADOR") "Creador" else "MOD"
-                    userUpdates["role"] = r; lbUpdates["role"] = r
-                    userUpdates["customTag"] = t; lbUpdates["customTag"] = t
-                }
-                "GIVE_VIP" -> {
-                    val r = if (cur.role == "CREADOR") "CREADOR" else "VIP"
-                    val t = if (cur.role == "CREADOR") "Creador" else "VIP"
-                    userUpdates["role"] = r; lbUpdates["role"] = r
-                    userUpdates["customTag"] = t; lbUpdates["customTag"] = t
-                }
-                "REMOVE_ADMIN", "REMOVE_STAFF", "REMOVE_GM", "REMOVE_VIP" -> {
-                    if (cur.role == "CREADOR") return Result.failure(IllegalStateException("No puedes quitar el rango al Creador."))
+                "GIVE_OWNER" -> applyCloudRole("OWNER")
+                "GIVE_CO_OWNER" -> if (!targetIsOwner) applyCloudRole("CO_OWNER")
+                "GIVE_ADMIN" -> if (!targetIsOwner) applyCloudRole("ADMIN")
+                "GIVE_HEAD_GM" -> if (!targetIsOwner) applyCloudRole("HEAD_GM")
+                "GIVE_GM" -> if (!targetIsOwner) applyCloudRole("GM")
+                "GIVE_SENIOR_STAFF" -> if (!targetIsOwner) applyCloudRole("SENIOR_STAFF")
+                "GIVE_STAFF", "GIVE_MOD" -> if (!targetIsOwner) applyCloudRole("STAFF")
+                "GIVE_HELPER" -> if (!targetIsOwner) applyCloudRole("HELPER")
+                "GIVE_VIP_PLUS" -> if (!targetIsOwner) applyCloudRole("VIP_PLUS")
+                "GIVE_VIP" -> if (!targetIsOwner) applyCloudRole("VIP")
+                "REMOVE_ROLE", "REMOVE_ADMIN", "REMOVE_STAFF", "REMOVE_GM", "REMOVE_VIP", "REMOVE_VIP_PLUS", "REMOVE_HELPER" -> {
+                    if (targetIsOwner) return Result.failure(IllegalStateException("No puedes quitar el rango al OWNER."))
                     userUpdates["role"] = "JUGADOR"; lbUpdates["role"] = "JUGADOR"
                     userUpdates["customTag"] = "Jugador"; lbUpdates["customTag"] = "Jugador"
                 }
@@ -257,6 +275,10 @@ class CloudRepository(private val db: FirebaseFirestore) {
                 "TAKE_MONEY" -> userUpdates["coins"] = (cur.coins - amount.coerceAtLeast(0).toLong()).coerceAtLeast(0L)
                 "GIVE_GEMS" -> userUpdates["gems"] = (cur.gems + amount.coerceAtLeast(0).toLong()).coerceAtMost(999999999L)
                 "TAKE_GEMS" -> userUpdates["gems"] = (cur.gems - amount.coerceAtLeast(0).toLong()).coerceAtLeast(0L)
+                "GIVE_XP" -> userUpdates["xp"] = (cur.xp + amount.coerceAtLeast(100).toLong()).coerceAtMost(999999999L)
+                "GIVE_SHARK" -> userUpdates["unlockedSharksCsv"] = appendCloudCsv(cur.unlockedSharksCsv, reason.ifBlank { "leviathan_crystal" })
+                "GIVE_SKIN" -> userUpdates["unlockedSkinsCsv"] = appendCloudCsv(cur.unlockedSkinsCsv, reason.ifBlank { "obsidian" })
+                "GIVE_TRAIL" -> userUpdates["unlockedTrailsCsv"] = appendCloudCsv(cur.unlockedTrailsCsv, reason.ifBlank { "galaxy_trail" })
                 "GIVE_LEVEL" -> {
                     val lv = (cur.level + amount.coerceAtLeast(1).toLong()).coerceAtMost(9999L)
                     userUpdates["level"] = lv; lbUpdates["level"] = lv
